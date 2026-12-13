@@ -234,7 +234,7 @@
   background: var(--panel);
   border-bottom: 1px solid var(--edge);
   padding: 7px 3px;
-  margin: 0 -3px 20px;
+  margin: 0 0 20px;
   scrollbar-width: thin;
 }
 .sat nav button {
@@ -618,12 +618,11 @@
   z-index: 4;
   pointer-events: none;
 }
-.sat .sat-feedback:not(:empty) {
-  position: sticky;
-  width: max-content;
+.sat .sat-feedback span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   max-width: 90%;
-  height: auto;
-  margin: 0 auto -36px;
   background: var(--ink);
   color: var(--panel);
   padding: 7px 16px;
@@ -644,6 +643,19 @@
 @keyframes sat-breathe {
   50% {
     opacity: 0.4;
+  }
+}
+.sat .sat-decide {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+@container sat (min-width:711px) {
+  .sat-page:has(.sat-decide:not(:empty)) .sat-decide {
+    width: 68px;
+  }
+  .sat-page:has(.sat-decide button + button) .sat-decide {
+    width: 138px;
   }
 }
 @container sat (min-width:680px) {
@@ -697,12 +709,36 @@
     padding-inline: 12px;
   }
   .sat nav {
-    flex-wrap: wrap;
-    gap: 2px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 3px;
   }
   .sat nav button {
-    flex: auto;
-    padding: 6px 8px;
+    min-width: 0;
+    padding: 6px 4px;
+  }
+  .sat .sat-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sat .sat-toolbar .sat-progress {
+    grid-column: 1/-1;
+  }
+  .sat .sat-toolbar button {
+    padding-inline: 6px;
+  }
+  .sat .sat-toolbar button.main {
+    grid-row: 2;
+    grid-column: 1;
+  }
+  .sat .sat-toolbar button.main:only-of-type {
+    grid-column: 1/-1;
+  }
+  .sat .sat-decide:empty {
+    display: none;
+  }
+  .sat .sat-decide button {
+    padding-inline: 9px;
   }
   .sat .sat-item .sat-grow {
     flex-basis: calc(100% - 56px);

@@ -345,14 +345,14 @@ export function Panel({ sid, remote, open, adapter }: Props) {
       lock(false)
     }
   }
-  const workspace = s?.sessions.find((r) => r.id === sid)?.wid ?? ''
+  const wid = s?.sessions.find((r) => r.id === sid)?.wid ?? ''
   const teams =
     s?.data.teams.filter(
       (t) =>
-        (t.wid === workspace || t.members.some((m) => m.wid === workspace)) &&
+        (t.wid === wid || t.members.some((m) => m.wid === wid)) &&
         (!only || t.members.some((m) => m.sid === sid)),
     ) ?? []
-  const t = teams.find((t) => t.id === (selection || picked.get(workspace))) ?? teams[0]
+  const t = teams.find((t) => t.id === (selection || picked.get(wid))) ?? teams[0]
   useEffect(() => {
     address('')
     compose('')
@@ -370,7 +370,6 @@ export function Panel({ sid, remote, open, adapter }: Props) {
     )
   const { data, sessions, workspaces } = s
   const row = (id: string) => sessions.find((r) => r.id === id)
-  const wid = workspace
   const dir = (id: string) => workspaces.find((w) => w.id === id)?.title ?? '不可用'
   const select = (id: string) => {
     choose(id)
@@ -489,18 +488,20 @@ export function Panel({ sid, remote, open, adapter }: Props) {
             <AgentIcon agent={engine(row(a.sid)?.provider ?? '')} />
             <span>{who(a.sid)}</span>
           </button>
-          {needsPlan(a) && <button onClick={() => action('approve')}>批准</button>}
-          {a.phase === 'review' && (
-            <>
-              <button onClick={() => form('reject', a.id)}>退回</button>
-              <button className="main" onClick={() => action('approve')}>
-                通过
-              </button>
-            </>
-          )}
-          {['failed', 'unknown', 'cancelled'].includes(a.phase) && (
-            <button onClick={() => form('retry', a.id)}>重试</button>
-          )}
+          <div className="sat-decide">
+            {needsPlan(a) && <button onClick={() => action('approve')}>批准</button>}
+            {a.phase === 'review' && (
+              <>
+                <button onClick={() => form('reject', a.id)}>退回</button>
+                <button className="main" onClick={() => action('approve')}>
+                  通过
+                </button>
+              </>
+            )}
+            {['failed', 'unknown', 'cancelled'].includes(a.phase) && (
+              <button onClick={() => form('retry', a.id)}>重试</button>
+            )}
+          </div>
         </div>
         {focus === a.id && (
           <div className="sat-details">
@@ -544,17 +545,33 @@ export function Panel({ sid, remote, open, adapter }: Props) {
     )
   }
   return (
-    <div className="sat" data-team-panel="" ref={root}>
+    <div
+      className="sat"
+      data-team-panel=""
+      ref={root}
+      onKeyDown={(e) => {
+        if (modal && e.key === 'Escape' && !e.nativeEvent.isComposing && !busy && !e.defaultPrevented) {
+          e.preventDefault()
+          e.stopPropagation()
+          warn('')
+          edit(undefined)
+        }
+      }}
+    >
       <div className="sat-inner">
         <div role="status" className="sat-feedback" aria-live="polite">
-          {busy
-            ? '正在处理…'
-            : notice && (
-                <>
-                  <Glyph name="check" />
-                  {notice}
-                </>
-              )}
+          {(busy || notice) && (
+            <span>
+              {busy
+                ? '正在处理…'
+                : notice && (
+                    <>
+                      <Glyph name="check" />
+                      {notice}
+                    </>
+                  )}
+            </span>
+          )}
         </div>
         <header className="sat-line">
           <div className="sat-grow">
@@ -614,7 +631,10 @@ export function Panel({ sid, remote, open, adapter }: Props) {
           <Editor
             key={modal.type}
             {...{ modal, s, t, sid, wid, run, query, open, select, busy }}
-            close={() => edit(undefined)}
+            close={(saved) => {
+              if (!saved) warn('')
+              edit(undefined)
+            }}
           />
         ) : !t ? (
           <>
@@ -661,7 +681,7 @@ export function Panel({ sid, remote, open, adapter }: Props) {
             <div key={tab} className="sat-page">
               {tab === '任务' && (
                 <>
-                  <div className="sat-line">
+                  <div className="sat-line sat-toolbar">
                     <div className="sat-grow sat-progress">
                       <strong>
                         已完成 {done} / {tasks.length}

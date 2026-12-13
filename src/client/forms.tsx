@@ -99,7 +99,7 @@ export function Editor({
   query: Run
   sid: string
   wid: string
-  close: () => void
+  close: (saved: boolean) => void
   select: (id: string) => void
   open: (id: string) => void
   busy: boolean
@@ -168,6 +168,17 @@ export function Editor({
       (sid) => s.sessions.find((x) => x.id === sid),
       (wid) => s.workspaces.find((w) => w.id === wid)?.title ?? wid,
     )
+  const actionLabel: Partial<Record<Modal['type'], string>> = {
+    handoff: '新建并发送',
+    task: t?.mode === 'auto' ? '添加并执行' : '添加任务',
+    team: '创建团队',
+    spawn: '创建会话',
+    stop: '停止团队',
+    remove: '移除成员',
+    disband: '解散团队',
+    forget: '删除模板',
+    retry: '重新执行',
+  }
   const opts = (items: Member[]) =>
     items.map((m) => (
       <option key={m.sid} value={m.sid}>
@@ -341,7 +352,7 @@ export function Editor({
     if (!result) return
     if (type === 'team' && result.id) select(result.id)
     if (type === 'handoff' && result.id) open(result.id)
-    close()
+    close(true)
   }
   let body: ReactNode
   if (type === 'team')
@@ -577,11 +588,6 @@ export function Editor({
       }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || busy) return
-        if (e.key === 'Escape') {
-          e.stopPropagation()
-          e.preventDefault()
-          close()
-        }
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault()
           e.currentTarget.requestSubmit()
@@ -590,7 +596,7 @@ export function Editor({
     >
       <div className="sat-line">
         <h3 tabIndex={-1}>{name}</h3>
-        <button type="button" disabled={busy} onClick={close}>
+        <button type="button" disabled={busy} onClick={() => close(false)}>
           取消
         </button>
       </div>
@@ -600,19 +606,7 @@ export function Editor({
           disabled={busy || (create && (loading || !models.length))}
           className={['stop', 'disband', 'remove', 'forget'].includes(type) ? 'danger main' : 'main'}
         >
-          {busy
-            ? '正在提交…'
-            : type === 'handoff'
-              ? '新建并发送'
-              : type === 'task' && t?.mode === 'auto'
-                ? '添加并执行'
-                : type === 'task'
-                  ? '添加任务'
-                  : type === 'team'
-                    ? '创建团队'
-                    : type === 'spawn'
-                      ? '创建会话'
-                      : '确认'}
+          {busy ? '正在提交…' : (actionLabel[type] ?? '确认')}
         </button>
       </div>
     </form>
