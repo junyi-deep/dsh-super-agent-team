@@ -1,0 +1,218 @@
+import { z } from 'zod'
+
+export const engines = ['dsh', 'claude', 'codex', 'opencode', 'pi'] as const
+export const names = { dsh: 'DSH', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'Pi' }
+export type Engine = (typeof engines)[number]
+export const modes = ['manual', 'plan', 'auto'] as const
+export const levels = ['read', 'chat', 'work', 'manage'] as const
+export const reviews = ['self', 'human', 'agent', 'check'] as const
+export const phases = [
+  'blocked',
+  'ready',
+  'running',
+  'waiting',
+  'review',
+  'done',
+  'failed',
+  'cancelled',
+  'unknown',
+] as const
+const id = z.string().trim().min(1).max(256)
+const text = z.string().trim().min(1).max(12000)
+const ids = z.array(id).max(128)
+const title = z.string().trim().min(1).max(160)
+const limits = z.object({
+  parallel: z.int().min(1).max(32),
+  depth: z.int().min(1).max(16),
+  retries: z.int().min(0).max(5),
+  hops: z.int().min(1).max(100),
+  minutes: z.int().min(1).max(1440),
+  tokens: z.int().min(0).max(100000000),
+  members: z.int().min(1).max(100),
+})
+export type Limits = z.infer<typeof limits>
+export const defaults: Limits = { parallel: 4, depth: 3, retries: 1, hops: 8, minutes: 60, tokens: 0, members: 12 }
+const role = z.object({
+  role: title,
+  instructions: z.string().max(5000),
+  level: z.enum(levels),
+  provider: z.string(),
+  model: z.string(),
+})
+const member = role.extend({ sid: id, wid: id, depth: z.int() })
+const task = z.object({
+  id,
+  title,
+  sid: id,
+  description: z.string(),
+  deps: ids,
+  priority: z.int(),
+  files: z.array(z.string()),
+  review: z.enum(reviews),
+  reviewer: z.string(),
+  phase: z.enum(phases),
+  result: z.string(),
+  note: z.string(),
+  created: z.number(),
+  started: z.number(),
+  attempt: z.int(),
+  hop: z.int().optional(),
+  approved: z.boolean(),
+  proof: z.string(),
+  expect: z.string(),
+  run: z.string(),
+})
+const team = z.object({
+  id,
+  wid: id,
+  name: title,
+  goal: z.string(),
+  mode: z.enum(modes),
+  leader: z.string(),
+  members: z.array(member),
+  tasks: z.array(task),
+  paused: z.boolean(),
+  limits,
+  used: z.number(),
+  messages: z.array(
+    z.object({ id, at: z.number(), from: id, to: z.string(), text: z.string(), task: z.string(), hop: z.int() }),
+  ),
+  waits: z.array(z.object({ sid: id, ids, hop: z.int().optional(), any: z.boolean(), until: z.number() })),
+})
+const job = z.object({
+  plan: z.boolean().optional(),
+  id,
+  tid: id,
+  sid: id,
+  from: id,
+  task: z.string(),
+  body: z.string(),
+  hop: z.int(),
+  at: z.number(),
+  phase: z.enum(['queued', 'sent', 'received', 'unknown', 'cancelled']),
+  run: z.string(),
+})
+export const state = z.object({
+  revision: z.int(),
+  teams: z.array(team),
+  limits,
+  jobs: z.array(job),
+  templates: z.array(z.object({ id, name: title, roles: z.array(role), leader: z.int() })),
+  paused: z.array(id),
+})
+export type State = z.infer<typeof state>
+export type Team = State['teams'][number]
+export type Member = Team['members'][number]
+export type Task = Team['tasks'][number]
+export type Job = State['jobs'][number]
+export const fresh = (): State => ({
+  revision: 0,
+  teams: [],
+  jobs: [],
+  limits: { ...defaults, parallel: 8, members: 40 },
+  templates: [],
+  paused: [],
+})
+export const session = z.object({
+  id,
+  wid: z.string(),
+  title: z.string(),
+  provider: z.string(),
+  model: z.string(),
+  running: z.boolean(),
+  archived: z.boolean(),
+  pending: z.number(),
+  child: z.boolean(),
+})
+export type Row = z.infer<typeof session>
+export const workspace = z.object({ id, title: z.string(), path: z.string() })
+export type Workspace = z.infer<typeof workspace>
+export const catalog = z.object({
+  sessions: z.array(session),
+  workspaces: z.array(workspace),
+  providers: z.array(z.object({ id, name: z.string() })),
+})
+export type Catalog = z.infer<typeof catalog>
+export const actions = [
+  'propose',
+  'children',
+  'plan',
+  'team',
+  'rename',
+  'disband',
+  'leader',
+  'member',
+  'remove',
+  'mode',
+  'limits',
+  'pause',
+  'stop',
+  'queue',
+  'template',
+  'forget',
+  'task',
+  'assign',
+  'approve',
+  'reject',
+  'retry',
+  'interrupt',
+  'priority',
+  'report',
+  'message',
+  'wait',
+  'spawn',
+  'handoff',
+  'list',
+  'models',
+  'preview',
+] as const
+export const command = z.strictObject({
+  action: z.enum(actions),
+  revision: z.int().optional(),
+  team: id.optional(),
+  workspace: id.optional(),
+  sid: id.optional(),
+  task: id.optional(),
+  title: title.optional(),
+  text: text.optional(),
+  role: title.optional(),
+  instructions: z.string().max(5000).optional(),
+  level: z.enum(levels).optional(),
+  mode: z.enum(modes).optional(),
+  priority: z.int().min(-999).max(999).optional(),
+  files: z.array(id).max(80).optional(),
+  deps: ids.optional(),
+  review: z.enum(reviews).optional(),
+  reviewer: id.optional(),
+  provider: id.optional(),
+  model: id.optional(),
+  limits: limits.optional(),
+  template: id.optional(),
+  flag: z.boolean().optional(),
+  minutes: z.int().min(1).max(1440).optional(),
+  proof: z.string().max(4000).optional(),
+})
+export type Command = z.infer<typeof command>
+const child = z.object({
+  id,
+  parent: id,
+  depth: z.int(),
+  mode: z.string(),
+  label: z.string(),
+  activity: z.string(),
+})
+export type Child = z.infer<typeof child>
+export const result = z.object({
+  ok: z.boolean(),
+  note: z.string(),
+  id: z.string().optional(),
+  models: z.array(z.string()).optional(),
+  children: z.array(child).optional(),
+})
+export type Result = z.infer<typeof result>
+export const snapshot = catalog.extend({ data: state })
+export type Snapshot = z.infer<typeof snapshot>
+export function engine(provider: string): Engine {
+  const code = provider.replace(/^acp-/, '')
+  return engines.find((k) => k === code) ?? 'dsh'
+}

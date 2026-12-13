@@ -1,0 +1,326 @@
+.sat {
+  --edge: color-mix(in srgb, currentColor 14%, transparent);
+  --shade: color-mix(in srgb, currentColor 4%, transparent);
+  --sub: color-mix(in srgb, currentColor 70%, transparent);
+  --accent: light-dark(#2159be, #8abaff);
+  --good: light-dark(#107459, #58d8ad);
+  --warn: light-dark(#ad461b, #ffa579);
+  color: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  container-type: inline-size;
+  padding: clamp(14px, 3.5%, 40px);
+  box-sizing: border-box;
+}
+.sat * {
+  box-sizing: border-box;
+}
+.sat > :is(header, div, form, p, h3) {
+  max-width: 1020px;
+  margin-inline: auto;
+}
+.sat :is(button, select, textarea, input) {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 6px 10px;
+  max-width: 100%;
+  line-height: 1.45;
+}
+.sat select {
+  appearance: auto;
+}
+.sat option {
+  background: Canvas;
+  color: CanvasText;
+}
+.sat :is(button, select) {
+  cursor: pointer;
+  font-size: 13px;
+}
+.sat :is(button, select):hover:not(:disabled) {
+  background-color: var(--shade);
+}
+.sat button:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+.sat :is(button, select, input, textarea):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.sat button.main,
+.sat button.main:hover:not(:disabled) {
+  background: #2563d8;
+  color: white;
+  border-color: transparent;
+}
+.sat button.main:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+.sat button.link {
+  padding: 2px;
+  border: 0;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sat button.link:hover:not(:disabled) {
+  color: var(--accent);
+  background: none;
+}
+.sat header {
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--edge);
+}
+.sat header select,
+.sat h2 {
+  font-size: 22px;
+  font-weight: 600;
+  padding: 3px 0;
+  border: 0;
+  max-width: 100%;
+  margin: 0;
+}
+.sat h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 24px 0 10px;
+}
+.sat .sat-line h3 {
+  margin: 0;
+  flex: 1;
+}
+.sat :is(p, pre) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 8px 0;
+  color: var(--sub);
+}
+.sat pre {
+  font-size: 13px;
+  padding: 10px 14px;
+  background: var(--shade);
+  max-height: 330px;
+  overflow: auto;
+}
+.sat small {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.sat b {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent);
+}
+.sat-line,
+.sat-item,
+.sat nav,
+.sat-tree,
+.sat-tree button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sat .sat-grow {
+  flex: 1;
+  min-width: 120px;
+  overflow-wrap: anywhere;
+}
+.sat .sat-line {
+  margin-block: 12px;
+}
+.sat nav {
+  border-bottom: 1px solid var(--edge);
+  margin-bottom: 18px;
+  gap: 18px;
+  overflow: auto;
+  flex-wrap: nowrap;
+}
+.sat nav button {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  padding: 10px 2px;
+  font-size: 14px;
+  white-space: nowrap;
+  color: var(--sub);
+}
+.sat nav button[aria-current='true'] {
+  border-color: var(--accent);
+  font-weight: 600;
+  color: var(--accent);
+}
+.sat-item,
+.sat-post,
+.sat-task {
+  border-bottom: 1px solid var(--edge);
+  padding: 14px 0;
+}
+.sat-task .sat-line {
+  margin: 0;
+}
+.sat-task {
+  --status: var(--sub);
+}
+.sat [data-phase='done'] {
+  --status: var(--good);
+}
+.sat :is([data-phase='running'], [data-phase='review']) {
+  --status: var(--accent);
+}
+.sat :is([data-phase='unknown'], [data-phase='failed'], [data-phase='waiting']) {
+  --status: var(--warn);
+}
+.sat-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--status);
+  font-size: 12px;
+  min-width: 76px;
+}
+.sat-state:before {
+  content: '';
+  height: 8px;
+  width: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.sat-details {
+  margin: 12px 0 6px 12px;
+  border-left: 2px solid var(--edge);
+  padding-left: 14px;
+}
+.sat .sat-empty {
+  padding: 30px 20px 36px;
+  background: var(--shade);
+  border-radius: 12px;
+  text-align: center;
+}
+.sat-empty h3 {
+  margin-top: 0;
+}
+.sat-empty p {
+  margin-bottom: 16px;
+}
+.sat .sat-editor {
+  max-width: 640px;
+  padding-bottom: 36px;
+}
+.sat form {
+  display: grid;
+  gap: 13px;
+}
+.sat label {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  min-width: 0;
+}
+.sat label.sat-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.sat .sat-check input {
+  appearance: auto;
+  accent-color: var(--accent);
+}
+.sat fieldset {
+  border: 1px solid var(--edge);
+  padding: 10px;
+  border-radius: 10px;
+}
+.sat textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 68px;
+}
+.sat .sat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(104px, 1fr));
+  gap: 10px;
+}
+.sat .sat-grid input {
+  width: 100%;
+}
+.sat form > button {
+  justify-self: start;
+}
+.sat hr {
+  margin: 20px 0;
+  border: 0;
+  border-top: 1px solid var(--edge);
+}
+.sat .sat-error {
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--shade);
+  color: var(--warn);
+}
+.sat-error button {
+  margin-left: 12px;
+}
+.sat-scroll {
+  overflow: auto;
+  padding: 12px;
+  background: radial-gradient(var(--edge) 0.7px, transparent 0.8px) 0 0/14px 14px;
+}
+.sat-graph {
+  position: relative;
+}
+.sat-graph svg {
+  color: var(--sub);
+}
+.sat-graph button {
+  position: absolute;
+  width: 184px;
+  height: 72px;
+  display: grid;
+  text-align: left;
+  border-left: 3px solid var(--status, var(--sub));
+}
+.sat-graph button > * {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sat-tree > div {
+  border-left: 1px solid var(--edge);
+  padding-left: 18px;
+  display: grid;
+  gap: 8px;
+}
+@container (max-width:490px) {
+  .sat .sat-grow {
+    min-width: 100%;
+  }
+  .sat nav {
+    gap: 13px;
+  }
+  .sat-item {
+    gap: 6px;
+  }
+  .sat .sat-line {
+    gap: 6px;
+  }
+  .sat-task .sat-grow {
+    min-width: 50%;
+  }
+}
+.sat {
+  padding-bottom: 200px;
+}
