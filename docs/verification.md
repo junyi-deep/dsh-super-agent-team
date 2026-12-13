@@ -6,6 +6,8 @@
 
 | 场景 | 结果 |
 | --- | --- |
+| Tauri 实机安装 | 通过 Git 固定 dist 提交 `4a1b74c`，与 ACP Adapter 0.2.3-alpha.4.5 一同启用。首次重启后，在已有主会话打开「编排」，确认「新建团队」与「绑定与指令」可见。新会话的模型菜单列出 DeepSeek API、Claude Code、Codex、OpenCode 和 Pi。OpenCode 下可选 Kimi For Coding。 |
+| Tauri 再次重启 | 宿主恢复监听，配置仍指向同一提交，四个 ACP 启动路径有效，已安装的 lib 与本地构建一致。第二次重启只复核安装与宿主日志，未再次操作编排页。 |
 | 真实派发 | Claude Code、Codex、OpenCode 和 Pi 返回 PLAN_17、CODE_19、REVIEW_23、DATA_31。DSH 原生 DeepSeek Flash 等待四个前置任务，读取其结果并返回 SUM_90，随后完成人工验收。 |
 | 进程重启 | 不提供初始答案，要求五个原会话分别复述首轮结果。五条结果逐一匹配，每种 ACP 内核仍只有一个绑定。 |
 | 原生委派 | Claude Code 真实派发成功，适配器生成一条 one-shot。Codex 和 OpenCode 分别上报带原生 ID 的工具证据，生成各一条 one-shot。重复读取没有新增副本。DSH 原生子代理为 continuable。Pi 没有子代理扩展，未创建伪记录。 |
