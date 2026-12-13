@@ -1,3 +1,4 @@
+import { participant, status } from './presentation.ts'
 import { useState, useEffect, type ReactNode } from 'react'
 import {
   names,
@@ -17,17 +18,6 @@ import {
 export const roleNames = { read: '引用 · 只读', chat: '通信', work: '协作', manage: '管理' }
 export const modeNames = { manual: '手动', plan: '协作', auto: '自主' }
 export const reviewNames = { self: '执行者交付', human: '人工验收', agent: '成员评审', check: '工具输出匹配' }
-export const labels = {
-  blocked: '等待依赖',
-  ready: '已就绪',
-  waiting: '待输入',
-  review: '待验收',
-  done: '已完成',
-  failed: '失败',
-  unknown: '待核对',
-  running: '运行中',
-  cancelled: '已取消',
-}
 export const listLabel = (r: Row) => names[engine(r.provider)] + ' · ' + r.title
 export type Modal = {
   type:
@@ -121,12 +111,15 @@ export function Editor({
     workers = roles.filter((m) => ['work', 'manage'].includes(m.level))
   const rows = s.sessions.filter((r) => !r.archived && !r.child && r.wid)
   const [workspace, dir] = useState(old?.wid ?? wid)
-  const [provider, choose] = useState(s.sessions.find((r) => r.id === sid)?.provider || s.providers[0]?.id || '')
+  const [provider, choose] = useState(
+    s.sessions.find((r) => r.id === sid)?.provider || s.providers[0]?.id || '',
+  )
   const [models, setModels] = useState<string[]>([])
   const [review, setReview] = useState<string>('self')
   const [template, setTemplate] = useState('')
   const [excerpt, setExcerpt] = useState('')
   const [loading, setLoading] = useState(false)
+  const [attempt, reload] = useState(0)
   const [member, setMember] = useState(old?.sid ?? '')
   const [level, setLevel] = useState<Member['level']>(old?.level ?? 'work')
   const templateData = s.data.templates.find((x) => x.id === template)
@@ -146,7 +139,7 @@ export function Editor({
     return () => {
       live = false
     }
-  }, [provider])
+  }, [provider, attempt])
   useEffect(() => {
     if (type === 'handoff')
       void query({ action: 'preview', sid: id ?? sid }).then((v) => setExcerpt(v?.note ?? ''))
@@ -168,10 +161,17 @@ export function Editor({
     forget: '删除模板',
     retry: '确认重新执行',
   }[type]
+  const who = (id: string) =>
+    participant(
+      id,
+      roles,
+      (sid) => s.sessions.find((x) => x.id === sid),
+      (wid) => s.workspaces.find((w) => w.id === wid)?.title ?? wid,
+    )
   const opts = (items: Member[]) =>
     items.map((m) => (
       <option key={m.sid} value={m.sid}>
-        {m.role} · {s.sessions.find((r) => r.id === m.sid)?.title}
+        {m.role} · {who(m.sid)}
       </option>
     ))
   const input = (label: string, field: string, value = '', required = true) => (
@@ -222,7 +222,7 @@ export function Editor({
         .map((x) => (
           <label className="sat-check" key={x.id}>
             <input name="deps" type="checkbox" value={x.id} defaultChecked={a?.deps.includes(x.id)} />
-            {x.title} · {labels[x.phase]}
+            {x.title} · {status(x)}
           </label>
         ))}
     </fieldset>
@@ -461,7 +461,7 @@ export function Editor({
         </label>
         <label>
           模型
-          <select name="model" required disabled={loading}>
+          <select key={provider} name="model" required disabled={loading || !models.length}>
             {models.length ? (
               models.map((x) => (
                 <option key={x} value={x}>
@@ -473,6 +473,11 @@ export function Editor({
             )}
           </select>
         </label>
+        {!models.length && !loading && (
+          <button type="button" onClick={() => reload(attempt + 1)}>
+            重新读取模型
+          </button>
+        )}
         {type === 'spawn' ? (
           members('执行者', 'work')
         ) : (
@@ -510,11 +515,6 @@ export function Editor({
         </label>
         {type === 'task' && (
           <>
-            {input('声明写入路径 · 逗号分隔', 'files', '', false)}
-            <label>
-              优先级
-              <input type="number" name="priority" min="-999" max="999" defaultValue="0" />
-            </label>
             <label>
               验收方式
               <select name="review" value={review} onChange={(e) => setReview(e.target.value)}>
@@ -534,6 +534,14 @@ export function Editor({
               </label>
             )}
             {review === 'check' && input('成功工具输出需包含', 'proof')}
+            <details className="sat-extra">
+              <summary>写入路径和优先级</summary>
+              {input('声明写入路径 · 逗号分隔', 'files', '', false)}
+              <label>
+                优先级
+                <input type="number" name="priority" min="-999" max="999" defaultValue="0" />
+              </label>
+            </details>
           </>
         )}
         {!!t?.tasks.length && taskList(task)}
@@ -561,25 +569,50 @@ export function Editor({
   else body = <p>{confirm[type]}</p>
   return (
     <form
+      aria-label={name}
       className="sat-editor"
       onSubmit={(e) => {
         e.preventDefault()
-        void submit(new FormData(e.currentTarget))
+        if (!busy && !(create && (loading || !models.length))) void submit(new FormData(e.currentTarget))
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') close()
+        if (e.nativeEvent.isComposing || busy) return
+        if (e.key === 'Escape') {
+          e.stopPropagation()
+          e.preventDefault()
+          close()
+        }
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+          e.preventDefault()
+          e.currentTarget.requestSubmit()
+        }
       }}
     >
       <div className="sat-line">
-        <h3>{name}</h3>
-        <button type="button" onClick={close}>
+        <h3 tabIndex={-1}>{name}</h3>
+        <button type="button" disabled={busy} onClick={close}>
           取消
         </button>
       </div>
-      {body}
-      <div>
-        <button disabled={busy || (create && loading)} className="main">
-          {type === 'handoff' ? '新建并发送' : type === 'task' && t?.mode === 'auto' ? '添加并执行' : '确认'}
+      <div className="sat-fields">{body}</div>
+      <div className="sat-submit">
+        <button
+          disabled={busy || (create && (loading || !models.length))}
+          className={['stop', 'disband', 'remove', 'forget'].includes(type) ? 'danger main' : 'main'}
+        >
+          {busy
+            ? '正在提交…'
+            : type === 'handoff'
+              ? '新建并发送'
+              : type === 'task' && t?.mode === 'auto'
+                ? '添加并执行'
+                : type === 'task'
+                  ? '添加任务'
+                  : type === 'team'
+                    ? '创建团队'
+                    : type === 'spawn'
+                      ? '创建会话'
+                      : '确认'}
         </button>
       </div>
     </form>
