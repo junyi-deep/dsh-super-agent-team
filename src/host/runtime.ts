@@ -8,6 +8,7 @@ import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { randomUUID } from 'node:crypto'
 import type { Catalog, Command, Child } from '../shared/schema.ts'
+import { cleanReport } from './delegations.ts'
 import { need } from './board.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -57,6 +58,18 @@ function textParts(content: readonly { type: string; text?: string }[]) {
     .map((p) => p.text)
     .join('\n')
 }
+// ACP startup notices can share an assistant message with the final answer.
+// Preserve all ordinary text blocks. Omit only known, isolated startup notices.
+export function deliveryText(content: readonly { type: string; text?: string }[]) {
+  const clean = content.filter((p) => {
+    const value = p.text?.trim() ?? ''
+    return (
+      !/^pi v\d+\.\d+\.\d+[^\n]*\r?\n---\s*## (Skills|Extensions|Prompt templates)\b/i.test(value) &&
+      !/^> \*\*Warning:\*\* Auto mode's built-in safety check/.test(value)
+    )
+  })
+  return cleanReport(textParts(clean).trim())
+}
 export function route(s: string) {
   return s.startsWith('acp-') ? s : 'dsh'
 }
@@ -75,7 +88,7 @@ export function readTurn(events: readonly SessionEvent[], messageId: string): Ou
     if (e.type === 'assistant/message') {
       const usage = e.data.usage
       if (usage) out.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
-      out.text = textParts(e.data.message.content).trim().slice(-12000) || out.text
+      out.text = deliveryText(e.data.message.content).trim().slice(-12000) || out.text
     }
     if (e.type === 'tool/call' && ['bash', 'pwsh', 'run_code'].includes(e.data.name)) checks.add(e.data.callId)
     if (e.type === 'tool/result') {
@@ -100,6 +113,7 @@ export class NativeHost implements Host {
   constructor(
     private ctx: Context,
     private signal: AbortSignal,
+    private projections?: import('./projection.ts').NativeChildren,
   ) {}
   async catalog(): Promise<Catalog> {
     const { workspaceRegistry: ws, sessionController: ctrl } = this.ctx
@@ -168,6 +182,7 @@ export class NativeHost implements Host {
     return found.agent
   }
   async children(id: string) {
+    await this.projections?.sync(id as SessionId)
     const rows = await this.ctx.subagents.listDescendants(id as SessionId, this.signal)
     return rows.map((r) => ({
       id: r.id,
@@ -187,7 +202,7 @@ export class NativeHost implements Host {
           e.type === 'user/message' && e.data.source.kind === 'user'
             ? [{ role: 'user', text: textParts(e.data.content) }]
             : e.type === 'assistant/message'
-              ? [{ role: 'assistant', text: textParts(e.data.message.content) }]
+              ? [{ role: 'assistant', text: deliveryText(e.data.message.content) }]
               : [],
         ),
     )

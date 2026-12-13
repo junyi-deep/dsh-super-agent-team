@@ -7,6 +7,7 @@ import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { bundleName, namespace, serviceKey, contribution } from '../shared/remote.ts'
 import { state, fresh, command, type Command, type State, type Result } from '../shared/schema.ts'
 import { Engine } from './engine.ts'
+import { NativeChildren } from './projection.ts'
 import { NativeHost, route } from './runtime.ts'
 
 export const name = 'super-agent-team'
@@ -15,6 +16,9 @@ export const inject = [
   'storageDomain',
   'tools',
   'subagents',
+  'sessions',
+  'sessionPersistence',
+  'sessionProjections',
   'workspaceRegistry',
   'sessionController',
   'llm',
@@ -60,9 +64,29 @@ export async function apply(ctx: Context) {
   const storage = await ctx.storageDomain.open(declarations)
   const abort = new AbortController()
   const table = storage.table('boards')
-  const engine = new Engine(new NativeHost(ctx, abort.signal), table.get('main') ?? fresh(), async (s) => {
-    await table.put('main', s)
-  })
+  const children = new NativeChildren(ctx, abort.signal)
+  ctx.on(
+    'agent/status',
+    ({ agent, status }) => {
+      if (status === 'idle') void children.sync(agent.id)
+    },
+    { global: true },
+  )
+  ctx.on(
+    'agent/created',
+    ({ agent }) => {
+      void children.sync(agent.id)
+      return undefined
+    },
+    { global: true },
+  )
+  const engine = new Engine(
+    new NativeHost(ctx, abort.signal, children),
+    table.get('main') ?? fresh(),
+    async (s) => {
+      await table.put('main', s)
+    },
+  )
   ctx.effect(() => () => {
     abort.abort()
     void engine.close().finally(() => storage.close())

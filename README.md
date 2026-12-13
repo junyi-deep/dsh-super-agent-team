@@ -4,7 +4,18 @@
 
 适配基线为 **DSH 0.2.3-alpha.4**。首版使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter/tree/v0.2.3-alpha.4.5) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
-## 安装
+## Tauri 安装
+
+Tauri 在启动时会清理部分本地 file: 和 link: 依赖。使用包含已编译产物的 [dist 分支](https://github.com/junyi-deep/dsh-super-agent-team/tree/dist)，将依赖锁定到解析出的 Git 提交。以下命令需要使用与 Tauri 内置核心同版本、指向同一 DSH_HOME 的 CLI。
+
+```sh
+dsh plugin --profile tauri add '@zaimokuza/dsh-acp-adapter@0.2.3-alpha.4.5' --save-exact
+dsh plugin --profile tauri add 'github:junyi-deep/dsh-super-agent-team#dist' --save-exact
+```
+
+按下面的 Agent 配置说明合并配置，选「运行与管理 → 重启 Harness」。打开已有会话检查「编排」。如果某个 CLI 在终端可用、在桌面无法启动，检查桌面进程的 PATH、Node 路径和 CLI 的可执行权限。Pi 同时需要能找到 pi 和 pi-acp。
+
+## Web 安装
 
 使用 Node.js 24.22.3 或同一主版本更新的补丁版本、pnpm 12.6.0 和上述版本的 DSH。先核对目标宿主版本。官方 Desktop 0.2.2-rc.5 与本包不兼容。以下命令以 Web 为例，安装到其他宿主前请确认其实际使用的 DSH_HOME 和配置名称。
 
@@ -14,7 +25,7 @@ cd dsh-super-agent-team
 pnpm install --frozen-lockfile
 pnpm check
 pnpm pack
-dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.1.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.1.1.tgz"
 ```
 
 只使用 DSH 时，到这里即可启动宿主。要连接外部内核，请在同一个宿主配置安装适配器。
@@ -22,6 +33,8 @@ dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.1.0.tgz"
 ```sh
 dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.2.3-alpha.4.5' --save-exact
 ```
+
+## Agent 配置
 
 可通过适配器设置添加 Agent，或把 [示例](examples/cordis.patch.yml) 的 agents 条目合并到对应配置的 cordis.patch.yml。保留原有设置。只配置需要使用的内核。示例中的键决定侧栏图标。GUI 宿主找不到命令时可使用可执行文件的绝对路径。重启宿主并在新会话的原生模型选择器中选择内核。
 
@@ -43,6 +56,10 @@ dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.2.3-alpha.4.5' --save
 4. 也可点「请主代理规划」。主代理返回有序的任务草稿，宿主检查成员及前置任务。协作模式需要用户批准。自主模式允许自动派发，启用后可能产生模型费用。
 5. 在「关系」查看依赖和原生子代理，在「审批」跳转到原会话处理权限。点击任务名展开结果和重试选项。在「消息」选择仅留言、指定会话或全员。等待通知支持任一完成、全部完成、失败和超时。
 6. 在后端工作区打开被引用的会话，会看到同一个团队及其创建工作区。原会话保留原目录。移除引用或解散团队不会删除原生历史。切换内核用「交接」，编辑摘录并确认后在新会话发送。
+
+## 原生子代理
+
+在父会话的「会话面板 → 子智能体」中查看记录。「编排 → 关系」也读取相同的原生目录。DSH 的可续聊子代理保留原生控制。Claude Code 的完成记录由 ACP Adapter 提供。Codex 与 OpenCode 的成功委派会按已核实的父子身份生成只读任务和结果。Pi 需要相应扩展才能原生派发，本版本未对任意第三方 Pi 扩展做子记录映射。五种内核都可以使用独立的工作区成员会话。
 
 ## 执行边界
 
