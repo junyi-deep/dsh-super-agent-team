@@ -1,0 +1,7 @@
+- id: dsh-acp-adapter
+  config:
+    agents:
+      claude: { name: Claude Code, command: claude-agent-acp, runtime: claude }
+      codex: { name: Codex, command: codex-acp, runtime: codex }
+      opencode: { name: OpenCode, command: opencode, args: [acp] }
+      pi: { name: Pi, command: pi-acp }
