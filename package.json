@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Workspace teams, task dependencies and cross-session coordination for DeepSeek Harness and ACP agents",
   "license": "MIT",
   "type": "module",

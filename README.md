@@ -4,6 +4,12 @@
 
 适配基线为 **DSH 0.2.3-alpha.4**。首版使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter/tree/v0.2.3-alpha.4.5) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
+## 使用编排
+
+打开工作区主会话的「编排」，创建团队后在「成员」中选择已有会话或新建成员。展开「管理」可查阅绑定与指令、交接或暂停队列。在「任务」中指定执行者、前置依赖和验收方式。协作模式下批准当前计划后开始执行，人工验收可在「审批」中处理。
+
+「关系」显示任务依赖和原生子代理。点击依赖节点展开任务，点击会话名称进入原生对话。「消息」默认仅留言，指定接收者才会唤醒对方。按 ⌘ / Ctrl + Enter 提交，Escape 退出编辑。界面使用 yi-ui 的 ChatGPT 风格，随系统偏好减弱动效。
+
 ## Tauri 安装
 
 Tauri 在启动时会清理部分本地 file: 和 link: 依赖。使用包含已编译产物的 [dist 分支](https://github.com/junyi-deep/dsh-super-agent-team/tree/dist)，将依赖锁定到解析出的 Git 提交。以下命令需要使用与 Tauri 内置核心同版本、指向同一 DSH_HOME 的 CLI。
@@ -25,7 +31,7 @@ cd dsh-super-agent-team
 pnpm install --frozen-lockfile
 pnpm check
 pnpm pack
-dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.1.1.tgz"
+dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.2.0.tgz"
 ```
 
 只使用 DSH 时，到这里即可启动宿主。要连接外部内核，请在同一个宿主配置安装适配器。
