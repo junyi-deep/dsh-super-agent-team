@@ -31,7 +31,7 @@ cd dsh-super-agent-team
 pnpm install --frozen-lockfile
 pnpm check
 pnpm pack
-dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.2.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.2.1.tgz"
 ```
 
 只使用 DSH 时，到这里即可启动宿主。要连接外部内核，请在同一个宿主配置安装适配器。
