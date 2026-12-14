@@ -37,7 +37,6 @@ export type Modal = {
     | 'template'
     | 'stop'
     | 'disband'
-    | 'remove'
     | 'forget'
     | 'retry'
   id?: string
@@ -111,7 +110,7 @@ export function Editor({
   busy: boolean
 }) {
   const { type, id } = modal
-  const old = t?.members.find((m) => m.sid === id)
+  const old = type === 'handoff' ? t?.members.find((m) => m.sid === id) : undefined
   const task = t?.tasks.find((a) => a.id === id)
   const roles = t?.members ?? [],
     workers = roles.filter((m) => ['work', 'manage'].includes(m.level))
@@ -161,7 +160,7 @@ export function Editor({
   const name = {
     team: '新建团队',
     task: '添加任务',
-    member: old ? '编辑成员' : '引用会话',
+    member: '引用会话',
     spawn: '新建成员会话',
     handoff: '交接到新会话',
     assign: '编辑分工与依赖',
@@ -171,7 +170,6 @@ export function Editor({
     template: '保存团队模板',
     stop: '停止团队',
     disband: '解散团队',
-    remove: '移除成员',
     forget: '删除模板',
     retry: '确认重新执行',
   }[type]
@@ -189,7 +187,6 @@ export function Editor({
     spawn: vacancy ? '创建并分配' : '创建会话',
     member: vacancy ? '授权协作并分配' : '确认',
     stop: '停止团队',
-    remove: '移除成员',
     disband: '解散团队',
     forget: '删除模板',
     retry: '重新执行',
@@ -278,7 +275,6 @@ export function Editor({
   const confirm = {
     stop: '停止派发，取消未完成任务。仅尝试中断本团队明确拥有的回合。',
     disband: '将删除团队、消息和任务。所有原生会话与文件会保留。',
-    remove: '移除团队引用，保留原生会话与文件。',
     forget: '现有团队会保留。',
     retry: '请先检查原生会话和文件。重试可能重复之前的写入。',
   }
@@ -340,6 +336,8 @@ export function Editor({
           action: type,
           title,
           sid: get('sid'),
+          mission: get('mission'),
+          unit: get('unit'),
           text: body,
           flag,
           deps: f.getAll('deps').map(String),
@@ -359,7 +357,6 @@ export function Editor({
         break
       case 'rename':
       case 'template':
-      case 'remove':
       case 'reject':
       case 'disband':
       case 'stop':
@@ -450,7 +447,6 @@ export function Editor({
             label="引用已有会话"
             required
             value={member}
-            disabled={!!old}
             onChange={setMember}
             placeholder={available.length ? '选择会话' : '当前工作区没有可引用的会话'}
             items={available.map((x) => ({
@@ -534,7 +530,23 @@ export function Editor({
       <>
         {type === 'task' && (
           <>
-            {input('任务名称', 'title')}
+            <Choice
+              label="所属主任务"
+              name="mission"
+              items={[
+                { id: '', label: '新建主任务' },
+                ...(t?.missions ?? [])
+                  .filter((r) => !r.accepted && !r.archived)
+                  .map(({ id, title }) => ({ id, label: title })),
+              ]}
+            />
+            <input
+              name="unit"
+              aria-label="交付物名称"
+              placeholder="交付物名称 · 同名步骤归为一个子任务"
+              maxLength={160}
+            />
+            {input('步骤名称', 'title')}
             {text('要求与验收标准', 'text')}
           </>
         )}
@@ -662,7 +674,7 @@ export function Editor({
             (!!vacancy && (type === 'member' || type === 'spawn') && level !== 'work') ||
             (create && (loading || !models.length))
           }
-          className={['stop', 'disband', 'remove', 'forget'].includes(type) ? 'danger main' : 'main'}
+          className={['stop', 'disband', 'forget'].includes(type) ? 'danger main' : 'main'}
         >
           {busy ? '正在提交…' : (actionLabel[type] ?? '确认')}
         </button>

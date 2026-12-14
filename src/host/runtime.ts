@@ -31,6 +31,7 @@ export interface Host {
   models(provider: string): Promise<string[]>
   create(q: Command): Promise<string>
   history(id: string): Promise<string>
+  rename?(id: string, title: string): Promise<void>
   children(id: string): Promise<Child[]>
   send(
     id: string,
@@ -50,7 +51,9 @@ export function excerpt(entries: { role: string; text: string }[], budget = 5500
     .filter((x) => x !== first)
     .map((x) => x.role + ' · ' + x.text.slice(0, 1400))
     .join('\n')
-  return [first ? 'user · ' + first.text.slice(0, 1400) : '', recent.slice(-budget)].filter(Boolean).join('\n')
+  return [first ? 'user · ' + first.text.slice(0, 1400) : '', recent.slice(-budget)]
+    .filter(Boolean)
+    .join('\n')
 }
 function textParts(content: readonly { type: string; text?: string }[]) {
   return content
@@ -90,7 +93,8 @@ export function readTurn(events: readonly SessionEvent[], messageId: string): Ou
       if (usage) out.tokens += (usage.inputTokens ?? 0) + (usage.outputTokens ?? 0)
       out.text = deliveryText(e.data.message.content).trim().slice(-12000) || out.text
     }
-    if (e.type === 'tool/call' && ['bash', 'pwsh', 'run_code'].includes(e.data.name)) checks.add(e.data.callId)
+    if (e.type === 'tool/call' && ['bash', 'pwsh', 'run_code'].includes(e.data.name))
+      checks.add(e.data.callId)
     if (e.type === 'tool/result') {
       const v = e.data.message
       if (!v.isError && checks.has(v.toolCallId)) out.proof = textParts(v.content).slice(-4000)
@@ -122,7 +126,10 @@ export class NativeHost implements Host {
     const owner = new Map(dirs.flatMap((w) => w.sessionIds.map((id) => [id, w.id] as const)))
     const sessions = items.map((r) => {
       const proj = r.projections?.values as
-        | { title?: { title?: string } | string; modelSelection?: { next?: { provider: string; model: string } } }
+        | {
+            title?: { title?: string } | string
+            modelSelection?: { next?: { provider: string; model: string } }
+          }
         | undefined
       const selection = proj?.modelSelection?.next ?? this.ctx.agents.get(r.sessionId)?.model.current()
       const title = typeof proj?.title === 'string' ? proj.title : proj?.title?.title
@@ -167,7 +174,10 @@ export class NativeHost implements Host {
       need(model, '此内核没有可用模型，请检查 ACP 连接和登录状态')
       await this.ctx.llm.resolveCallConfig({ provider, model: need(model) })
     }
-    const { sessionId } = await ctrl.create({ workspaceId, sessionId: ('session-' + randomUUID()) as SessionId })
+    const { sessionId } = await ctrl.create({
+      workspaceId,
+      sessionId: ('session-' + randomUUID()) as SessionId,
+    })
     const found = await ctrl.resolveAgent(sessionId)
     if ('error' in found) throw found.error
     if (provider && model) found.agent.model.select({ provider, model })
@@ -180,6 +190,10 @@ export class NativeHost implements Host {
     const found = await this.ctx.sessionController.resolveAgent(sid)
     if ('error' in found) throw found.error
     return found.agent
+  }
+  async rename(id: string, title: string) {
+    const result = await this.ctx.sessionController.rename({ sessionId: id as SessionId, title })
+    if (result && typeof result === 'object' && 'error' in result) throw result.error
   }
   async children(id: string) {
     await this.projections?.sync(id as SessionId)
@@ -227,7 +241,8 @@ export class NativeHost implements Host {
       !provider || route(agent.model.current()?.provider ?? '') === route(provider),
       '会话已切换内核，需重新确认',
     )
-    if (!valid() || agent.status !== 'idle' || agent.inbox.nextTurn.length || agent.inbox.nextStep.length) return
+    if (!valid() || agent.status !== 'idle' || agent.inbox.nextTurn.length || agent.inbox.nextStep.length)
+      return
     const message = createUserMessage({
       content: [{ type: 'text', text: body }],
       source: { kind: 'super-agent-team', run, sender: from },

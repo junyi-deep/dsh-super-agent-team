@@ -1,3 +1,5 @@
+import { missionsOf } from '../src/shared/missions.ts'
+import { record } from '../src/host/missions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyCommand, findTeam, next, refresh } from '../src/host/board.ts'
@@ -36,6 +38,9 @@ function setup() {
         const id = 'new'
         c.sessions.push({ ...c.sessions[0]!, id, title: q.title ?? id })
         return id
+      },
+      rename: async (id, title) => {
+        c.sessions.find((r) => r.id === id)!.title = title
       },
       history: async () => '',
       children: async () => [],
@@ -215,4 +220,196 @@ test('team member provider preference persists independently of existing members
   assert.deepEqual(before, t.members)
   applyCommand(s, c, { action: 'memberProvider', team: t.id })
   assert.equal(t.memberProvider, undefined)
+})
+
+test('one deliverable can span agents and supplements without counting checks twice', () => {
+  const { s, c, create } = setup(),
+    t = create()
+  commitChat(
+    s,
+    c,
+    prepareChat(s, c, 'lead', '代码门禁'),
+    '1. 【后端】修改 | W3 | - | a\n2. 【后端】复核 | W2 | 1 | b',
+  )
+  const a = t.tasks[0]!,
+    b = t.tasks[1]!
+  assert.equal(a.mission, b.mission)
+  assert.equal(a.unit, '后端')
+  assert.equal(b.phase, 'blocked')
+  a.phase = 'done'
+  assert.equal(missionsOf(t)[0]?.done, 0)
+  b.phase = 'done'
+  commitChat(s, c, prepareChat(s, c, 'lead', '补充：再跑前端'), '1. 【前端】类型检查 | W2 | P2 | c')
+  const [g] = missionsOf(state.parse(s).teams[0]!)
+  assert.equal(g?.units.length, 2)
+  assert.equal(g?.done, 1)
+  assert.match(g!.request, /再跑前端/)
+  assert.throws(
+    () => applyCommand(s, c, { team: t.id, action: 'acceptMission', mission: g!.id, revision: 0 }),
+    /完成/,
+  )
+})
+test('large plans require separate owner confirmation and plan approvals stay scoped', () => {
+  const { s, c, create } = setup(),
+    t = create('plan')
+  commitChat(
+    s,
+    c,
+    prepareChat(s, c, 'lead', '9 个交付物'),
+    Array.from({ length: 9 }, (_, i) => i + 1 + '. 【目标' + i + '】步骤 | W2 | - | a').join('\n'),
+  )
+  const mission = t.tasks[0]!.mission!,
+    q = { team: t.id, revision: 0, mission }
+  const other = applyCommand(s, c, { action: 'task', team: t.id, sid: 'api', title: '另一主任务' })
+  applyCommand(s, c, { action: 'plan', ...q })
+  assert.equal(t.tasks.find((x) => x.id === other)!.approved, false)
+  assert.equal(next(s, new Set()), undefined)
+  assert.throws(() => applyCommand(s, c, { action: 'confirmScope', ...q }, 'lead'), /所有者/)
+  applyCommand(s, c, { action: 'confirmScope', ...q })
+  assert.equal(next(s, new Set())?.task?.mission, mission)
+})
+test('rework preserves evidence, resets downstream verification and leaves parallel work alone', () => {
+  const { s, c, create } = setup(),
+    t = create()
+  commitChat(
+    s,
+    c,
+    prepareChat(s, c, 'lead', '门禁'),
+    '1. 【后端】修改 | W3 | - | a\n2. 【后端】复核 | W2 | 1 | b\n3. 前端 | W1 | - | c',
+  )
+  const a = t.tasks[0]!,
+    b = t.tasks[1]!
+  for (const task of t.tasks) {
+    Object.assign(task, {
+      attempt: 1,
+      run: 'run-' + task.id,
+      started: 1,
+      proof: 'evidence',
+      result: 'artifact',
+      phase: 'done',
+    })
+    record(task, 25)
+  }
+  const q = { team: t.id, revision: 0, mission: a.mission }
+  applyCommand(s, c, { action: 'acceptMission', ...q })
+  applyCommand(s, c, { action: 'archiveMission', ...q, flag: true })
+  assert.equal(missionsOf(t)[0]?.status, '已归档')
+  assert.throws(() => applyCommand(s, c, { action: 'rework', ...q, task: a.id }))
+  applyCommand(s, c, { action: 'archiveMission', ...q, flag: false })
+  applyCommand(s, c, { action: 'rework', ...q, task: a.id, text: '修正' })
+  assert.equal(t.tasks[2]!.phase, 'done')
+  assert.equal(a.phase, 'ready')
+  assert.equal(b.phase, 'blocked')
+  assert.equal(b.result, '')
+  assert.equal(b.history?.[0]?.tokens, 25)
+  assert.equal(a.history?.[0]?.proof, 'evidence')
+  assert.equal(a.history?.[0]?.result, 'artifact')
+  assert.equal(missionsOf(t)[0]?.accepted, false)
+  assert.match(a.description, /修正/)
+})
+test('deletion blocks stale, active or referenced groups and keeps unrelated records', () => {
+  const { s, c, create } = setup(),
+    t = create()
+  commitChat(s, c, prepareChat(s, c, 'lead', '主任务'), three)
+  const a = t.tasks[0]!,
+    q = { team: t.id, mission: a.mission, revision: 0, action: 'deleteMission' as const }
+  assert.throws(() => applyCommand(s, c, { ...q, revision: 1 }), /刷新/)
+  assert.throws(() => applyCommand(s, c, q, 'lead'), /所有者/)
+  a.phase = 'running'
+  assert.throws(() => applyCommand(s, c, q), /执行中/)
+  a.phase = 'done'
+  const other = applyCommand(s, c, { action: 'task', team: t.id, sid: 'api', title: '独立', deps: [a.id] })
+  assert.throws(() => applyCommand(s, c, q), /依赖/)
+  applyCommand(s, c, { action: 'assign', team: t.id, task: other, deps: [] })
+  applyCommand(s, c, { action: 'message', team: t.id, text: '保留' })
+  applyCommand(s, c, { action: 'message', team: t.id, sid: 'api', task: a.id, text: '清理' })
+  assert.ok(s.jobs.length)
+  applyCommand(s, c, q)
+  assert.equal(t.members.length, 3)
+  assert.deepEqual(
+    t.tasks.map((x) => x.id),
+    [other],
+  )
+  assert.equal(t.missions?.length, 1)
+  assert.equal(t.waits.length, 0)
+  assert.equal(s.jobs.length, 0)
+  assert.ok(t.messages.some((m) => m.text === '保留'))
+  assert.ok(!t.messages.some((m) => m.text === '清理'))
+})
+test('legacy rows keep their ids and dependencies until explicitly grouped', () => {
+  const { s, c, create } = setup(),
+    t = create()
+  commitChat(s, c, prepareChat(s, c, 'lead', '主任务'), three)
+  const before = t.tasks.map((a) => [a.id, a.deps])
+  delete t.missions
+  for (const a of t.tasks) delete a.mission
+  assert.equal(missionsOf(t)[0]!.id, 'legacy')
+  applyCommand(s, c, { action: 'group', team: t.id, task: t.tasks[0]!.id })
+  assert.equal(missionsOf(t).length, 2)
+  assert.deepEqual(
+    t.tasks.map((a) => [a.id, a.deps]),
+    before,
+  )
+})
+test('renaming uses DSH root sessions for members and other workspace sessions', async () => {
+  const { e, c, create } = setup(),
+    t = create()
+  c.sessions.push({ ...c.sessions[1]!, id: 'other' })
+  const q = { action: 'sessionTitle' as const, team: t.id, workspace: 'web', title: '重命名' }
+  await e.command({ ...q, sid: 'api' })
+  await e.command({ ...q, sid: 'other' })
+  assert.equal((await e.snapshot()).sessions.find((r) => r.id === 'api')!.title, '重命名')
+  assert.equal(c.sessions.at(-1)?.title, '重命名')
+  await assert.rejects(e.command({ ...q, sid: 'child' }))
+  await assert.rejects(e.command({ ...q, sid: 'front' }, 'lead'))
+})
+
+test('targeted supplements never silently fall back to a different mission', () => {
+  const { s, c, create } = setup(),
+    t = create()
+  for (const name of ['修正前端', '修正后端'])
+    commitChat(s, c, prepareChat(s, c, 'lead', name), '1. 实现 | W2 | - | a')
+  const first = t.tasks[0]!
+  const text = '补充【' + first.mission!.slice(0, 8) + '】：复核'
+  const p = prepareChat(s, c, 'lead', text)
+  assert.deepEqual(p.prior, [first.id])
+  commitChat(s, c, p, '1. 复核 | W3 | P1 | b')
+  assert.equal(t.tasks.at(-1)!.mission, first.mission)
+  assert.throws(() => prepareChat(s, c, 'lead', '补充【无效】：复核'), /重新选择/)
+})
+
+test('rejecting before execution cancels, returning a delivery preserves the first attempt', () => {
+  const { s, c, create } = setup(),
+    t = create('plan')
+  const team = t.id
+  const id = applyCommand(s, c, { action: 'task', team, sid: 'front', title: '提交', review: 'human' })
+  const a = t.tasks[0]!
+  applyCommand(s, c, { action: 'reject', team, task: id })
+  assert.equal(a.phase, 'cancelled')
+  assert.equal(next(s, new Set()), undefined)
+  assert.equal(a.history, undefined)
+  applyCommand(s, c, { action: 'retry', team, task: id })
+  Object.assign(a, { attempt: 1, run: 'a', phase: 'review', proof: 'ok', result: 'v1' })
+  applyCommand(s, c, { action: 'reject', team, task: id, text: '补齐验收' })
+  const [updated] = state.parse(s).teams[0]!.tasks
+  assert.equal(updated?.history?.[0]?.result, 'v1')
+  assert.equal(updated?.history?.[0]?.proof, 'ok')
+  assert.equal(updated?.history?.[0]?.note, '补齐验收')
+  assert.equal(updated?.proof, '')
+  assert.equal(updated?.result, '')
+  assert.equal(updated?.approved, false)
+  assert.equal(updated?.phase, 'ready')
+})
+
+test('declined chat plans do not wake a model to report the refusal', () => {
+  const { s, c, create } = setup(),
+    t = create('plan')
+  commitChat(s, c, prepareChat(s, c, 'lead', '代码门禁'), three)
+  applyCommand(s, c, { action: 'reject', team: t.id, task: t.tasks[0]!.id })
+  assert.equal(s.jobs.length, 0)
+  assert.deepEqual(t.waits[0]?.ids, [t.tasks[1]!.id])
+  assert.equal(t.tasks[2]?.phase, 'blocked')
+  applyCommand(s, c, { action: 'reject', team: t.id, task: t.tasks[1]!.id })
+  assert.equal(s.jobs.length, 0)
+  assert.equal(t.waits.length, 0)
 })

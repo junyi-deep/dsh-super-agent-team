@@ -48,7 +48,22 @@ const role = z.object({
   model: z.string(),
 })
 const member = role.extend({ sid: id, wid: id, depth: z.int() })
+const attempt = z.object({
+  run: z.string(),
+  sid: z.string(),
+  number: z.int(),
+  started: z.number(),
+  ended: z.number(),
+  tokens: z.number(),
+  phase: z.enum(phases),
+  result: z.string(),
+  proof: z.string(),
+  note: z.string(),
+})
 const task = z.object({
+  mission: id.optional(),
+  unit: title.optional(),
+  history: z.array(attempt).optional(),
   id,
   title,
   sid: z.union([id, z.literal('')]),
@@ -72,6 +87,19 @@ const task = z.object({
   run: z.string(),
 })
 const team = z.object({
+  missions: z
+    .array(
+      z.object({
+        id,
+        title,
+        request: z.string(),
+        created: z.number(),
+        hold: z.boolean().optional(),
+        accepted: z.boolean().optional(),
+        archived: z.boolean().optional(),
+      }),
+    )
+    .optional(),
   memberProvider: id.optional(),
   chatAt: z.number().optional(),
   id,
@@ -99,6 +127,7 @@ const team = z.object({
   waits: z.array(z.object({ sid: id, ids, hop: z.int().optional(), any: z.boolean(), until: z.number() })),
 })
 const job = z.object({
+  refs: ids.optional(),
   plan: z.boolean().optional(),
   id,
   tid: id,
@@ -153,6 +182,13 @@ export const catalog = z.object({
 })
 export type Catalog = z.infer<typeof catalog>
 export const actions = [
+  'acceptMission',
+  'archiveMission',
+  'deleteMission',
+  'confirmScope',
+  'group',
+  'rework',
+  'sessionTitle',
   'propose',
   'children',
   'plan',
@@ -188,6 +224,8 @@ export const actions = [
 ] as const
 export const command = z.strictObject({
   action: z.enum(actions),
+  mission: id.optional(),
+  unit: title.optional(),
   revision: z.int().optional(),
   team: id.optional(),
   workspace: id.optional(),

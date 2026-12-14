@@ -1,3 +1,4 @@
+import { record } from './missions.ts'
 import { commitChat, prepareChat, planFailure, type ChatPlan } from './chat.ts'
 import { planningPrompt, importPlan } from './planning.ts'
 import { randomUUID } from 'node:crypto'
@@ -39,6 +40,7 @@ export function recover(s: State) {
       if (active(a)) {
         a.phase = 'unknown'
         a.note = '宿主重新启动，执行结果需确认'
+        record(a)
       }
   }
   for (const j of s.jobs) if (j.phase === 'sent') j.phase = 'unknown'
@@ -101,6 +103,7 @@ export class Engine {
           t.used += out.tokens
           a.result = a.result || out.text
           a.proof = out.proof
+          record(a, out.tokens)
           settle(
             s,
             t,
@@ -171,6 +174,7 @@ export class Engine {
         const t = findTeam(this.current, q.team),
           m = member(t, actor)
         need(m.wid === r.wid && m.level !== 'read', '没有权限')
+        if (q.action === 'task') need(!lease?.task, '执行步骤内请向负责人提出建议，不能递归派单')
         if (q.action === 'task' && lease?.hop)
           need(lease.hop < limit(this.current, t, 'hops'), '超过消息跳数')
         if (q.action === 'report') need(lease && q.task === lease.task, '没有此执行的租约')
@@ -231,6 +235,18 @@ export class Engine {
         })
       })
       return { ok: true, note: '已请求主代理规划，请在任务或消息中查看结果' }
+    }
+    if (q.action === 'sessionTitle') {
+      need(user && this.host.rename, '仅所有者可重命名会话')
+      const row = live(c, q.sid)
+      need(
+        row.wid === q.workspace ||
+          findTeam(this.current, q.team).members.some((m) => m.sid === row.id && m.wid === row.wid),
+        '请核对工作区',
+      )
+      await this.host.rename!(row.id, need(q.title))
+      this.cache = undefined
+      return { ok: true, note: '会话已重命名' }
     }
     if (q.action === 'children') {
       need(user)
@@ -320,6 +336,19 @@ export class Engine {
       }
     }
     const id = await this.write((s) => {
+      if (q.action === 'deleteMission' || q.action === 'rework') {
+        const t = findTeam(s, q.team)
+        need(
+          !t.tasks.some((a) => a.mission === q.mission && this.filling.has(a.id)),
+          '正在为主任务创建执行会话',
+        )
+        need(
+          ![...this.leases.values()].some(
+            (l) => l.tid === t.id && t.tasks.some((a) => a.mission === q.mission && a.id === l.task),
+          ),
+          '主任务仍有执行回合',
+        )
+      }
       if (q.action === 'member' && q.task) {
         const t = findTeam(s, q.team)
         need(
@@ -397,7 +426,17 @@ export class Engine {
         )
       }
       const prefix =
-        '[团队 ' + t.name + ' · ' + t.id + '] 角色 ' + m.role + '\n' + m.instructions + '\n目标：' + t.goal
+        '[团队 ' +
+        t.name +
+        ' · ' +
+        t.id +
+        '] 角色 ' +
+        m.role +
+        '\n' +
+        m.instructions +
+        '\n目标：' +
+        (t.missions?.find((r) => r.id === a?.mission)?.request.slice(-6000) ?? t.goal) +
+        (a?.unit ? '\n交付物：' + a.unit : '')
       const input = a
         ? '任务 ' +
           a.id +
@@ -500,6 +539,7 @@ export class Engine {
               hop: j.hop,
             })
         }
+        if (a) record(a, out.tokens)
         if (a && active(a)) {
           a.result = a.result || out.text
           a.proof = out.proof || a.proof

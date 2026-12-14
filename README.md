@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.4.3 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.5.0 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
 ## 选择内核
 
@@ -31,13 +31,20 @@
 
 点主输入框上方的「原生对话」展开当前 DSH 会话。上下拖动展开条或聚焦后按 ↑ / ↓ 调整高度。收起时，展开条会提示正在回复或有新回复。发送和编辑继续使用 DSH 原生输入框。
 
+## 任务树与成员管理
+
+- 左下角切换横向或纵向排列、成员图或任务树。任务和原生子代理分别折叠，超过四条可独立滚动。成员和工作区其他会话均可原位改名，修改会同步至 DSH。展开成员行可编辑角色、指令和权限。移除需要再次点击实心确认图标，仅移除团队引用。
+- 一次明确编排创建一个主任务。每个可验收的交付物算一个子任务，修改和复核可以是不同 Agent 负责的连续步骤。超过 8 项交付物时需确认范围。主代理会话可通过任务列表的对话图标向指定主任务追加要求。
+- 全部交付后，在任务列表完成终验，可归档、保留或确认删除。旧步骤保留在「历史任务」中，可逐项归组。详见[任务管理与验收](docs/task-structure.md)。
+- 计划批准或拒绝决定是否执行。交付通过或退回决定是否验收。普通聊天使用当前会话内核的资源，斜杠命令可能由 DSH 优先处理。原生权限或问答由 DSH 和 ACP Adapter 呈现，具体可选项和自填能力取决于请求。拒绝工具授权不等于退回团队交付。
+
 ## 选择版本
 
 先核对宿主内置的 DSH 版本。若已安装 ACP Adapter，升级宿主时请在同一次 `plugin add` 中更新两个插件，以免旧依赖触发兼容性检查。无需使用 `allow-version`。
 
 | DSH 核心 | Super Agent Team | ACP Adapter（可选） |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.4.3](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.4.3) | 0.3.0-rc.1.5 |
+| 0.3.0-rc.1 | [v0.5.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.5.0) | 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -60,10 +67,10 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.4.3。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.5.0。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#cc39808707589dc63de4f5ffc9952ff2904e1e56' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#4d71d837fc3f3b215c2593002f31d4bcc1188ed9' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
@@ -122,7 +129,7 @@ patchedDependencies:
 - 执行者交付、人工复核、指定成员评审、工具输出匹配均可用。自动检查仅匹配宿主已记录的成功命令输出。没有可信证据时交由人工复核。没有授权的工具调用不能通过正常结束回合变成成功。
 - 全局与团队限制取更严格的一项。用量为可观测回合的输入和输出 token，包含可能重复的上下文。零表示不限。缺报、未结束回合和外部 CLI 消耗不能据此精确计费。
 - 暂停保留队列。停止会取消本团队待执行工作，只有能确认归属的回合才尝试中断。重启后按派发标识核对日志，缺少证据时标为待核对。先查看会话和文件，再决定是否重试。宿主关闭期间没有额外后台进程。
-- 「绑定与指令」展示 DSH ID、适配器返回的 ACP ID 与可用命令。外部 CLI 如何续聊取决于其协议，ACP ID 不保证等于 CLI ID。避免两个客户端同时写同一条会话。首版不批量导入或接管已有外部 CLI 历史。
+- 绑定由 ACP Adapter 管理。外部 CLI 如何续聊取决于其协议，ACP ID 不保证等于 CLI ID。避免两个客户端同时写同一条会话。首版不批量导入或接管已有外部 CLI 历史。
 
 ## 开发与验证
 

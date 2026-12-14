@@ -1,3 +1,4 @@
+import { attach, control, record, downstream } from './missions.ts'
 import { randomUUID } from 'node:crypto'
 import {
   defaults,
@@ -54,7 +55,16 @@ function message(t: Team, from: string, text: string, to = '', task = '', hop = 
   t.messages.push(row)
   return row
 }
-export function notify(s: State, t: Team, from: string, sid: string, body: string, task = '', hop = 1) {
+export function notify(
+  s: State,
+  t: Team,
+  from: string,
+  sid: string,
+  body: string,
+  task = '',
+  hop = 1,
+  refs?: string[],
+) {
   if (!sid || from === sid || hop > limit(s, t, 'hops')) return
   const recipient = member(t, sid)
   requireLevel(recipient, 'chat')
@@ -66,12 +76,14 @@ export function notify(s: State, t: Team, from: string, sid: string, body: strin
         j.sid === sid &&
         j.from === from &&
         j.task === task &&
-        j.body === body,
+        j.body === body &&
+        JSON.stringify(j.refs) === JSON.stringify(refs),
     )
   )
     return
   s.jobs.push({
     id: uid(),
+    refs,
     tid: t.id,
     sid,
     from,
@@ -83,9 +95,10 @@ export function notify(s: State, t: Team, from: string, sid: string, body: strin
     run: '',
   })
 }
-export function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: string) {
+export function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: string, notifyLeader = true) {
   a.phase = phase
   a.note = note.slice(0, 500)
+  if (phase !== 'ready' && (a.run || !a.history?.some((h) => h.number === a.attempt))) record(a)
   message(t, 'system', a.title + ' · ' + note, '', a.id)
   if (phase === 'review' && a.review === 'agent' && a.reviewer) {
     notify(
@@ -105,6 +118,7 @@ export function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: s
     )
   }
   if (
+    notifyLeader &&
     terminal(a) &&
     !t.paused &&
     t.leader &&
@@ -156,7 +170,7 @@ export function refresh(s: State, now = Date.now()) {
         (ended ? '等待条件已满足' : '等待超时') +
         '\n' +
         matches.map((a) => a.title + ' ' + a.phase + ' ' + a.result.slice(0, 1000)).join('\n')
-      notify(s, t, 'system', w.sid, body, '', (w.hop ?? 0) + 1)
+      notify(s, t, 'system', w.sid, body, '', (w.hop ?? 0) + 1, w.ids)
       return false
     })
   }
@@ -262,6 +276,21 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
     return m
   }
   switch (q.action) {
+    case 'acceptMission':
+    case 'archiveMission':
+    case 'confirmScope':
+    case 'deleteMission':
+    case 'rework':
+      admin()
+      control(s, t, q)
+      break
+    case 'group': {
+      admin()
+      const a = task()
+      need(!a.mission && !active(a), '仅可归组未运行的历史任务')
+      attach(t, a, q.mission, q.unit)
+      break
+    }
     case 'memberProvider': {
       admin()
       if (!q.provider) delete t.memberProvider
@@ -277,7 +306,9 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
     case 'plan': {
       admin()
       need(q.revision !== undefined, '请先核对当前计划')
-      for (const a of t.tasks) if (['blocked', 'ready'].includes(a.phase)) a.approved = true
+      for (const a of t.tasks)
+        if ((!q.mission || (a.mission ?? 'legacy') === q.mission) && ['blocked', 'ready'].includes(a.phase))
+          a.approved = true
       break
     }
     case 'rename':
@@ -409,6 +440,7 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
         created: Date.now(),
       }
       t.tasks.push(a)
+      attach(t, a, q.mission, q.unit)
       need(!hasCycle(t.tasks), '依赖不能成环')
       refresh(s)
       return a.id
@@ -441,6 +473,9 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
         need(owner || (a.review === 'agent' && a.reviewer === actor), '无验收权限')
         if (q.action === 'approve') settle(s, t, a, 'done', q.text ?? '验收通过')
         else {
+          a.note = q.text ?? '验收驳回'
+          record(a)
+          a.run = a.proof = ''
           a.description += '\n修改意见：' + (q.text ?? '请复核并修正')
           a.result = ''
           a.approved = t.mode === 'auto'
@@ -450,7 +485,15 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
         admin()
         need(['blocked', 'ready'].includes(a.phase), '任务状态已改变')
         if (q.action === 'approve') a.approved = true
-        else settle(s, t, a, 'cancelled', '用户拒绝')
+        else {
+          // Declining a plan must not spend a model turn to report the refusal.
+          // Keep waits on unrelated work, dropping branches blocked by this refusal.
+          const blocked = downstream(t.tasks, a.id)
+          t.waits = t.waits
+            .map((w) => ({ ...w, ids: w.ids.filter((id) => !blocked.has(id)) }))
+            .filter((w) => w.ids.length)
+          settle(s, t, a, 'cancelled', '用户拒绝', false)
+        }
       }
       break
     }
@@ -470,6 +513,7 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       if (a.review === 'agent') worker(a.reviewer)
       need(['unknown', 'cancelled', 'failed'].includes(a.phase), '该任务无需重试')
       need(a.attempt <= limit(s, t, 'retries') || q.flag, '超过重试次数')
+      if (!a.history?.some((h) => h.number === a.attempt)) record(a)
       a.approved = true
       a.result = ''
       a.proof = ''
@@ -566,6 +610,7 @@ export function next(s: State, occupied: Set<string>): Dispatch | undefined {
         !a.vacancy &&
         a.phase === 'ready' &&
         a.approved &&
+        !t.missions?.some((r) => r.id === a.mission && (r.hold || r.archived || r.accepted)) &&
         !locked.has(a.sid) &&
         !busy.some((x) => conflicts(t, a, x.t, x.a))
       )

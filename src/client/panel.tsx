@@ -1,3 +1,6 @@
+import { missionsOf } from '../shared/missions.ts'
+import { MissionItem, StepRecords } from './missions.tsx'
+import { MemberFields, RemoveMember, SessionName } from './member.tsx'
 import { PendingCard, type DecisionHost } from './approval.tsx'
 import { Action, Disclosure } from './action.tsx'
 import { Post } from './post.tsx'
@@ -31,19 +34,11 @@ type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string 
 export type Adapter = {
   health: (request: { recheck: boolean }) => Promise<Reply<{ providers: Health[] }>>
   selectBlankSessionModel: (id: string, target: ModelCatalogSelection) => Promise<Reply<void>>
-  recoverySnapshot: (
-    id: string,
-    wait: boolean,
-  ) => Promise<Reply<{ kind: string; acpSessionId: string | null }>>
-  agentSessionSnapshot: (
-    id: string,
-  ) => Promise<Reply<{ nativeCommands?: { commands: { name: string; description: string }[] } }>>
 }
 export type Props = {
   catalog: () => Promise<readonly ModelProviderGroup[]>
   decisionHost: DecisionHost
-  start: (team?: string) => boolean
-  adapter: () => Adapter | undefined
+  start: (team?: string, mission?: string) => boolean
   sid: string
   remote: TeamRemote
   open: (sid: string) => void
@@ -170,60 +165,7 @@ function MessageList({ last, children }: { last?: string; children: React.ReactN
     </div>
   )
 }
-function Binding({ adapter, row }: { adapter: Props['adapter']; row: Row }) {
-  const [detail, set] = useState<string>()
-  const [reading, setReading] = useState(false)
-  async function inspect() {
-    if (detail) {
-      set(undefined)
-      return
-    }
-    if (!row.provider.startsWith('acp-')) {
-      set('DSH · ' + row.id)
-      return
-    }
-    try {
-      setReading(true)
-      const acp = adapter()
-      if (!acp) throw Error()
-      const [recovery, session] = await Promise.all([
-        acp.recoverySnapshot(row.id, true),
-        acp.agentSessionSnapshot(row.id).catch(() => undefined),
-      ])
-      const list = session?.ok ? session.value.nativeCommands?.commands : undefined
-      set(
-        [
-          'DSH · ' + row.id,
-          'ACP · ' + (recovery.ok ? recovery.value.acpSessionId || '未返回会话 ID' : '不可用'),
-          recovery.ok ? recovery.value.kind : '',
-          ...(list?.map((x) => '/' + x.name + '  ' + x.description) ?? [
-            '当前未上报命令。请在原会话输入 / 查看可用指令。',
-          ]),
-        ].join('\n'),
-      )
-    } catch (e) {
-      set('无法读取适配器，请打开原会话的 ACP 诊断。' + String(e).slice(0, 100))
-    } finally {
-      setReading(false)
-    }
-  }
-  return (
-    <>
-      <Action
-        className="sat-icon"
-        aria-label="绑定与指令"
-        title="绑定与指令"
-        disabled={reading}
-        aria-expanded={!!detail}
-        onClick={inspect}
-      >
-        <Glyph name={reading ? 'running' : 'terminal'} />
-      </Action>
-      {detail && <pre style={{ width: '100%' }}>{detail}</pre>}
-    </>
-  )
-}
-export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog }: Props) {
+export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props) {
   const [s, set] = useState<Snapshot>()
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
@@ -232,6 +174,8 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
   const [tab, page] = useState<Flyout>('')
   const [focus, expand] = useState('')
   const [left, place] = useState(false)
+  const [tree, setTree] = useState(false)
+  const [scope, setScope] = useState('')
   const [all, showAll] = useState(true)
 
   const [wide, setWide] = useState(false)
@@ -365,6 +309,12 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
           team: '团队已创建',
           task: '任务已添加',
           approve: '已批准',
+          reject: q.text ? '已退回修改' : '已拒绝执行',
+          rework: '已退回修改，后续步骤待复验',
+          archiveMission: q.flag ? '已归档，可从任务列表恢复' : '已恢复',
+          deleteMission: '已删除主任务和所属记录',
+          confirmScope: '已确认范围',
+          acceptMission: q.flag ? '主任务已完成，可归档或保留' : '主任务已重新打开',
           plan: '计划已批准',
           limits: '限制已保存',
           memberProvider: '新成员默认内核已更新',
@@ -395,6 +345,8 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
     teams[0]
   useEffect(() => showAll(true), [t?.id, t?.chatAt])
   useEffect(() => {
+    setScope('')
+    setTree(false)
     address('')
     compose('')
     link('')
@@ -440,8 +392,15 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
     }
     edit({ type, id })
   }
-  const members = t?.members ?? [],
-    tasks = t?.tasks ?? []
+  const members = t?.members ?? []
+  const roots = t ? missionsOf(t) : []
+  const currentRoots = roots.filter((r) => !r.archived)
+  const tasks = t?.tasks.filter((a) => !roots.some((r) => r.archived && r.id === a.mission)) ?? []
+  const chosen = currentRoots.find((r) => r.id === scope)
+  const focusedRoot = currentRoots.find((r) => r.steps.some((a) => a.id === focus))
+  const scopeRoot = chosen ?? (tree ? (focusedRoot ?? currentRoots[0]) : undefined)
+  const total = currentRoots.reduce((n, r) => n + r.units.length, 0)
+  const done = currentRoots.reduce((n, r) => n + r.done, 0)
   const member = (id: string) => members.find((m) => m.sid === id)
   const who = (id: string) => participant(id, members, row, dir)
   const approvals = sessions.filter((r) => r.pending && (r.wid === wid || !!member(r.id)))
@@ -450,10 +409,10 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
       (a.vacancy && a.phase === 'blocked') || needsPlan(a) || a.phase === 'review' || a.phase === 'unknown',
   )
   const pendingJobs = data.jobs.filter((j) => j.tid === t?.id && j.phase !== 'received')
+  const pendingRoots = currentRoots.filter((r) => r.hold || (r.ready && !r.accepted && r.id !== 'legacy'))
   const count = decisions.length + approvals.length
   const recent = roundTasks(tasks, t?.chatAt ? t.chatAt - 5 : undefined)
-  const visible = all ? tasks : recent
-  const done = tasks.filter((a) => a.phase === 'done').length
+  const visible = scopeRoot?.steps ?? (all ? tasks : recent)
   function session(r: Row) {
     const m = member(r.id),
       e = engine(r.provider),
@@ -474,15 +433,7 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
     const expanded = expandedMember === r.id
     return (
       <div className="sat-item sat-member" key={'member:' + r.id}>
-        <Action
-          className="link sat-name"
-          title={'打开会话 · ' + r.title + ' · ' + info}
-          disabled={r.archived}
-          onClick={() => open(r.id)}
-        >
-          <AgentIcon agent={e} />
-          <span>{r.title}</span>
-        </Action>
+        <SessionName r={r} info={info} cmd={cmd} open={open} wid={wid} />
         {role && <small title={role}>{role}</small>}
         <span
           className="sat-indicator"
@@ -519,25 +470,10 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                 >
                   <Glyph name={paused ? 'play' : 'pause'} />
                 </Action>
-                <Action
-                  className="sat-icon"
-                  title="编辑成员"
-                  aria-label="编辑成员"
-                  onClick={() => form('member', r.id)}
-                >
-                  <Glyph name="edit" />
-                </Action>
-                <Action
-                  className="sat-icon danger"
-                  title="移除成员"
-                  aria-label="移除成员"
-                  onClick={() => form('remove', r.id)}
-                >
-                  <Glyph name="remove" />
-                </Action>
+                <RemoveMember sid={r.id} cmd={cmd} />
               </>
             )}
-            {!r.archived && <Binding adapter={adapter} row={r} />}
+
             {!r.archived && (
               <Action
                 className="sat-icon"
@@ -548,13 +484,14 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                 <Glyph name="handoff" />
               </Action>
             )}
+            {m && !r.archived && <MemberFields m={m} cmd={cmd} />}
           </div>
         )}
       </div>
     )
   }
   function task(a: Task) {
-    const action = (action: Command['action']) => cmd({ action, task: a.id })
+    const action = (action: Command['action']) => cmd({ action, task: a.id, revision: data.revision })
     const ready = ['ready', 'blocked'].includes(a.phase)
     const vacancy = ready && a.vacancy
     const state = taskState(a)
@@ -591,9 +528,14 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
           </Action>
           <div className="sat-decide">
             {!vacancy && needsPlan(a) && (
-              <Action disabled={busy} onClick={() => action('approve')}>
-                批准
-              </Action>
+              <>
+                <Action disabled={busy} title="拒绝执行此步骤" onClick={() => action('reject')}>
+                  拒绝
+                </Action>
+                <Action disabled={busy} title="批准执行此步骤" onClick={() => action('approve')}>
+                  批准
+                </Action>
+              </>
             )}
             {a.phase === 'review' && (
               <>
@@ -626,6 +568,7 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
           a.sid && <PendingCard key={a.sid} id={a.sid} host={decisionHost} open={() => open(a.sid)} />}
         {(focus === a.id || tab === '任务详情') && (
           <div className="sat-details">
+            <StepRecords a={a} groups={roots} cmd={cmd} revision={data.revision} />
             <details className="sat-meta">
               <Disclosure title="执行信息">执行信息</Disclosure>
               <small>
@@ -634,7 +577,7 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
               </small>
             </details>
             {!!a.deps.length && (
-              <p>依赖 {a.deps.map((id) => tasks.find((x) => x.id === id)?.title).join('、')}</p>
+              <p>依赖 {a.deps.map((id) => t?.tasks.find((x) => x.id === id)?.title).join('、')}</p>
             )}
             {a.description && <p>{a.description}</p>}
             <p>{a.note}</p>
@@ -753,7 +696,7 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
             {t && (
               <small
                 className="sat-metrics"
-                title={modeNames[t.mode] + ' · 已完成 ' + done + '/' + tasks.length}
+                title={modeNames[t.mode] + ' · 已完成 ' + done + '/' + total + ' 个子任务'}
               >
                 <span>{modeNames[t.mode]}</span>
                 {t.paused && (
@@ -761,7 +704,7 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                     <Glyph name="pause" />
                   </span>
                 )}
-                {done}/{tasks.length}
+                {done}/{total}
               </small>
             )}
           </div>
@@ -779,6 +722,7 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                     <Glyph name={label as '成员' | '任务' | '消息' | '审批' | '设置'} />
 
                     {label === '审批' && count > 0 && <b>{count}</b>}
+                    {label === '任务' && pendingRoots.length > 0 && <b>{pendingRoots.length}</b>}
                   </Action>
                 ))}
               <Action
@@ -839,7 +783,42 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
             }}
           >
             <Canvas
-              key={String(all) + t.chatAt}
+              key={String(all) + t.chatAt + (scopeRoot?.id ?? '')}
+              tree={tree ? scopeRoot : undefined}
+              remote={remote}
+              open={open}
+              views={
+                <>
+                  <IconAction
+                    name={tree ? '成员' : '关系'}
+                    label={tree ? '切换到成员图' : '切换到任务树'}
+                    onClick={() => {
+                      setScope(
+                        tree && currentRoots.length === 1
+                          ? ''
+                          : ((scopeRoot ?? focusedRoot ?? currentRoots[0])?.id ?? ''),
+                      )
+                      setTree(!tree)
+                    }}
+                  />
+                  {currentRoots.length > 1 && (
+                    <Choice
+                      label="切换主任务"
+                      title="筛选主任务"
+                      value={scopeRoot?.id ?? ''}
+                      onChange={(id) => {
+                        setScope(id)
+                        expand('')
+                        dismiss()
+                      }}
+                      items={[
+                        ...(tree ? [] : [{ id: '', label: '全部任务' }]),
+                        ...currentRoots.map((r) => ({ id: r.id, label: r.title })),
+                      ]}
+                    />
+                  )}
+                </>
+              }
               team={{ ...t, tasks: visible }}
               row={row}
               dir={dir}
@@ -849,9 +828,9 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                 expand(a.id)
                 show(row(a.sid)?.pending || a.phase === 'waiting' ? '会话请求' : '任务详情', side)
               }}
-              active={tab === '任务详情' || tab === '执行会话' ? focus : ''}
+              active={focus}
               toggle={
-                recent.length === tasks.length ? undefined : (
+                scopeRoot || recent.length === tasks.length ? undefined : (
                   <Action
                     title={all ? '聚焦最新一轮和未结束任务' : '展开所有历史任务'}
                     onClick={() => showAll(!all)}
@@ -991,20 +970,13 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                       <div className="sat-line sat-toolbar">
                         <div className="sat-grow sat-progress">
                           <strong>
-                            已完成 {done} / {tasks.length}
+                            已交付 {done} / {total}
                           </strong>
-                          {!!tasks.length && (
-                            <progress aria-label="任务完成进度" value={done} max={tasks.length} />
-                          )}
+                          {!!tasks.length && <progress aria-label="任务完成进度" value={done} max={total} />}
                         </div>
                         {t.leader && t.mode !== 'manual' && (
                           <Action disabled={busy || t.paused} onClick={() => cmd({ action: 'propose' })}>
                             请主代理规划
-                          </Action>
-                        )}
-                        {tasks.some(needsPlan) && (
-                          <Action onClick={() => cmd({ action: 'plan', revision: data.revision })}>
-                            批准当前计划
                           </Action>
                         )}
                         {!!tasks.length && <Action onClick={() => form('wait')}>等待通知</Action>}
@@ -1018,14 +990,41 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                           添加任务
                         </Action>
                       </div>
-                      {!tasks.length && (
+                      {!roots.length && (
                         <div className="sat-empty">
                           <h3>{members.length ? '准备分工' : '先选择协作会话'}</h3>
                           <p>为每项任务指定执行者与验收方式。没有前置依赖的成员可以并行工作。</p>
                           <Action onClick={() => page('成员')}>管理成员</Action>
                         </div>
                       )}
-                      {[...tasks].sort((a, b) => b.priority - a.priority || a.created - b.created).map(task)}
+                      {roots.map((root) => (
+                        <MissionItem
+                          key={root.id}
+                          root={root}
+                          supplement={
+                            t.leader === sid && !t.paused && t.mode !== 'manual'
+                              ? () => {
+                                  if (!start(t.name, root.id)) return warn('当前输入框已有草稿，未改动')
+                                  dismiss()
+                                  notify('在原生输入框补充要求 · ' + root.title)
+                                }
+                              : undefined
+                          }
+                          task={task}
+                          cmd={cmd}
+                          revision={data.revision}
+                          selected={
+                            root.id === (scopeRoot ?? focusedRoot)?.id ||
+                            (roots.length === 1 && !root.archived)
+                          }
+                          locate={() => {
+                            setScope(root.id)
+                            setTree(true)
+                            page('')
+                            if (focusedRoot?.id !== root.id) expand('')
+                          }}
+                        />
+                      ))}
                       {t.waits.map((w) => (
                         <p key={w.sid}>
                           {who(w.sid)} 正在等待 {w.ids.length} 项任务，截止{' '}
@@ -1047,7 +1046,8 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                           session(r)
                         ) : (
                           <div className="sat-item" key={m.sid}>
-                            {m.role} · 不可用<Action onClick={() => form('remove', m.sid)}>移除</Action>
+                            {m.role} · 不可用
+                            <RemoveMember sid={m.sid} cmd={cmd} />
                           </div>
                         )
                       })}
@@ -1222,15 +1222,18 @@ export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog
                   {tab === '审批' && (
                     <>
                       <p>{count ? '逐项检查分配或交付内容。' : '暂无待处理事项。'}</p>
-                      {tasks.some(needsPlan) && (
-                        <Action
-                          className="main"
-                          disabled={busy}
-                          onClick={() => cmd({ action: 'plan', revision: data.revision })}
-                        >
-                          批准当前计划
-                        </Action>
-                      )}
+                      {currentRoots
+                        .filter((r) => !r.hold && r.steps.some(needsPlan))
+                        .map((r) => (
+                          <Action
+                            key={r.id}
+                            title={'仅批准此组待执行步骤 · ' + r.title}
+                            disabled={busy}
+                            onClick={() => cmd({ action: 'plan', mission: r.id, revision: data.revision })}
+                          >
+                            批准计划 · {r.title}
+                          </Action>
+                        ))}
                       {approvals.map((r) => (
                         <div key={r.id} className="sat-item">
                           {r.title} · {r.pending} 项待处理

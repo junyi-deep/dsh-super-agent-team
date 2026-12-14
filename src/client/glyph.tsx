@@ -1,5 +1,7 @@
 import { Action } from './action.tsx'
 const paths = {
+  horizontal: 'M3 8h6v8H3zM15 8h6v8h-6zM9 12h6',
+  vertical: 'M8 3h8v6H8zM8 15h8v6H8zM12 9v6',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
   restore: 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6',

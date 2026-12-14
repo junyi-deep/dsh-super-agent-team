@@ -1981,3 +1981,113 @@
   grid-row: 1 / span 2;
   font-size: 12px;
 }
+.sat-map .sat-member form.sat-name {
+  gap: 2px;
+  flex-wrap: nowrap;
+}
+.sat-map .sat-member form.sat-name input {
+  flex: 1;
+  min-width: 0;
+}
+.sat-map .sat-member .sat-member-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(85px, 0.85fr) 28px;
+  gap: 6px;
+  width: 100%;
+  align-items: center;
+}
+.sat-map .sat-member-fields textarea {
+  grid-column: 1/-1;
+  grid-row: 2;
+  resize: vertical;
+}
+.sat-map .sat-member-fields :is(input, textarea, .sat-trigger) {
+  width: 100%;
+  min-width: 0;
+}
+.sat-map .sat-node .sat-node-fold {
+  height: 23px;
+  font-size: 11px;
+  color: var(--sub);
+  justify-content: space-between;
+  border-radius: 4px;
+}
+.sat-map .sat-node-fold svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--base);
+}
+.sat-map .sat-node-fold[aria-expanded='false'] svg {
+  transform: rotate(-90deg);
+}
+.sat-map .sat-tree > strong,
+.sat-map .sat-tree > small {
+  display: block;
+  max-width: 100%;
+  padding-inline: 6px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  line-height: 21px;
+}
+.sat-map .sat-tree > strong {
+  font-size: 13px;
+  line-height: 32px;
+}
+.sat-map .sat-tree[data-related] {
+  border: 1px dashed var(--ink);
+}
+.sat-map .sat-zoom {
+  max-width: calc(100% - 18px);
+  flex-wrap: wrap;
+}
+.sat-map .sat-zoom button.sat-trigger {
+  width: auto;
+  max-width: 125px;
+  height: 26px;
+}
+.sat-map .sat-mission {
+  margin-block: 7px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-map .sat-mission summary {
+  padding: 5px 2px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.sat-map .sat-unit {
+  border-inline-start: 2px solid var(--edge);
+  padding-inline-start: 7px;
+  margin: 4px 0;
+}
+.sat-map .sat-step-group {
+  display: grid;
+  gap: 5px;
+}
+.sat-map .sat-delete {
+  padding: 8px;
+  background: var(--soft);
+  border-radius: 8px;
+}
+
+.sat-map .sat-mission > summary strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+.sat-map .sat-mission summary small {
+  display: inline;
+  white-space: nowrap;
+  margin-inline-start: 5px;
+  font-size: 11px;
+}
+.sat-map .sat-member-fields textarea {
+  min-height: 44px;
+}
+.sat-map .sat-mission > .sat-line {
+  flex-wrap: wrap;
+}
+.sat-map .sat-task .sat-decide button {
+  white-space: nowrap;
+}

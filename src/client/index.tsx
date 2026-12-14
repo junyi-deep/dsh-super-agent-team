@@ -138,7 +138,7 @@ export async function apply(ctx: Context) {
             (s: SessionSnapshot) => s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0,
           )
           const failed = useSession((s: SessionSnapshot) => !!s.promptError || !!s.lastAgentError)
-          const start = (team?: string) => {
+          const start = (team?: string, mission?: string) => {
             const ctx = (scope.sessions as unknown as ISessions).scope(sessionId)
             if (!ctx) return false
             const input = ctx.get('conversation')?.input.for(ctx)
@@ -148,7 +148,10 @@ export async function apply(ctx: Context) {
               input.focus()
               return false
             }
-            input.setDraft(team ? '编排：【' + team + '】' : '编排：')
+            input.setDraft(
+              (team ? '编排：【' + team + '】' : '编排：') +
+                (mission ? '补充【' + mission.slice(0, 8) + '】：' : ''),
+            )
             input.focus()
             return true
           }
@@ -162,7 +165,6 @@ export async function apply(ctx: Context) {
                   owner: sessionId,
                 }}
                 start={start}
-                adapter={adapter}
                 key={sessionId}
                 sid={sessionId}
                 remote={remote}

@@ -1,3 +1,4 @@
+import { addMission } from './missions.ts'
 import { z } from 'zod'
 import { applyCommand, need, member, requireLevel } from './board.ts'
 import { command, type Catalog, type State, type Team } from '../shared/schema.ts'
@@ -6,6 +7,7 @@ const proposal = z.strictObject({
   tasks: z
     .array(
       z.strictObject({
+        unit: z.string().optional(),
         title: z.string(),
         sid: z.string(),
         text: z.string(),
@@ -22,9 +24,9 @@ export function planningPrompt(t: Team) {
     .filter((m) => m.level === 'work' || m.level === 'manage')
     .map(({ sid, role, wid }) => ({ sid, role, wid }))
   return [
-    '请规划当前团队目标。只输出一个 JSON 对象，不调用工具，不执行任何任务。最多 16 项，after 是前置任务从 0 开始的下标，只能指向之前的项。仅选择下列成员的 sid。',
+    '请按 1–5 个可验收交付物规划当前团队目标。同一交付物的多个步骤使用相同的 unit，禁止递归派单。只输出一个 JSON 对象，不调用工具，不执行任何任务。最多 16 项，after 是前置任务从 0 开始的下标，只能指向之前的项。仅选择下列成员的 sid。',
     JSON.stringify(workers),
-    '{"tasks":[{"title":"任务名","sid":"成员 ID","text":"要求与验收条件","files":["目录"],"after":[]}]}',
+    '{"tasks":[{"unit":"交付物","title":"步骤名","sid":"成员 ID","text":"要求与验收条件","files":["目录"],"after":[]}]}',
     '目标：' + t.goal,
   ].join('\n')
 }
@@ -56,6 +58,7 @@ export function importPlan(s: State, t: Team, actor: string, raw: string) {
   }
   const draft = structuredClone(t)
   const isolated = { ...s, teams: [draft], jobs: [...s.jobs] }
+  const mission = addMission(draft, t.goal)
   const ids: string[] = []
   for (const task of value.tasks) {
     const deps = (task.after ?? []).map((i) => need(ids[i], '无效的前置任务'))
@@ -65,6 +68,8 @@ export function importPlan(s: State, t: Team, actor: string, raw: string) {
       command.parse({
         action: 'task',
         team: t.id,
+        mission,
+        unit: task.unit,
         title: task.title,
         sid: task.sid,
         text: task.text,
@@ -77,4 +82,5 @@ export function importPlan(s: State, t: Team, actor: string, raw: string) {
     ids.push(id)
   }
   t.tasks = draft.tasks
+  t.missions = draft.missions
 }
