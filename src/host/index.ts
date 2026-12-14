@@ -1,3 +1,11 @@
+import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { chatGoal, type ChatPlan } from './chat.ts'
+import { readTurn } from './runtime.ts'
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'super-team-plan': { kind: 'super-team-plan'; form: 'notice'; summary: string }
+  }
+}
 import { createRequire } from 'node:module'
 import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type { Context } from '@deepseek-ai/cordis'
@@ -93,11 +101,20 @@ export async function apply(ctx: Context) {
   const storage = await ctx.storageDomain.open(declarations)
   const abort = new AbortController()
   const table = storage.table('boards')
+  const plans = new Map<string, { messageId: string; plan: ChatPlan }>()
   const children = new NativeChildren(ctx, abort.signal)
   ctx.on(
     'agent/status',
     ({ agent, status }) => {
-      if (status === 'idle') void children.sync(agent.id)
+      if (status !== 'idle') return
+      void children.sync(agent.id)
+      const pending = plans.get(agent.id)
+      if (!pending) return
+      plans.delete(agent.id)
+      const out = readTurn(agent.session.snapshotEvents(), pending.messageId)
+      void engine
+        .complete(pending.plan, out)
+        .catch(() => ctx.logger.warn('对话计划未导入，未派发新任务。请检查编排消息。'))
     },
     { global: true },
   )
@@ -142,13 +159,55 @@ export async function apply(ctx: Context) {
   await fiber
   ctx.on(
     'agent/pre-step',
-    async ({ agent, modelSelection }, next) => {
+    async ({ agent, modelSelection, signal, step }, next) => {
       const previous = agent.session.requestHeader()?.config.provider
       if (previous && route(previous) !== route(modelSelection.provider)) {
         ctx.logger.warn('Session kernel is already bound. Use a new session or handoff.')
         return { kind: 'reject' }
       }
-      return next()
+      const decision = await next()
+      if (decision.kind !== 'enter' || signal.aborted || step !== 1 || plans.has(agent.id)) return decision
+      const inputs = decision.messages.filter((m) => m.source.kind === 'user')
+      const m = inputs[0]
+      if (!m || inputs.length !== 1 || m.source.kind !== 'user' || !('rpcId' in m.source)) return decision
+      const goal = chatGoal(m.source, m.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n'))
+      if (!goal) return decision
+      let plan: ChatPlan
+      try {
+        plan = await engine.prepare(agent.id, goal)
+      } catch {
+        return {
+          ...decision,
+          messages: [
+            ...decision.messages,
+            createUserMessage({
+              source: { kind: 'super-team-plan', form: 'notice', summary: '当前团队不可用' },
+              content: [
+                {
+                  type: 'text',
+                  text: '编排未启动。请仅提示用户检查是否位于主会话、团队模式及暂停状态，不调用工具。',
+                },
+              ],
+            }),
+          ],
+        }
+      }
+      if (signal.aborted) return decision
+      plans.set(agent.id, { messageId: m.id, plan })
+      return {
+        ...decision,
+        messages: [
+          ...decision.messages,
+          createUserMessage({
+            source: {
+              kind: 'super-team-plan',
+              form: 'notice',
+              summary: '正在规划团队任务 · 在编排视图查看分工',
+            },
+            content: [{ type: 'text', text: plan.prompt }],
+          }),
+        ],
+      }
     },
     { global: true },
   )
@@ -193,6 +252,7 @@ export async function apply(ctx: Context) {
       try {
         exec.signal.throwIfAborted()
         const q = command.parse(raw)
+        if (plans.has(a.id)) return '当前回合仅规划，不能操作团队。'
         if (q.action !== 'list') return JSON.stringify(await engine.command(q, a.id))
         const info = await engine.query(a.id, q.team)
         const encoded = JSON.stringify(info)

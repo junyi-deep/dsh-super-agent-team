@@ -208,7 +208,7 @@
   color: var(--sub);
   font-size: 12px;
 }
-.sat :is(.sat-line, .sat-item, .sat-tree, .sat-actions, .sat-path, .sat-progress, .sat-feedback) {
+.sat :is(.sat-line, .sat-item, .sat-actions, .sat-path, .sat-progress, .sat-feedback) {
   display: flex;
   gap: 8px;
   align-items: center;
@@ -230,62 +230,11 @@
   margin: 0 0 6px 2px;
   font-weight: 520;
 }
-.sat .sat-goal {
-  margin: 0 0 16px;
-}
-.sat .sat-goal b {
-  background: var(--soft);
-  padding: 3px 9px;
-  border-radius: 6px;
-}
-.sat .sat-goal p {
-  font-size: 13px;
-  margin: 0 6px;
-}
-.sat .sat-goal button,
 .sat .sat-options,
 .sat .sat-actions button {
   border-color: transparent;
   color: var(--sub);
   padding-inline: 9px;
-}
-.sat .sat-goal button.danger {
-  color: var(--danger);
-}
-.sat nav {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  overflow: auto;
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  background: var(--panel);
-  border-bottom: 1px solid var(--edge);
-  padding: 7px 3px;
-  margin: 0 0 20px;
-  scrollbar-width: thin;
-}
-.sat nav button {
-  min-width: max-content;
-  font-size: 14px;
-  border-color: transparent;
-  color: var(--sub);
-  padding: 7px 12px;
-  border-radius: var(--dsw-radius-md, 10px);
-}
-.sat nav button[aria-current='true'],
-.sat nav button[aria-current='true']:hover {
-  color: var(--ink);
-  background: var(--soft);
-  font-weight: 620;
-}
-.sat nav span {
-  font-size: 12px;
-  padding: 1px 6px;
-  border-radius: var(--dsw-radius-md, 10px);
-  background: var(--canvas);
-  font-variant-numeric: tabular-nums;
 }
 .sat .sat-page,
 .sat .sat-editor,
@@ -600,54 +549,6 @@
   font-size: 14px;
   padding-left: 5px;
 }
-.sat .sat-scroll {
-  overflow: auto;
-  padding: 12px;
-  border-radius: 14px;
-  background:
-    radial-gradient(var(--edge) 0.8px, transparent 1px) 0 0/16px 16px,
-    var(--canvas);
-}
-.sat .sat-graph {
-  position: relative;
-}
-.sat .sat-graph svg {
-  color: var(--control);
-}
-.sat .sat-graph button {
-  position: absolute;
-  width: 184px;
-  height: 72px;
-  display: grid;
-  justify-content: stretch;
-  text-align: left;
-  border-left: 3px solid var(--status, var(--sub));
-  border-radius: 12px;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0;
-}
-.sat .sat-graph button > * {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.sat .sat-tree {
-  gap: 20px;
-}
-.sat .sat-tree > div {
-  border-left: 1px solid var(--edge);
-  padding-left: 16px;
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-}
-.sat .sat-tree button {
-  justify-content: flex-start;
-  border: 0;
-  text-align: left;
-  border-radius: 9px;
-  background: var(--canvas);
-}
 .sat .sat-child > div {
   margin-top: 4px;
   border-left: 2px solid var(--soft);
@@ -725,12 +626,6 @@
   }
 }
 @container sat (max-width:710px) {
-  .sat nav button {
-    padding-inline: 9px;
-  }
-  .sat nav button svg {
-    display: none;
-  }
   .sat .sat-progress {
     flex-basis: 100%;
   }
@@ -739,9 +634,6 @@
   }
   .sat header .sat-grow {
     flex-basis: 100%;
-  }
-  .sat .sat-goal p {
-    min-width: calc(100% - 104px);
   }
   .sat .sat-task .sat-line {
     gap: 5px;
@@ -753,22 +645,10 @@
     flex: 1;
     min-width: 110px;
   }
-  .sat .sat-goal button {
-    border-color: var(--edge);
-  }
 }
 @container sat (max-width:460px) {
   .sat .sat-inner {
     padding-inline: 12px;
-  }
-  .sat nav {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 3px;
-  }
-  .sat nav button {
-    min-width: 0;
-    padding: 6px 4px;
   }
   .sat .sat-toolbar {
     display: grid;
@@ -930,4 +810,337 @@
 .sat-settings .sat-health span:last-child {
   text-align: right;
   color: var(--sub);
+}
+
+/* The conversation owns the composer and sidebar. Keep the graph mounted under overlays. */
+.sat.sat-map {
+  padding: 0;
+  overflow: hidden;
+}
+.sat-map .sat-inner {
+  max-width: none;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+.sat-map header.sat-line {
+  padding: 12px 18px;
+  margin: 0;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.sat-map header .sat-grow {
+  flex: 1;
+  min-width: 90px;
+}
+.sat-map header button.sat-trigger {
+  font-size: 18px;
+}
+.sat-map .sat-path {
+  margin-bottom: 2px;
+  overflow: hidden;
+  white-space: nowrap;
+  display: block;
+  text-overflow: ellipsis;
+}
+.sat-map .sat-tools {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.sat-map .sat-tools button {
+  border: 0;
+  padding: 6px 8px;
+  border-radius: 16px;
+}
+.sat-map .sat-tools button.main {
+  padding: 7px 13px;
+}
+.sat-map .sat-tools button[aria-expanded='true'] {
+  background: var(--soft);
+}
+.sat-map .sat-tools b,
+.sat-map .sat-bottom b {
+  display: inline-block;
+  border-radius: 15px;
+  background: var(--ink);
+  color: var(--panel);
+  font-size: 12px;
+  font-weight: 550;
+  padding: 2px 7px;
+}
+.sat-map .sat-team {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  isolation: isolate;
+}
+.sat-map .sat-surface {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  touch-action: none;
+  overscroll-behavior: contain;
+  cursor: grab;
+  outline-offset: -2px;
+  border-top: 1px solid var(--edge);
+  background:
+    radial-gradient(circle, color-mix(in srgb, var(--sub) 20%, transparent) 0.8px, transparent 1px) 0 0 / 18px
+      18px,
+    color-mix(in srgb, var(--canvas) 56%, var(--panel));
+}
+.sat-map .sat-surface:active {
+  cursor: grabbing;
+}
+.sat-map .sat-world {
+  position: absolute;
+  transform-origin: 0 0;
+  user-select: none;
+}
+.sat-map .sat-world > svg {
+  display: block;
+  pointer-events: none;
+}
+.sat-map .sat-node {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 17px;
+  padding: 10px;
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 5%, transparent);
+  transition:
+    border-color var(--base),
+    box-shadow var(--base);
+  --status: var(--sub);
+}
+.sat-map .sat-node[data-void] {
+  border: 1.5px dashed var(--sub);
+}
+.sat-map .sat-node:is(:hover, :focus-within, [data-current]) {
+  border-color: var(--ink);
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--ink) 9%, transparent);
+}
+.sat-map .sat-node[data-current] {
+  outline: 1px solid var(--ink);
+}
+.sat-map .sat-node button {
+  width: 100%;
+  background: transparent;
+  padding: 4px 6px;
+  justify-content: flex-start;
+  border: 0;
+  min-height: 32px;
+  text-align: left;
+}
+.sat-map .sat-node .sat-body {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+  margin-top: 2px;
+  padding-block: 6px;
+}
+.sat-map .sat-person span,
+.sat-map .sat-body strong,
+.sat-map .sat-bottom small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sat-map .sat-person svg {
+  flex: none;
+}
+.sat-map .sat-person span {
+  flex: 1;
+}
+.sat-map .sat-body strong {
+  font-size: 16px;
+  font-weight: 620;
+}
+.sat-map .sat-bottom,
+.sat-map .sat-fly-head,
+.sat-map .sat-zoom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sat-map .sat-bottom {
+  height: 23px;
+}
+.sat-map .sat-bottom small {
+  font-size: 12px;
+}
+.sat-map .sat-bottom b,
+.sat-map .sat-state {
+  flex: none;
+}
+.sat-map .sat-zoom {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  gap: 1px;
+  padding: 3px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+}
+.sat-map .sat-zoom button {
+  font-size: 13px;
+  padding: 4px 8px;
+  border: none;
+  min-height: 30px;
+}
+.sat-map .sat-key {
+  position: absolute;
+  right: 16px;
+  bottom: 20px;
+  background: var(--panel);
+  padding: 1px 7px;
+  border-radius: 8px;
+  pointer-events: none;
+}
+.sat-map .sat-zero {
+  margin: auto;
+  max-width: 480px;
+  text-align: center;
+  max-height: 100%;
+  padding: 20px;
+  overflow: auto;
+  cursor: default;
+  touch-action: pan-y;
+}
+.sat-map .sat-surface:has(.sat-zero) {
+  display: flex;
+  touch-action: pan-y;
+}
+.sat-map .sat-zero > svg {
+  width: 32px;
+  height: 32px;
+  margin: auto;
+}
+.sat-map .sat-zero h3 {
+  margin: 10px 0;
+  font-size: 20px;
+}
+.sat-map .sat-zero button {
+  margin: 4px;
+}
+.sat-map .sat-fly,
+.sat-map .sat-editor {
+  position: absolute;
+  right: 12px;
+  top: 10px;
+  max-height: calc(100% - 20px);
+  width: min(382px, calc(100% - 24px));
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 19px;
+  padding: 0 16px 16px;
+  box-shadow: var(--dsw-elevation-prominent, 0 8px 32px color-mix(in srgb, var(--ink) 11%, transparent));
+  overflow: auto;
+  overscroll-behavior: contain;
+  z-index: 2;
+  container: sat / inline-size;
+}
+.sat-map .sat-editor {
+  position: relative;
+  top: auto;
+  right: auto;
+  margin: 4px auto auto;
+  width: min(690px, calc(100% - 20px));
+  max-height: 100%;
+  flex-shrink: 1;
+}
+.sat-map .sat-fly.sat-left {
+  left: 12px;
+  right: auto;
+}
+.sat-map .sat-fly-head {
+  position: sticky;
+  top: 0;
+  background: var(--panel);
+  padding: 10px 0;
+  z-index: 1;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-map .sat-fly-head button {
+  border: 0;
+  padding: 6px;
+}
+.sat-map .sat-fly .sat-task .sat-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.sat-map .sat-fly .sat-task .sat-title {
+  flex-basis: 60%;
+}
+.sat-map .sat-fly .sat-task .sat-assignee {
+  width: auto;
+  max-width: 100%;
+}
+.sat-map .sat-fly .sat-decide {
+  margin-left: auto;
+}
+.sat-map .sat-vacancy {
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--canvas);
+  border-radius: 13px;
+}
+.sat-map .sat-feedback {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12px;
+}
+.sat-map .sat-error {
+  max-height: 100px;
+  overflow: auto;
+  margin: 5px 16px;
+}
+@container sat (max-width:810px) {
+  .sat-tools button > span {
+    display: none;
+  }
+}
+@container sat (max-width:530px) {
+  .sat-map .sat-key {
+    display: none;
+  }
+  .sat-map header.sat-line {
+    padding: 9px 10px;
+    gap: 4px;
+  }
+  .sat-map header .sat-tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .sat-map .sat-fly,
+  .sat-map .sat-fly.sat-left {
+    top: auto;
+    bottom: 5px;
+    left: 5px;
+    right: 5px;
+    width: auto;
+  }
+}
+.sat-map .sat-node[data-compact] {
+  padding: 6px 9px;
+}
+.sat-map .sat-node[data-compact] button {
+  min-height: 26px;
+  padding: 3px 5px;
+}
+.sat-map .sat-node[data-compact] .sat-body {
+  gap: 1px;
+  margin-top: 0;
+}
+.sat-map .sat-node[data-compact] .sat-body strong {
+  font-size: 15px;
+}
+.sat-map .sat-node[data-compact] .sat-bottom {
+  height: 21px;
 }

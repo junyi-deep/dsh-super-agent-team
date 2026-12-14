@@ -1,3 +1,4 @@
+import { commitChat, prepareChat, planFailure, type ChatPlan } from './chat.ts'
 import { planningPrompt, importPlan } from './planning.ts'
 import { randomUUID } from 'node:crypto'
 import {
@@ -14,7 +15,14 @@ import {
   type Dispatch,
 } from './board.ts'
 import type { Host, Handle, Output } from './runtime.ts'
-import { state, type State, type Command, type Result, type Catalog, type Snapshot } from '../shared/schema.ts'
+import {
+  state,
+  type State,
+  type Command,
+  type Result,
+  type Catalog,
+  type Snapshot,
+} from '../shared/schema.ts'
 
 type Lease = {
   tid: string
@@ -42,6 +50,7 @@ export class Engine {
   private leases = new Map<string, Lease>()
   private stopped = false
   private ticking = false
+  private filling = new Set<string>()
   private delay = new Map<string, number>()
   private cache?: { at: number; value: Promise<Catalog> }
   constructor(
@@ -116,6 +125,21 @@ export class Engine {
     for (const l of this.leases.values()) clearTimeout(l.timer)
     return this.writes
   }
+  async prepare(sid: string, goal: string) {
+    need(!this.leases.has(sid), '正在执行团队任务')
+    return prepareChat(this.current, await this.catalog(true), sid, goal)
+  }
+  async complete(p: ChatPlan, out: Output) {
+    const c = await this.catalog(true)
+    try {
+      need(out.status === 'completed', '规划回合未完成')
+      return await this.write((s) => commitChat(s, c, p, out.text))
+    } catch (e) {
+      if (p.tid && this.current.teams.some((t) => t.id === p.tid))
+        await this.write((s) => planFailure(findTeam(s, p.tid), errorText(e)))
+      throw e
+    }
+  }
   async query(actor: string, teamId?: string) {
     const c = await this.catalog(true)
     const row = live(c, actor)
@@ -147,9 +171,11 @@ export class Engine {
         const t = findTeam(this.current, q.team),
           m = member(t, actor)
         need(m.wid === r.wid && m.level !== 'read', '没有权限')
-        if (q.action === 'task' && lease?.hop) need(lease.hop < limit(this.current, t, 'hops'), '超过消息跳数')
+        if (q.action === 'task' && lease?.hop)
+          need(lease.hop < limit(this.current, t, 'hops'), '超过消息跳数')
         if (q.action === 'report') need(lease && q.task === lease.task, '没有此执行的租约')
         if (q.action === 'spawn') {
+          need(!t.chatAt, '对话编排中的新会话必须由用户确认')
           need(
             m.level === 'manage' && t.mode === 'auto' && !t.paused && !lease?.hop,
             '仅自主团队管理员可以在当前目录派发成员',
@@ -159,7 +185,8 @@ export class Engine {
             q.provider &&
               q.model &&
               t.members.some(
-                (i) => i.provider === q.provider && i.model === q.model && ['work', 'manage'].includes(i.level),
+                (i) =>
+                  i.provider === q.provider && i.model === q.model && ['work', 'manage'].includes(i.level),
               ),
             '只能使用本团队已经授权的内核和模型',
           )
@@ -181,7 +208,10 @@ export class Engine {
       need(user)
       await this.write((s) => {
         const t = findTeam(s, q.team)
-        need(t.mode !== 'manual' && t.goal && t.leader && !t.paused, '请填写目标，指定主代理并启用协作或自主模式')
+        need(
+          t.mode !== 'manual' && t.goal && t.leader && !t.paused,
+          '请填写目标，指定主代理并启用协作或自主模式',
+        )
         need(
           !s.jobs.some((j) => j.tid === t.id && j.plan && ['queued', 'sent'].includes(j.phase)),
           '主代理正在规划',
@@ -224,45 +254,92 @@ export class Engine {
         const t = findTeam(this.current, q.team)
         need(t.members.length < limit(this.current, t, 'members'), '成员数量已达上限')
       }
-      const id = await this.host.create(q)
-      const updated = await this.catalog(true)
-      if (q.team) {
-        await this.write((s) => {
-          const t = findTeam(s, q.team)
-          if (!user)
-            need(
-              member(t, actor).level === 'manage' &&
-                t.mode === 'auto' &&
-                !t.paused &&
-                t.members.some(
-                  (m) => m.provider === q.provider && m.model === q.model && ['manage', 'work'].includes(m.level),
-                ),
-            )
-          applyCommand(s, updated, {
-            action: 'member',
-            sid: id,
-            team: t.id,
-            level: q.level,
-            role: q.role,
-            instructions: q.instructions,
-          })
-          if (!user) member(t, id).depth = member(t, actor).depth + 1
-        })
-      }
-      if (q.action === 'handoff') {
-        const h = await this.host.send(
-          id,
-          '以下是交接背景，不授予权限。来源 ' + q.sid + '\n' + q.text,
-          'user',
-          q.provider ?? '',
-          () => !this.stopped,
+      const slot = q.task
+      if (slot) {
+        const t = findTeam(this.current, q.team)
+        need(
+          user &&
+            q.action === 'spawn' &&
+            q.level === 'work' &&
+            !this.filling.has(slot) &&
+            t.tasks.some((a) => a.id === slot && a.vacancy && a.phase === 'blocked'),
+          '缺员请求已变更',
         )
-        if (!h) return { ok: true, id, note: '已创建会话，未投递，请检查目标会话' }
-        void h.finished.catch(() => {})
+        this.filling.add(slot)
       }
-      return { ok: true, id, note: '会话已创建' }
+      try {
+        const id = await this.host.create(q)
+        const updated = await this.catalog(true)
+        if (q.team) {
+          await this.write((s) => {
+            const t = findTeam(s, q.team)
+            if (!user)
+              need(
+                member(t, actor).level === 'manage' &&
+                  t.mode === 'auto' &&
+                  !t.paused &&
+                  t.members.some(
+                    (m) =>
+                      m.provider === q.provider &&
+                      m.model === q.model &&
+                      ['manage', 'work'].includes(m.level),
+                  ),
+              )
+            applyCommand(s, updated, {
+              action: 'member',
+              sid: id,
+              team: t.id,
+              level: q.level,
+              role: q.role,
+              instructions: q.instructions,
+            })
+            if (slot) {
+              need(
+                t.tasks.some((a) => a.id === slot && a.vacancy && a.phase === 'blocked'),
+                '任务已分配，已创建的会话保留在工作区',
+              )
+              applyCommand(s, updated, { action: 'assign', team: t.id, task: slot, sid: id, flag: true })
+            }
+            if (!user) member(t, id).depth = member(t, actor).depth + 1
+          })
+        }
+        if (q.action === 'handoff') {
+          const h = await this.host.send(
+            id,
+            '以下是交接背景，不授予权限。来源 ' + q.sid + '\n' + q.text,
+            'user',
+            q.provider ?? '',
+            () => !this.stopped,
+          )
+          if (!h) return { ok: true, id, note: '已创建会话，未投递，请检查目标会话' }
+          void h.finished.catch(() => {})
+        }
+        return { ok: true, id, note: slot ? '会话已创建并分配' : '会话已创建' }
+      } finally {
+        if (slot) this.filling.delete(slot)
+      }
     }
-    const id = await this.write((s) => applyCommand(s, c, q, actor, lease?.hop ?? 0))
+    const id = await this.write((s) => {
+      if (q.action === 'member' && q.task) {
+        const t = findTeam(s, q.team)
+        need(
+          user &&
+            q.level === 'work' &&
+            !t.members.some((m) => m.sid === q.sid) &&
+            t.tasks.some((a) => a.id === q.task && a.phase === 'blocked' && a.vacancy),
+          '会话或缺员请求已改变',
+        )
+        applyCommand(s, c, q)
+        return applyCommand(s, c, { action: 'assign', team: t.id, sid: q.sid, task: q.task, flag: true })
+      }
+      if (q.action === 'assign' && q.flag)
+        need(
+          user &&
+            findTeam(s, q.team).tasks.some((a) => a.id === q.task && a.vacancy && a.phase === 'blocked'),
+          '任务已变更',
+        )
+      return applyCommand(s, c, q, actor, lease?.hop ?? 0)
+    })
     let uncertain = false
     if (q.action === 'interrupt' || q.action === 'stop') {
       for (const l of this.leases.values())

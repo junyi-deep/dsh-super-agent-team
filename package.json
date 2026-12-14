@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "description": "Workspace teams, task dependencies and cross-session coordination for DeepSeek Harness and ACP agents",
   "license": "MIT",
   "type": "module",
@@ -73,6 +73,7 @@
     "@deepseek-ai/dsh-typert-protocol": "0.3.0-rc.1"
   },
   "devDependencies": {
+    "@dagrejs/dagre": "^3.1.5",
     "@deepseek-ai/cordis": "~4.2.0",
     "@deepseek-ai/dsh-agent": "0.3.0-rc.1",
     "@deepseek-ai/dsh-agent-default-model": "0.3.0-rc.1",

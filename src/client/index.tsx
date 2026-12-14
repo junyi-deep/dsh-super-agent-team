@@ -2,7 +2,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
 import { Settings } from './settings.tsx'
 import { KernelPicker } from './kernel-picker.tsx'
-import type { SessionListState, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
+import type {
+  ISessions,
+  SessionListState,
+  SessionSnapshot,
+} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Context } from '@deepseek-ai/cordis'
@@ -16,7 +20,7 @@ import { AgentIcon } from './icons.tsx'
 import { Panel, type Adapter } from './panel.tsx'
 
 export const name = 'super-agent-team-client'
-export const inject = ['slots', 'remote', 'uiWorkspace']
+export const inject = ['slots', 'remote', 'uiWorkspace', 'sessions']
 export async function apply(ctx: Context) {
   await ctx.remote.$mount(contribution)
   ctx.inject(['remote.superAgentTeam'], (scope) => {
@@ -78,7 +82,30 @@ export async function apply(ctx: Context) {
       scope.slots.register(
         { name: 'conversation.view', id: 'super-agent-team', order: 27, label: () => '编排' },
         function View({ sessionId }: PropsRuntime<'conversation.view'>) {
-          return <Panel adapter={adapter} key={sessionId} sid={sessionId} remote={remote} open={open} />
+          const start = (team?: string) => {
+            const ctx = (scope.sessions as unknown as ISessions).scope(sessionId)
+            if (!ctx) return false
+            const input = ctx.get('conversation')?.input.for(ctx)
+            if (!input) return false
+            const state = input.state.getSnapshot()
+            if (state.draft.trim() || state.phase !== 'plain' || state.attachmentIds.length) {
+              input.focus()
+              return false
+            }
+            input.setDraft(team ? '编排：【' + team + '】' : '编排：')
+            input.focus()
+            return true
+          }
+          return (
+            <Panel
+              start={start}
+              adapter={adapter}
+              key={sessionId}
+              sid={sessionId}
+              remote={remote}
+              open={open}
+            />
+          )
         },
       ),
     )

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import {
   defaults,
+  engines,
   levels,
   type State,
   type Command,
@@ -92,7 +93,13 @@ export function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: s
       t,
       a.sid,
       a.reviewer,
-      '请验收任务 ' + a.id + ' ' + a.title + '\n' + a.result + '\n用 super_team 的 approve 或 reject 提交验收。',
+      '请验收任务 ' +
+        a.id +
+        ' ' +
+        a.title +
+        '\n' +
+        a.result +
+        '\n用 super_team 的 approve 或 reject 提交验收。',
       a.id,
       (a.hop ?? 0) + 1,
     )
@@ -136,7 +143,8 @@ function hasCycle(tasks: Task[]) {
 export function refresh(s: State, now = Date.now()) {
   for (const t of s.teams) {
     for (const a of t.tasks)
-      if (['ready', 'blocked'].includes(a.phase)) a.phase = ready(t, a) ? 'ready' : 'blocked'
+      if (['ready', 'blocked'].includes(a.phase))
+        a.phase = a.sid && !a.vacancy && ready(t, a) ? 'ready' : 'blocked'
     if (t.paused) continue
     t.waits = t.waits.filter((w) => {
       const matches = w.ids.map((id) => getTask(t, id))
@@ -349,11 +357,14 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       )
       t.members = t.members.filter((m) => m.sid !== sid)
       t.waits = t.waits.filter((w) => w.sid !== sid)
-      s.jobs = s.jobs.filter((j) => j.tid !== t.id || !(j.sid === sid || j.from === sid) || j.phase !== 'queued')
+      s.jobs = s.jobs.filter(
+        (j) => j.tid !== t.id || !(j.sid === sid || j.from === sid) || j.phase !== 'queued',
+      )
       break
     case 'task': {
       manage()
-      worker(id())
+      if (sid) worker(sid)
+      else need(owner && q.role && engines.some((k) => k === q.provider), '未指定执行者')
       if (q.review === 'agent') {
         need(q.reviewer && q.reviewer !== sid, '需要独立评审者')
         worker(need(q.reviewer))
@@ -363,6 +374,9 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       const a: Task = {
         id: uid(),
         title: need(q.title),
+        vacancy: sid
+          ? undefined
+          : { role: need(q.role), engine: need(engines.find((k) => k === q.provider)) },
         description: q.text ?? '',
         sid,
         review: q.review ?? 'self',
@@ -391,15 +405,17 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       manage()
       need(owner || t.mode !== 'manual')
       const a = task()
+      if (a.vacancy) admin()
       need(['blocked', 'ready', 'failed'].includes(a.phase), '已开始的任务不能改派')
       if (sid) {
         worker(sid)
         need(sid !== a.reviewer, '负责人不能自审')
         a.sid = sid
+        delete a.vacancy
       }
       if (q.deps) a.deps = q.deps
       need(!hasCycle(t.tasks), '依赖不能成环')
-      a.approved = t.mode === 'auto'
+      a.approved = t.mode === 'auto' || (owner && !!q.flag && a.approved)
       break
     }
     case 'priority':
@@ -493,7 +509,8 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
 }
 
 export function conflicts(t: Team, a: Task, u: Team, b: Task) {
-  if (t.members.find((m) => m.sid === a.sid)?.wid !== u.members.find((m) => m.sid === b.sid)?.wid) return false
+  if (t.members.find((m) => m.sid === a.sid)?.wid !== u.members.find((m) => m.sid === b.sid)?.wid)
+    return false
   const norm = (s: string) => {
     const parts = s
       .replaceAll('\\', '/')
@@ -519,7 +536,8 @@ export function next(s: State, occupied: Set<string>): Dispatch | undefined {
   for (const t of s.teams) {
     if (
       t.paused ||
-      busy.filter((x) => x.t === t).length + sent.filter((j) => j.tid === t.id).length >= limit(s, t, 'parallel')
+      busy.filter((x) => x.t === t).length + sent.filter((j) => j.tid === t.id).length >=
+        limit(s, t, 'parallel')
     )
       continue
     if (
@@ -531,7 +549,14 @@ export function next(s: State, occupied: Set<string>): Dispatch | undefined {
       if (j.tid === t.id && j.phase === 'queued' && !locked.has(j.sid))
         queue.push({ team: t, member: member(t, j.sid), job: j })
     for (const a of t.tasks)
-      if (a.phase === 'ready' && a.approved && !locked.has(a.sid) && !busy.some((x) => conflicts(t, a, x.t, x.a)))
+      if (
+        a.sid &&
+        !a.vacancy &&
+        a.phase === 'ready' &&
+        a.approved &&
+        !locked.has(a.sid) &&
+        !busy.some((x) => conflicts(t, a, x.t, x.a))
+      )
         queue.push({ team: t, member: member(t, a.sid), task: a })
   }
   return queue.sort(

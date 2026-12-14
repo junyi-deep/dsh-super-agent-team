@@ -31,7 +31,15 @@ const limits = z.object({
   members: z.int().min(1).max(100),
 })
 export type Limits = z.infer<typeof limits>
-export const defaults: Limits = { parallel: 4, depth: 3, retries: 1, hops: 8, minutes: 60, tokens: 0, members: 12 }
+export const defaults: Limits = {
+  parallel: 4,
+  depth: 3,
+  retries: 1,
+  hops: 8,
+  minutes: 60,
+  tokens: 0,
+  members: 12,
+}
 const role = z.object({
   role: title,
   instructions: z.string().max(5000),
@@ -43,7 +51,8 @@ const member = role.extend({ sid: id, wid: id, depth: z.int() })
 const task = z.object({
   id,
   title,
-  sid: id,
+  sid: z.union([id, z.literal('')]),
+  vacancy: z.object({ role: title, engine: z.enum(engines) }).optional(),
   description: z.string(),
   deps: ids,
   priority: z.int(),
@@ -63,6 +72,7 @@ const task = z.object({
   run: z.string(),
 })
 const team = z.object({
+  chatAt: z.number().optional(),
   id,
   wid: id,
   name: title,
@@ -75,7 +85,15 @@ const team = z.object({
   limits,
   used: z.number(),
   messages: z.array(
-    z.object({ id, at: z.number(), from: id, to: z.string(), text: z.string(), task: z.string(), hop: z.int() }),
+    z.object({
+      id,
+      at: z.number(),
+      from: id,
+      to: z.string(),
+      text: z.string(),
+      task: z.string(),
+      hop: z.int(),
+    }),
   ),
   waits: z.array(z.object({ sid: id, ids, hop: z.int().optional(), any: z.boolean(), until: z.number() })),
 })

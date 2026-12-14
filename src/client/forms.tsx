@@ -111,9 +111,14 @@ export function Editor({
   const roles = t?.members ?? [],
     workers = roles.filter((m) => ['work', 'manage'].includes(m.level))
   const rows = s.sessions.filter((r) => !r.archived && !r.child && r.wid)
-  const [workspace, dir] = useState(old?.wid ?? wid)
+  const vacancy = task?.vacancy
+  const initial = vacancy && t ? t.wid : (old?.wid ?? wid)
+  const [workspace, dir] = useState(initial)
   const [provider, choose] = useState(
-    s.sessions.find((r) => r.id === sid)?.provider || s.providers[0]?.id || '',
+    (vacancy && s.providers.find((p) => engine(p.id) === vacancy.engine)?.id) ||
+      s.sessions.find((r) => r.id === sid)?.provider ||
+      s.providers[0]?.id ||
+      '',
   )
   const [models, setModels] = useState<string[]>([])
   const [review, setReview] = useState<string>('self')
@@ -123,7 +128,7 @@ export function Editor({
   const [attempt, reload] = useState(0)
   const [member, setMember] = useState(old?.sid ?? '')
   const home = t?.wid ?? wid
-  const [level, setLevel] = useState<Member['level']>(old?.level ?? (wid === home ? 'work' : 'read'))
+  const [level, setLevel] = useState<Member['level']>(old?.level ?? (initial === home ? 'work' : 'read'))
   const [executor, setExecutor] = useState(task?.sid ?? workers[0]?.sid ?? '')
   const templateData = s.data.templates.find((x) => x.id === template)
   const create = type === 'spawn' || type === 'handoff'
@@ -175,7 +180,8 @@ export function Editor({
     handoff: '新建并发送',
     task: t?.mode === 'auto' ? '添加并执行' : '添加任务',
     team: '创建团队',
-    spawn: '创建会话',
+    spawn: vacancy ? '创建并分配' : '创建会话',
+    member: vacancy ? '授权协作并分配' : '确认',
     stop: '停止团队',
     remove: '移除成员',
     disband: '解散团队',
@@ -290,6 +296,7 @@ export function Editor({
           action: 'member',
           team: t?.id,
           sid: member,
+          task: vacancy ? task?.id : undefined,
           role,
           level: get('level') as Member['level'],
           instructions,
@@ -299,6 +306,7 @@ export function Editor({
       case 'handoff':
         q = {
           action: type,
+          task: vacancy ? task?.id : undefined,
           team: type === 'spawn' ? t?.id : undefined,
           sid: type === 'handoff' ? (id ?? sid) : undefined,
           title,
@@ -435,7 +443,9 @@ export function Editor({
             items={available.map((x) => ({ id: x.id, label: listLabel(x) }))}
           />
         </label>
-        <div key={member}>{members(old?.role ?? rows.find((x) => x.id === member)?.title ?? '')}</div>
+        <div key={member}>
+          {members(vacancy?.role ?? old?.role ?? rows.find((x) => x.id === member)?.title ?? '')}
+        </div>
         <p>引用不会改变目录权限。共享会话会保留其他团队的对话上下文。</p>
       </>
     )
@@ -443,7 +453,7 @@ export function Editor({
     body = (
       <>
         {target}
-        {input('会话名称', 'title')}
+        {input('会话名称', 'title', vacancy?.role)}
         <label>
           内核 / 提供商
           <Choice
@@ -472,7 +482,7 @@ export function Editor({
           </button>
         )}
         {type === 'spawn' ? (
-          members('执行者')
+          members(vacancy?.role ?? '执行者')
         ) : (
           <>
             <label>
@@ -608,10 +618,22 @@ export function Editor({
           取消
         </button>
       </div>
-      <div className="sat-fields">{body}</div>
+      <div className="sat-fields">
+        {vacancy && (type === 'member' || type === 'spawn') && (
+          <p>
+            分配「{task?.title}」需协作权限。{workspace !== home ? '跨区默认只读，请明确选择协作。' : ''}
+            前置任务完成且获批后将调用模型。
+          </p>
+        )}
+        {body}
+      </div>
       <div className="sat-submit">
         <button
-          disabled={busy || (create && (loading || !models.length))}
+          disabled={
+            busy ||
+            (!!vacancy && (type === 'member' || type === 'spawn') && level !== 'work') ||
+            (create && (loading || !models.length))
+          }
           className={['stop', 'disband', 'remove', 'forget'].includes(type) ? 'danger main' : 'main'}
         >
           {busy ? '正在提交…' : (actionLabel[type] ?? '确认')}
