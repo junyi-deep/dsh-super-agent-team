@@ -44,6 +44,15 @@ declare class TeamService extends TypertRemoteService {
         data: {
             revision: number;
             teams: {
+                missions?: {
+                    id: string;
+                    title: string;
+                    request: string;
+                    created: number;
+                    hold?: boolean | undefined;
+                    accepted?: boolean | undefined;
+                    archived?: boolean | undefined;
+                }[] | undefined;
                 memberProvider?: string | undefined;
                 chatAt?: number | undefined;
                 id: string;
@@ -63,6 +72,20 @@ declare class TeamService extends TypertRemoteService {
                     depth: number;
                 }[];
                 tasks: {
+                    mission?: string | undefined;
+                    unit?: string | undefined;
+                    history?: {
+                        run: string;
+                        sid: string;
+                        number: number;
+                        started: number;
+                        ended: number;
+                        tokens: number;
+                        phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+                        result: string;
+                        proof: string;
+                        note: string;
+                    }[] | undefined;
                     id: string;
                     title: string;
                     sid: string;
@@ -126,6 +149,7 @@ declare class TeamService extends TypertRemoteService {
                 members: number;
             };
             jobs: {
+                refs?: string[] | undefined;
                 plan?: boolean | undefined;
                 id: string;
                 tid: string;

@@ -10,6 +10,7 @@ export declare function prepareChat(s: State, c: Catalog, sid: string, goal: str
     wid: string;
     tid: string | undefined;
     mode: "auto" | "manual" | "plan" | undefined;
+    mission: string | undefined;
     request: string;
     candidates: {
         sid: string;

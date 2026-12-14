@@ -25,6 +25,7 @@ export declare class Engine {
         wid: string;
         tid: string | undefined;
         mode: "auto" | "manual" | "plan" | undefined;
+        mission: string | undefined;
         request: string;
         candidates: {
             sid: string;
@@ -48,6 +49,15 @@ export declare class Engine {
             name: string;
         }[];
         teams: {
+            missions?: {
+                id: string;
+                title: string;
+                request: string;
+                created: number;
+                hold?: boolean | undefined;
+                accepted?: boolean | undefined;
+                archived?: boolean | undefined;
+            }[] | undefined;
             memberProvider?: string | undefined;
             chatAt?: number | undefined;
             id: string;
@@ -67,6 +77,20 @@ export declare class Engine {
                 depth: number;
             }[];
             tasks: {
+                mission?: string | undefined;
+                unit?: string | undefined;
+                history?: {
+                    run: string;
+                    sid: string;
+                    number: number;
+                    started: number;
+                    ended: number;
+                    tokens: number;
+                    phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+                    result: string;
+                    proof: string;
+                    note: string;
+                }[] | undefined;
                 id: string;
                 title: string;
                 sid: string;

@@ -26,6 +26,15 @@ export declare const defaults: Limits;
 export declare const state: z.ZodObject<{
     revision: z.ZodInt;
     teams: z.ZodArray<z.ZodObject<{
+        missions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            title: z.ZodString;
+            request: z.ZodString;
+            created: z.ZodNumber;
+            hold: z.ZodOptional<z.ZodBoolean>;
+            accepted: z.ZodOptional<z.ZodBoolean>;
+            archived: z.ZodOptional<z.ZodBoolean>;
+        }, z.core.$strip>>>;
         memberProvider: z.ZodOptional<z.ZodString>;
         chatAt: z.ZodOptional<z.ZodNumber>;
         id: z.ZodString;
@@ -54,6 +63,30 @@ export declare const state: z.ZodObject<{
             depth: z.ZodInt;
         }, z.core.$strip>>;
         tasks: z.ZodArray<z.ZodObject<{
+            mission: z.ZodOptional<z.ZodString>;
+            unit: z.ZodOptional<z.ZodString>;
+            history: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                run: z.ZodString;
+                sid: z.ZodString;
+                number: z.ZodInt;
+                started: z.ZodNumber;
+                ended: z.ZodNumber;
+                tokens: z.ZodNumber;
+                phase: z.ZodEnum<{
+                    blocked: "blocked";
+                    cancelled: "cancelled";
+                    done: "done";
+                    failed: "failed";
+                    ready: "ready";
+                    review: "review";
+                    running: "running";
+                    unknown: "unknown";
+                    waiting: "waiting";
+                }>;
+                result: z.ZodString;
+                proof: z.ZodString;
+                note: z.ZodString;
+            }, z.core.$strip>>>;
             id: z.ZodString;
             title: z.ZodString;
             sid: z.ZodUnion<readonly [z.ZodString, z.ZodLiteral<"">]>;
@@ -138,6 +171,7 @@ export declare const state: z.ZodObject<{
         members: z.ZodInt;
     }, z.core.$strip>;
     jobs: z.ZodArray<z.ZodObject<{
+        refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
         plan: z.ZodOptional<z.ZodBoolean>;
         id: z.ZodString;
         tid: z.ZodString;
@@ -222,14 +256,19 @@ export declare const catalog: z.ZodObject<{
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type Catalog = z.infer<typeof catalog>;
-export declare const actions: readonly ['propose', 'children', 'plan', 'team', 'rename', 'disband', 'leader', 'member', 'remove', 'mode', 'memberProvider', 'limits', 'pause', 'stop', 'queue', 'template', 'forget', 'task', 'assign', 'approve', 'reject', 'retry', 'interrupt', 'priority', 'report', 'message', 'wait', 'spawn', 'handoff', 'list', 'models', 'preview'];
+export declare const actions: readonly ['acceptMission', 'archiveMission', 'deleteMission', 'confirmScope', 'group', 'rework', 'sessionTitle', 'propose', 'children', 'plan', 'team', 'rename', 'disband', 'leader', 'member', 'remove', 'mode', 'memberProvider', 'limits', 'pause', 'stop', 'queue', 'template', 'forget', 'task', 'assign', 'approve', 'reject', 'retry', 'interrupt', 'priority', 'report', 'message', 'wait', 'spawn', 'handoff', 'list', 'models', 'preview'];
 export declare const command: z.ZodObject<{
     action: z.ZodEnum<{
+        acceptMission: "acceptMission";
         approve: "approve";
+        archiveMission: "archiveMission";
         assign: "assign";
         children: "children";
+        confirmScope: "confirmScope";
+        deleteMission: "deleteMission";
         disband: "disband";
         forget: "forget";
+        group: "group";
         handoff: "handoff";
         interrupt: "interrupt";
         leader: "leader";
@@ -251,6 +290,8 @@ export declare const command: z.ZodObject<{
         rename: "rename";
         report: "report";
         retry: "retry";
+        rework: "rework";
+        sessionTitle: "sessionTitle";
         spawn: "spawn";
         stop: "stop";
         task: "task";
@@ -258,6 +299,8 @@ export declare const command: z.ZodObject<{
         template: "template";
         wait: "wait";
     }>;
+    mission: z.ZodOptional<z.ZodString>;
+    unit: z.ZodOptional<z.ZodString>;
     revision: z.ZodOptional<z.ZodInt>;
     team: z.ZodOptional<z.ZodString>;
     workspace: z.ZodOptional<z.ZodString>;
@@ -353,6 +396,15 @@ export declare const snapshot: z.ZodObject<{
     data: z.ZodObject<{
         revision: z.ZodInt;
         teams: z.ZodArray<z.ZodObject<{
+            missions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                title: z.ZodString;
+                request: z.ZodString;
+                created: z.ZodNumber;
+                hold: z.ZodOptional<z.ZodBoolean>;
+                accepted: z.ZodOptional<z.ZodBoolean>;
+                archived: z.ZodOptional<z.ZodBoolean>;
+            }, z.core.$strip>>>;
             memberProvider: z.ZodOptional<z.ZodString>;
             chatAt: z.ZodOptional<z.ZodNumber>;
             id: z.ZodString;
@@ -381,6 +433,30 @@ export declare const snapshot: z.ZodObject<{
                 depth: z.ZodInt;
             }, z.core.$strip>>;
             tasks: z.ZodArray<z.ZodObject<{
+                mission: z.ZodOptional<z.ZodString>;
+                unit: z.ZodOptional<z.ZodString>;
+                history: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    run: z.ZodString;
+                    sid: z.ZodString;
+                    number: z.ZodInt;
+                    started: z.ZodNumber;
+                    ended: z.ZodNumber;
+                    tokens: z.ZodNumber;
+                    phase: z.ZodEnum<{
+                        blocked: "blocked";
+                        cancelled: "cancelled";
+                        done: "done";
+                        failed: "failed";
+                        ready: "ready";
+                        review: "review";
+                        running: "running";
+                        unknown: "unknown";
+                        waiting: "waiting";
+                    }>;
+                    result: z.ZodString;
+                    proof: z.ZodString;
+                    note: z.ZodString;
+                }, z.core.$strip>>>;
                 id: z.ZodString;
                 title: z.ZodString;
                 sid: z.ZodUnion<readonly [z.ZodString, z.ZodLiteral<"">]>;
@@ -465,6 +541,7 @@ export declare const snapshot: z.ZodObject<{
             members: z.ZodInt;
         }, z.core.$strip>;
         jobs: z.ZodArray<z.ZodObject<{
+            refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
             plan: z.ZodOptional<z.ZodBoolean>;
             id: z.ZodString;
             tid: z.ZodString;

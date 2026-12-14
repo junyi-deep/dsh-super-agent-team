@@ -25,6 +25,7 @@ export interface Host {
     models(provider: string): Promise<string[]>;
     create(q: Command): Promise<string>;
     history(id: string): Promise<string>;
+    rename?(id: string, title: string): Promise<void>;
     children(id: string): Promise<Child[]>;
     send(id: string, body: string, from: string, provider: string, valid: () => boolean, run?: string): Promise<Handle | undefined>;
     receipt?(id: string, run: string): Promise<Output | undefined>;
@@ -48,6 +49,7 @@ export declare class NativeHost implements Host {
     models(provider: string): Promise<string[]>;
     create(q: Command): Promise<SessionId>;
     agent(id: string): Promise<import("@deepseek-ai/dsh-agent").Agent>;
+    rename(id: string, title: string): Promise<void>;
     children(id: string): Promise<{
         id: SessionId;
         parent: SessionId;

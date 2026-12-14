@@ -3,6 +3,15 @@ export declare function need<T>(v: T | null | undefined | false, error?: string)
 export declare const active: (t: Task) => boolean;
 export declare const terminal: (t: Task) => boolean;
 export declare const findTeam: (s: State, id?: string) => {
+    missions?: {
+        id: string;
+        title: string;
+        request: string;
+        created: number;
+        hold?: boolean | undefined;
+        accepted?: boolean | undefined;
+        archived?: boolean | undefined;
+    }[] | undefined;
     memberProvider?: string | undefined;
     chatAt?: number | undefined;
     id: string;
@@ -22,6 +31,20 @@ export declare const findTeam: (s: State, id?: string) => {
         depth: number;
     }[];
     tasks: {
+        mission?: string | undefined;
+        unit?: string | undefined;
+        history?: {
+            run: string;
+            sid: string;
+            number: number;
+            started: number;
+            ended: number;
+            tokens: number;
+            phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+            result: string;
+            proof: string;
+            note: string;
+        }[] | undefined;
         id: string;
         title: string;
         sid: string;
@@ -86,6 +109,20 @@ export declare const member: (t: Team, id?: string) => {
     depth: number;
 };
 export declare const getTask: (t: Team, id?: string) => {
+    mission?: string | undefined;
+    unit?: string | undefined;
+    history?: {
+        run: string;
+        sid: string;
+        number: number;
+        started: number;
+        ended: number;
+        tokens: number;
+        phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+        result: string;
+        proof: string;
+        note: string;
+    }[] | undefined;
     id: string;
     title: string;
     sid: string;
@@ -125,8 +162,8 @@ export declare function live(c: Catalog, id?: string): {
     pending: number;
     child: boolean;
 };
-export declare function notify(s: State, t: Team, from: string, sid: string, body: string, task?: string, hop?: number): void;
-export declare function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: string): void;
+export declare function notify(s: State, t: Team, from: string, sid: string, body: string, task?: string, hop?: number, refs?: string[]): void;
+export declare function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: string, notifyLeader?: boolean): void;
 export declare function refresh(s: State, now?: number): void;
 export declare function applyCommand(s: State, c: Catalog, q: Command, actor?: string, hop?: number): string;
 export declare function conflicts(t: Team, a: Task, u: Team, b: Task): boolean;
