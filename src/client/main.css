@@ -2020,31 +2020,9 @@
 .sat-map .sat-node-fold[aria-expanded='false'] svg {
   transform: rotate(-90deg);
 }
-.sat-map .sat-tree > strong,
-.sat-map .sat-tree > small {
-  display: block;
-  max-width: 100%;
-  padding-inline: 6px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  overflow: hidden;
-  line-height: 21px;
-}
-.sat-map .sat-tree > strong {
-  font-size: 13px;
-  line-height: 32px;
-}
-.sat-map .sat-tree[data-related] {
-  border: 1px dashed var(--ink);
-}
 .sat-map .sat-zoom {
   max-width: calc(100% - 18px);
   flex-wrap: wrap;
-}
-.sat-map .sat-zoom button.sat-trigger {
-  width: auto;
-  max-width: 125px;
-  height: 26px;
 }
 .sat-map .sat-mission {
   margin-block: 7px;
@@ -2090,4 +2068,230 @@
 }
 .sat-map .sat-task .sat-decide button {
   white-space: nowrap;
+}
+
+/* The outline scrolls at reading size. Zoom and pan belong to the member graph. */
+.sat-map .sat-scope {
+  min-width: 30px;
+  max-width: 32%;
+}
+.sat-map .sat-scope .sat-trigger {
+  width: 100%;
+}
+.sat-map .sat-outline {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-top: 1px solid var(--edge);
+  font-size: 13px;
+  container: outline / inline-size;
+}
+.sat-map .sat-outline-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-map .sat-outline-bar small {
+  white-space: nowrap;
+  margin-inline: 4px;
+}
+.sat-map .sat-outline-bar .sat-trigger {
+  width: auto;
+  min-height: 28px;
+  padding: 3px 7px;
+  border: 0;
+}
+.sat-map .sat-search {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  margin: 0;
+  padding: 0 7px;
+  border-radius: 7px;
+}
+.sat-map .sat-search:focus-within {
+  box-shadow: 0 0 0 1px var(--control);
+  background: var(--canvas);
+}
+.sat-map .sat-search input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  box-shadow: none;
+  outline: 0;
+  padding: 0;
+  border: 0;
+  min-height: 28px;
+  height: 28px;
+  font-size: 13px;
+  color: var(--ink);
+}
+.sat-map .sat-branches {
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 5px 12px 18px;
+  scroll-padding-block-start: 40px;
+}
+.sat-map .sat-branches > section + section {
+  margin-top: 6px;
+  border-top: 1px solid var(--edge);
+  padding-top: 6px;
+}
+.sat-map .sat-twigs {
+  margin-inline-start: 14px;
+  border-inline-start: 1px solid var(--edge);
+  padding-inline-start: 8px;
+}
+.sat-map .sat-outline :is(.sat-branch, .sat-step-row) {
+  display: flex;
+  justify-content: flex-start;
+  gap: 9px;
+  width: 100%;
+  border: 0;
+  border-radius: 6px;
+  min-height: 34px;
+  padding: 5px 9px;
+  font-size: 13px;
+  text-align: left;
+  font-weight: 450;
+  line-height: 1.45;
+  background: transparent;
+}
+.sat-map .sat-outline .sat-branch:not(.sat-deliverable) {
+  position: sticky;
+  top: -5px;
+  z-index: 1;
+  background: var(--panel);
+  min-height: 36px;
+}
+.sat-map .sat-branch > svg {
+  width: 13px;
+  height: 13px;
+  transition: transform var(--base);
+}
+.sat-map .sat-branch[aria-expanded='false'] > svg {
+  transform: rotate(-90deg);
+}
+.sat-map .sat-branch progress {
+  width: 70px;
+  height: 4px;
+  margin: 0;
+}
+.sat-map .sat-branch strong,
+.sat-map .sat-outline .sat-deliverable {
+  font-weight: 600;
+}
+.sat-map .sat-outline .sat-step-row[aria-current='true'] {
+  background: var(--soft);
+}
+.sat-map .sat-outline :is(.sat-step-row, .sat-branch):is(:hover, :focus-visible) {
+  background: var(--hover);
+}
+.sat-map .sat-step-row .sat-indicator {
+  width: 14px;
+  flex: none;
+}
+.sat-map .sat-outline-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.sat-map .sat-assignee,
+.sat-map .sat-step-row .sat-pred {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.sat-map .sat-assignee {
+  width: min(28%, 185px);
+  margin-left: 8px;
+}
+.sat-map .sat-assignee svg,
+.sat-map .sat-pred svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.sat-map .sat-assignee span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sat-map .sat-step-row .sat-outline-status {
+  min-width: 58px;
+  text-align: right;
+  color: var(--status, var(--sub));
+  white-space: nowrap;
+}
+.sat-map .sat-outline small {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+@container sat (min-width:740px) {
+  .sat-map .sat-outline:has(+ .sat-dock:not(.sat-wide)) {
+    right: 362px;
+  }
+}
+@container sat (max-width:640px) {
+  .sat-map .sat-scope .sat-trigger > span {
+    display: none;
+  }
+  .sat-map .sat-scope .sat-trigger {
+    padding-inline: 2px;
+  }
+  .sat-map header .sat-path {
+    display: none;
+  }
+}
+@container outline (max-width:460px) {
+  .sat-map .sat-outline-bar {
+    gap: 2px;
+    padding: 5px 6px;
+  }
+  .sat-map .sat-branches {
+    padding-inline: 6px;
+  }
+  .sat-map .sat-branch progress,
+  .sat-map .sat-step-row .sat-pred {
+    display: none;
+  }
+  .sat-map .sat-outline .sat-step-row {
+    gap: 5px;
+    padding-inline: 4px;
+  }
+  .sat-map .sat-assignee {
+    width: 24%;
+    margin-left: 0;
+  }
+  .sat-map .sat-twigs {
+    margin-inline-start: 9px;
+    padding-inline-start: 4px;
+  }
+}
+@container outline (max-width:360px) {
+  .sat-map .sat-outline-bar small,
+  .sat-map .sat-assignee span {
+    display: none;
+  }
+  .sat-map .sat-assignee {
+    width: 15px;
+  }
+}
+.sat-map .sat-runtime {
+  padding: 4px 12px;
+  background: var(--canvas);
+  font-size: 12px;
+  color: var(--pending);
 }

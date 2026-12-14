@@ -268,7 +268,7 @@ export const result = z.object({
   children: z.array(child).optional(),
 })
 export type Result = z.infer<typeof result>
-export const snapshot = catalog.extend({ data: state })
+export const snapshot = catalog.extend({ data: state, pluginVersion: z.string().optional() })
 export type Snapshot = z.infer<typeof snapshot>
 export function engine(provider: string): Engine {
   const code = provider.replace(/^acp-/, '')

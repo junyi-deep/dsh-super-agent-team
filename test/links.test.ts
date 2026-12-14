@@ -103,3 +103,48 @@ test('node preview selects the latest relevant sent or received message and igno
   assert.equal(nodeMessage([first], []).text, 'ready')
   assert.equal(nodeMessage([first], [{ ...sent, task: '', from: 'else', to: 'pi' }]).label, '交付')
 })
+
+test('curves stay clear of all other cards through tall ranks, long hops and reverse edges', () => {
+  for (const vertical of [true, false]) {
+    for (const tall of [143, 230, 381]) {
+      const tasks = [
+        { id: 'short', height: 85, deps: [] },
+        { id: 'tall', height: tall, deps: [] },
+        { id: 'long', height: 288, deps: [] },
+        { id: 'receiver', height: 85, deps: ['long', 'short', 'tall'] },
+        { id: 'peer', height: tall, deps: ['short', 'long', 'tall', 'join'] },
+        { id: 'join', height: 143, deps: ['receiver', 'short', 'peer', 'tall'] },
+      ]
+      const graph = dependencyLayout(tasks, vertical)
+      const ends = new Set<string>()
+      for (const { path, from, to } of graph.edges) {
+        const coords = path.slice(1).split(/[ C]+/).map(Number)
+        for (const port of [coords.slice(0, 2), coords.slice(-2)]) {
+          assert.ok(!ends.has(String(port)), 'separate adjacent endpoints')
+          ends.add(String(port))
+        }
+        for (let j = 0; j + 7 < coords.length; j += 6) {
+          for (let i = 0; i <= 100; i++) {
+            const t = i / 100,
+              u = 1 - t
+            const at = (k: number) =>
+              u ** 3 * coords[k]! +
+              3 * t * u * u * coords[k + 2]! +
+              3 * t * t * u * coords[k + 4]! +
+              t ** 3 * coords[k + 6]!
+            const x = at(j),
+              y = at(j + 1)
+            for (const node of tasks) {
+              if (node.id === from || node.id === to) continue
+              const p = graph.positions.get(node.id)!
+              assert.ok(
+                x <= p.x - 7 || x >= p.x + 208 + 7 || y <= p.y - 7 || y >= p.y + node.height + 7,
+                from + ' → ' + to + ' obstructed by ' + node.id,
+              )
+            }
+          }
+        }
+      }
+    }
+  }
+})

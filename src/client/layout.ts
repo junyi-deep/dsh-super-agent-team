@@ -9,8 +9,9 @@ export function dependencyLayout(
   const g = new Graph()
   g.setGraph({
     rankdir: vertical ? 'TB' : 'LR',
-    ranksep: vertical ? 40 : 72,
-    nodesep: 14,
+    ranksep: vertical ? 80 : 100,
+    edgesep: 24,
+    nodesep: 18,
     marginx: 18,
     marginy: 18,
   })
@@ -24,48 +25,97 @@ export function dependencyLayout(
       return [a.id, { x: p.x - card.width / 2, y: p.y - p.height / 2 }]
     }),
   )
-  const edges: { from: string; to: string; path: string }[] = g.edges().map((e: { v: string; w: string }) => {
-    // Enter each card perpendicular to its side. Dagre's intermediate rank
-    // points matter on long edges only. Give each knot one shared tangent.
-    const route: Point[] = g.edge(e).points
-    const source = g.node(e.v),
-      dest = g.node(e.w)
-    const direction = (vertical ? dest.y < source.y : dest.x < source.x) ? -1 : 1
-    const start = vertical
-      ? { x: source.x, y: source.y + (direction * source.height) / 2 }
-      : { x: source.x + (direction * source.width) / 2, y: source.y }
-    const inset = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value))
-    const entry = vertical
-      ? {
-          x: dest.x + inset((route.at(-2)!.x - dest.x) * 0.36, card.width / 2 - 16),
-          y: dest.y - (direction * dest.height) / 2,
-        }
-      : {
-          x: dest.x - (direction * dest.width) / 2,
-          y: dest.y + inset((route.at(-2)!.y - dest.y) * 0.38, dest.height / 2 - 12),
-        }
-    const points = [start, ...(route.length > 3 ? route.slice(1, -1) : []), entry]
-    const tangents = points.map((p, i) => {
-      const before = points[i - 1],
-        after = points[i + 1]
-      if (before && after) return { x: (after.x - before.x) / 6, y: (after.y - before.y) / 6 }
-      const other = (before ?? after)!
-      return vertical
-        ? { x: 0, y: direction * Math.abs(other.y - p.y) * 0.48 }
-        : { x: direction * Math.abs(other.x - p.x) * 0.48, y: 0 }
+  // Work in rank coordinates. A bend is safe only in the open strip between
+  // entire ranks, including taller siblings and expanded message previews.
+  const along = vertical ? 'y' : 'x',
+    across = vertical ? 'x' : 'y'
+  const depth = vertical ? 'height' : 'width',
+    breadth = vertical ? 'width' : 'height'
+  const ranks = new Map<number, { half: number; occupied: [number, number][] }>()
+  for (const task of tasks) {
+    const n = g.node(task.id)
+    const rank = ranks.get(n[along]) ?? { half: 0, occupied: [] }
+    rank.half = Math.max(rank.half, n[depth] / 2)
+    rank.occupied.push([n[across] - n[breadth] / 2 - 8, n[across] + n[breadth] / 2 + 8])
+    ranks.set(n[along], rank)
+  }
+  const layers = [...ranks.keys()].sort((a, b) => a - b)
+  const edges: { v: string; w: string }[] = g.edges()
+  // Assign distinct ports on each face, ordered by the opposite endpoint.
+  const faces = new Map<string, { index: number; position: number }[]>()
+  const ports: number[] = []
+  for (const [i, edge] of edges.entries()) {
+    for (const [id, other, index] of [
+      [edge.v, edge.w, i * 2],
+      [edge.w, edge.v, i * 2 + 1],
+    ] as const) {
+      const forward = g.node(other)[along] > g.node(id)[along]
+      const face = (forward ? '+' : '-') + id
+      if (!faces.has(face)) faces.set(face, [])
+      faces.get(face)!.push({ index, position: g.node(other)[across] })
+    }
+  }
+  for (const [face, group] of faces) {
+    const node = g.node(face.slice(1))
+    group.sort((a, b) => a.position - b.position)
+    const spacing = Math.min(vertical ? 26 : 20, (node[breadth] - 32) / Math.max(1, group.length - 1))
+    group.forEach(({ index }, i) => {
+      ports[index] = node[across] + (i - (group.length - 1) / 2) * spacing
     })
+  }
+  const paths = edges.map(({ v, w }, index) => {
+    const src = g.node(v),
+      dst = g.node(w)
+    const sign = dst[along] > src[along] ? 1 : -1
+    const route: Point[] = g.edge({ v, w }).points
+    const points: { p: number; q: number }[] = []
+    function add(p: number, q: number) {
+      if (points.at(-1)?.p !== p) points.push({ p, q })
+    }
+    const start = ports[index * 2]!,
+      end = ports[index * 2 + 1]!
+    add(src[along] + (sign * src[depth]) / 2, start)
+    add(src[along] + sign * ranks.get(src[along])!.half, start)
+    for (const center of sign > 0 ? layers : layers.slice().reverse()) {
+      if ((center - src[along]) * sign <= 0 || (dst[along] - center) * sign <= 0) continue
+      const rank = ranks.get(center)!
+      // Follow the lane Dagre reserved for this long edge. Clamp to the
+      // nearest free channel when rank rounding places it too close to a card.
+      const nearest = route.reduce((a, b) =>
+        Math.abs(b[along] - center) < Math.abs(a[along] - center) ? b : a,
+      )
+      let lane = nearest[across]
+      for (const [lo, hi] of rank.occupied) if (lane > lo && lane < hi) lane = lane - lo < hi - lane ? lo : hi
+      add(center - sign * rank.half, lane)
+      add(center + sign * rank.half, lane)
+    }
+    add(dst[along] - sign * ranks.get(dst[along])!.half, end)
+    add(dst[along] - (sign * dst[depth]) / 2, end)
+    const coord = (p: number, q: number) => (vertical ? [q, p] : [p, q])
+    // Match the tangents on both sides of every knot. Short straight exits
+    // get a smaller handle so a curve never doubles back into its rank.
+    const handles = points.map(
+      ({ p }, i) =>
+        sign *
+        0.46 *
+        Math.min(
+          i ? Math.abs(p - points[i - 1]!.p) : Infinity,
+          i + 1 < points.length ? Math.abs(points[i + 1]!.p - p) : Infinity,
+        ),
+    )
     const path = points
-      .map(({ x, y }, i) => {
-        const prev = points[i - 1]
-        if (!prev) return 'M' + x + ' ' + y
-        const a = tangents[i - 1]!,
-          b = tangents[i]!
-        return 'C' + [prev.x + a.x, prev.y + a.y, x - b.x, y - b.y, x, y].join(' ')
+      .map(({ p, q }, i) => {
+        const last = points[i - 1]
+        if (!last) return 'M' + coord(p, q).join(' ')
+        return (
+          'C' +
+          [...coord(last.p + handles[i - 1]!, last.q), ...coord(p - handles[i]!, q), ...coord(p, q)].join(' ')
+        )
       })
       .join(' ')
-    return { from: e.v, to: e.w, path }
+    return { from: v, to: w, path }
   })
-  return { width: g.graph().width as number, height: g.graph().height as number, positions, edges }
+  return { width: g.graph().width as number, height: g.graph().height as number, positions, edges: paths }
 }
 
 // Keep unfinished branches in view when a later round starts, and include

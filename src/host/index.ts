@@ -35,6 +35,8 @@ export const inject = [
   'agents',
   'agentDefaultModel',
 ]
+// Read once at module load so replacing files on disk cannot masquerade as a restarted host.
+const pluginVersion = createRequire(import.meta.url)('../../package.json').version as string
 const declarations = defineDomain({
   name: 'super_agent_team',
   version: 1,
@@ -80,7 +82,7 @@ class TeamService extends TypertRemoteService {
   }
   async snapshot() {
     this.owner()
-    return this.engine.snapshot()
+    return { ...(await this.engine.snapshot()), pluginVersion }
   }
   async command(raw: Command): Promise<Result> {
     this.owner()

@@ -1,3 +1,4 @@
+import { TaskOutline } from './outline.tsx'
 import { missionsOf } from '../shared/missions.ts'
 import { MissionItem, StepRecords } from './missions.tsx'
 import { MemberFields, RemoveMember, SessionName } from './member.tsx'
@@ -398,7 +399,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   const tasks = t?.tasks.filter((a) => !roots.some((r) => r.archived && r.id === a.mission)) ?? []
   const chosen = currentRoots.find((r) => r.id === scope)
   const focusedRoot = currentRoots.find((r) => r.steps.some((a) => a.id === focus))
-  const scopeRoot = chosen ?? (tree ? (focusedRoot ?? currentRoots[0]) : undefined)
+  const scopeRoot = chosen
   const total = currentRoots.reduce((n, r) => n + r.units.length, 0)
   const done = currentRoots.reduce((n, r) => n + r.done, 0)
   const member = (id: string) => members.find((m) => m.sid === id)
@@ -693,6 +694,24 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
             ) : (
               <span>会话协作</span>
             )}
+            {currentRoots.length > 1 && (
+              <div className="sat-scope">
+                <Choice
+                  icon="任务"
+                  label="切换主任务"
+                  title={'筛选主任务 · ' + (scopeRoot?.title ?? '全部任务')}
+                  value={scopeRoot?.id ?? ''}
+                  onChange={(id) => {
+                    setScope(id)
+                    dismiss()
+                  }}
+                  items={[
+                    { id: '', label: '全部任务' },
+                    ...currentRoots.map((r) => ({ id: r.id, label: r.title })),
+                  ]}
+                />
+              </div>
+            )}
             {t && (
               <small
                 className="sat-metrics"
@@ -709,7 +728,20 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
             )}
           </div>
           {!modal && (
-            <div className="sat-tools">
+            <div className="sat-tools" data-sat-version={s.pluginVersion}>
+              {!!currentRoots.length && (
+                <IconAction
+                  name={tree ? 'graph' : 'outline'}
+                  label={tree ? '切换到成员图' : '切换到任务树'}
+                  onClick={() => {
+                    if (focusedRoot && scopeRoot && focusedRoot.id !== scopeRoot.id) setScope(focusedRoot.id)
+                    if (tree && focus && !visible.some((a) => a.id === focus)) showAll(true)
+                    if (tab !== '任务详情') page('')
+                    place(false)
+                    setTree(!tree)
+                  }}
+                />
+              )}
               {t &&
                 tools.map((label) => (
                   <Action
@@ -742,6 +774,11 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
             </div>
           )}
         </header>
+        {!s.pluginVersion && (
+          <div className="sat-runtime" role="status">
+            编排界面已更新，核心仍在使用旧版插件。请在会话空闲后重启 DSH。
+          </div>
+        )}
         {readError && (
           <div className="sat-error" role="alert" tabIndex={-1}>
             {readError}
@@ -779,91 +816,73 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
             key={t.id}
             className="sat-team"
             onClick={(e) => {
-              if (tab && !(e.target as Element).closest('button,aside')) dismiss()
+              if (tab && !(e.target as Element).closest('button,aside,.sat-outline')) dismiss()
             }}
           >
-            <Canvas
-              key={String(all) + t.chatAt + (scopeRoot?.id ?? '')}
-              tree={tree ? scopeRoot : undefined}
-              remote={remote}
-              open={open}
-              views={
-                <>
-                  <IconAction
-                    name={tree ? '成员' : '关系'}
-                    label={tree ? '切换到成员图' : '切换到任务树'}
-                    onClick={() => {
-                      setScope(
-                        tree && currentRoots.length === 1
-                          ? ''
-                          : ((scopeRoot ?? focusedRoot ?? currentRoots[0])?.id ?? ''),
-                      )
-                      setTree(!tree)
-                    }}
-                  />
-                  {currentRoots.length > 1 && (
-                    <Choice
-                      label="切换主任务"
-                      title="筛选主任务"
-                      value={scopeRoot?.id ?? ''}
-                      onChange={(id) => {
-                        setScope(id)
-                        expand('')
-                        dismiss()
-                      }}
-                      items={[
-                        ...(tree ? [] : [{ id: '', label: '全部任务' }]),
-                        ...currentRoots.map((r) => ({ id: r.id, label: r.title })),
-                      ]}
-                    />
-                  )}
-                </>
-              }
-              team={{ ...t, tasks: visible }}
-              row={row}
-              dir={dir}
-              who={who}
-              inspectingMember={tab === '执行会话'}
-              approve={(a, side) => {
-                expand(a.id)
-                show(row(a.sid)?.pending || a.phase === 'waiting' ? '会话请求' : '任务详情', side)
-              }}
-              active={focus}
-              toggle={
-                scopeRoot || recent.length === tasks.length ? undefined : (
-                  <Action
-                    title={all ? '聚焦最新一轮和未结束任务' : '展开所有历史任务'}
-                    onClick={() => showAll(!all)}
-                  >
-                    <Glyph name={all ? 'focus' : 'history'} />
-                    <span>{all ? '聚焦本轮' : '全部 ' + tasks.length + ' 项'}</span>
-                  </Action>
-                )
-              }
-              inspect={(a, person, side) => {
-                const next = person ? '执行会话' : '任务详情'
-                if (tab === next && focus === a.id) return dismiss()
-                if (focus !== a.id) more('')
-                expand(a.id)
-                show(next, side)
-              }}
-              empty={
-                <div className="sat-zero">
-                  <Glyph name="关系" />
-                  <h3>{waitingPlan ? '正在规划…' : '从对话生成任务图'}</h3>
-                  <p>{t.goal || '描述目标，AI 会匹配执行者和前置任务。'}</p>
-                  <Action onClick={begin}>输入要求</Action>
-                  {t.goal && t.leader && t.mode !== 'manual' && (
+            {tree && currentRoots.length > 0 ? (
+              <TaskOutline
+                key={scopeRoot?.id ?? 'all'}
+                roots={scopeRoot ? [scopeRoot] : currentRoots}
+                row={row}
+                who={who}
+                focus={focus}
+                inspect={(a) => {
+                  if (tab === '任务详情' && a.id === focus) return dismiss()
+                  expand(a.id)
+                  show('任务详情')
+                }}
+              />
+            ) : (
+              <Canvas
+                key={String(all) + t.chatAt + (scopeRoot?.id ?? '')}
+                remote={remote}
+                open={open}
+                team={{ ...t, tasks: visible }}
+                row={row}
+                dir={dir}
+                who={who}
+                inspectingMember={tab === '执行会话'}
+                approve={(a, side) => {
+                  expand(a.id)
+                  show(row(a.sid)?.pending || a.phase === 'waiting' ? '会话请求' : '任务详情', side)
+                }}
+                active={focus}
+                toggle={
+                  scopeRoot || recent.length === tasks.length ? undefined : (
                     <Action
-                      disabled={busy || waitingPlan || t.paused}
-                      onClick={() => cmd({ action: 'propose' })}
+                      title={all ? '聚焦最新一轮和未结束任务' : '展开所有历史任务'}
+                      onClick={() => showAll(!all)}
                     >
-                      按团队目标规划
+                      <Glyph name={all ? 'focus' : 'history'} />
+                      <span>{all ? '聚焦本轮' : '全部 ' + tasks.length + ' 项'}</span>
                     </Action>
-                  )}
-                </div>
-              }
-            />
+                  )
+                }
+                inspect={(a, person, side) => {
+                  const next = person ? '执行会话' : '任务详情'
+                  if (tab === next && focus === a.id) return dismiss()
+                  if (focus !== a.id) more('')
+                  expand(a.id)
+                  show(next, side)
+                }}
+                empty={
+                  <div className="sat-zero">
+                    <Glyph name="关系" />
+                    <h3>{waitingPlan ? '正在规划…' : '从对话生成任务图'}</h3>
+                    <p>{t.goal || '描述目标，AI 会匹配执行者和前置任务。'}</p>
+                    <Action onClick={begin}>输入要求</Action>
+                    {t.goal && t.leader && t.mode !== 'manual' && (
+                      <Action
+                        disabled={busy || waitingPlan || t.paused}
+                        onClick={() => cmd({ action: 'propose' })}
+                      >
+                        按团队目标规划
+                      </Action>
+                    )}
+                  </div>
+                }
+              />
+            )}
             {tab && (
               <div
                 className={'sat-dock' + (left ? ' sat-left' : '') + (wide ? ' sat-wide' : '')}
