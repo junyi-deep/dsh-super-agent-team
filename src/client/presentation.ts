@@ -34,3 +34,7 @@ export function participant(
   const suffix = same.filter((x) => dir(x.wid) === dir(m.wid)).length > 1 ? ' · ' + id.slice(-8) : ''
   return label + ' · ' + dir(m.wid) + suffix
 }
+
+export function roleLabel(role: string, title: string) {
+  return title === role || title.startsWith(role + ' · ') ? title : role + ' · ' + title
+}

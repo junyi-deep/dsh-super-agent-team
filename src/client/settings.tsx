@@ -1,3 +1,4 @@
+import { Choice } from './choice.tsx'
 import { useEffect, useState, useRef } from 'react'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -76,42 +77,25 @@ export function Settings({ remote, adapter, catalog }: Props) {
       <div className="sat-defaults">
         <label>
           新会话默认内核
-          <select
+          <Choice
+            label="新会话默认内核"
             disabled={busy || !data?.groups.length}
             value={draft?.provider ?? ''}
-            onChange={(e) => data && setDraft(routeFor(data.groups, e.target.value, data.default))}
-          >
-            {!group && (
-              <option disabled value={draft?.provider ?? ''}>
-                {draft?.provider || '请选择'}
-                {draft && '（不可用）'}
-              </option>
-            )}
-            {data?.groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {kernelName(g.id, g.name)}
-              </option>
-            ))}
-          </select>
+            placeholder={draft?.provider ? draft.provider + '（不可用）' : '请选择'}
+            onChange={(id) => data && setDraft(routeFor(data.groups, id, data.default))}
+            items={data?.groups.map((g) => ({ id: g.id, label: kernelName(g.id, g.name) })) ?? []}
+          />
         </label>
         <label>
           默认模型
-          <select
+          <Choice
+            label="默认模型"
             disabled={busy || !group}
             value={draft?.model ?? ''}
-            onChange={(e) => group && setDraft({ provider: group.id, model: e.target.value })}
-          >
-            {!valid && (
-              <option disabled value={draft?.model ?? ''}>
-                {draft?.model || '无可选模型'}
-              </option>
-            )}
-            {group?.models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name}
-              </option>
-            ))}
-          </select>
+            placeholder={draft?.model ? draft.model + '（不可用）' : '无可选模型'}
+            onChange={(id) => group && setDraft({ provider: group.id, model: id })}
+            items={group?.models.map((m) => ({ id: m.id, label: m.name })) ?? []}
+          />
         </label>
         <button className="main" disabled={busy || !dirty || !valid} onClick={() => void save()}>
           {activity === 'saving' ? '保存中…' : '保存'}

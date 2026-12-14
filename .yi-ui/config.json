@@ -3,6 +3,6 @@
   "interactionProfile": "keyboard-first",
   "motionPreference": "system",
   "activeStyle": "chatgpt",
-  "styleVersion": "1.0.0",
+  "styleVersion": "1.2.0",
   "styleSource": "builtin"
 }

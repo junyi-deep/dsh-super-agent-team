@@ -1,4 +1,5 @@
-import { participant, status } from './presentation.ts'
+import { Choice } from './choice.tsx'
+import { participant, status, roleLabel } from './presentation.ts'
 import { useState, useEffect, type ReactNode } from 'react'
 import {
   names,
@@ -121,7 +122,9 @@ export function Editor({
   const [loading, setLoading] = useState(false)
   const [attempt, reload] = useState(0)
   const [member, setMember] = useState(old?.sid ?? '')
-  const [level, setLevel] = useState<Member['level']>(old?.level ?? 'work')
+  const home = t?.wid ?? wid
+  const [level, setLevel] = useState<Member['level']>(old?.level ?? (wid === home ? 'work' : 'read'))
+  const [executor, setExecutor] = useState(task?.sid ?? workers[0]?.sid ?? '')
   const templateData = s.data.templates.find((x) => x.id === template)
   const create = type === 'spawn' || type === 'handoff'
   useEffect(() => {
@@ -179,12 +182,11 @@ export function Editor({
     forget: '删除模板',
     retry: '重新执行',
   }
-  const opts = (items: Member[]) =>
-    items.map((m) => (
-      <option key={m.sid} value={m.sid}>
-        {m.role} · {who(m.sid)}
-      </option>
-    ))
+  const localRows = rows.filter((x) => x.wid === wid).map((x) => ({ id: x.id, label: listLabel(x) }))
+  const available = rows.filter(
+    (r) => r.wid === workspace && (r.id === old?.sid || !roles.some((m) => m.sid === r.id)),
+  )
+  const opts = (items: Member[]) => items.map((m) => ({ id: m.sid, label: roleLabel(m.role, who(m.sid)) }))
   const input = (label: string, field: string, value = '', required = true) => (
     <label>
       {label}
@@ -209,18 +211,18 @@ export function Editor({
       {label}
     </label>
   )
-  const members = (role: string, level: Member['level']) => (
+  const members = (role: string) => (
     <>
       {input('角色', 'role', role)}
       <label>
         授权范围
-        <select name="level" defaultValue={level}>
-          {levels.map((l) => (
-            <option key={l} value={l}>
-              {roleNames[l]}
-            </option>
-          ))}
-        </select>
+        <Choice
+          label="授权范围"
+          name="level"
+          value={level}
+          onChange={(id) => setLevel(id as Member['level'])}
+          items={levels.map((id) => ({ id, label: roleNames[id] }))}
+        />
       </label>
       {text('角色指令', 'instructions', old?.instructions)}
     </>
@@ -241,21 +243,17 @@ export function Editor({
   const target = (
     <label>
       工作区
-      <select
+      <Choice
+        label="工作区"
         disabled={!!old}
         value={workspace}
-        onChange={(e) => {
-          dir(e.target.value)
+        onChange={(id) => {
+          dir(id)
           setMember('')
-          setLevel(e.target.value === wid ? 'work' : 'read')
+          setLevel(id === home ? 'work' : 'read')
         }}
-      >
-        {s.workspaces.map((w) => (
-          <option key={w.id} value={w.id}>
-            {w.title} · {w.path}
-          </option>
-        ))}
-      </select>
+        items={s.workspaces.map((w) => ({ id: w.id, label: w.title + ' · ' + w.path }))}
+      />
     </label>
   )
   const confirm = {
@@ -362,59 +360,50 @@ export function Editor({
         {text('共同目标', 'text')}
         <label>
           执行方式
-          <select name="mode" defaultValue="plan">
-            {modes.map((x) => (
-              <option key={x} value={x}>
-                {modeNames[x]}
-              </option>
-            ))}
-          </select>
+          <Choice
+            label="执行方式"
+            name="mode"
+            defaultValue="plan"
+            items={modes.map((id) => ({ id, label: modeNames[id] }))}
+          />
         </label>
         <p>协作模式先确认计划。自主模式允许负责人派发任务、创建成员并使用模型额度。</p>
         {s.data.templates.length > 0 && (
           <label>
             套用模板
-            <select value={template} onChange={(e) => setTemplate(e.target.value)}>
-              <option value="">不使用模板</option>
-              {s.data.templates.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name}
-                </option>
-              ))}
-            </select>
+            <Choice
+              label="套用模板"
+              value={template}
+              onChange={setTemplate}
+              items={[
+                { id: '', label: '不使用模板' },
+                ...s.data.templates.map((x) => ({ id: x.id, label: x.name })),
+              ]}
+            />
           </label>
         )}
         {templateData ? (
           templateData.roles.map((r, i) => (
             <label key={i}>
               {r.role} · {roleNames[r.level]} {templateData.leader === i ? ' · 负责人' : ''}
-              <select required name={'slot' + i} defaultValue="">
-                <option disabled value="">
-                  选择已有会话 · 建议 {names[engine(r.provider)]} {r.model}
-                </option>
-                {rows
-                  .filter((x) => x.wid === wid)
-                  .map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {listLabel(x)}
-                    </option>
-                  ))}
-              </select>
+              <Choice
+                label={r.role}
+                required
+                name={'slot' + i}
+                placeholder={'选择已有会话 · 建议 ' + names[engine(r.provider)] + ' ' + r.model}
+                items={localRows}
+              />
             </label>
           ))
         ) : (
           <label>
             负责人
-            <select name="leader" defaultValue={sid}>
-              <option value="">暂不指定</option>
-              {rows
-                .filter((x) => x.wid === wid)
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {listLabel(x)}
-                  </option>
-                ))}
-            </select>
+            <Choice
+              label="负责人"
+              name="leader"
+              defaultValue={sid}
+              items={[{ id: '', label: '暂不指定' }, ...localRows]}
+            />
           </label>
         )}
       </>
@@ -436,22 +425,17 @@ export function Editor({
         {target}
         <label>
           引用已有会话
-          <select required value={member} disabled={!!old} onChange={(e) => setMember(e.target.value)}>
-            <option value="" disabled>
-              选择会话
-            </option>
-            {rows
-              .filter((r) => r.wid === workspace && (r.id === old?.sid || !roles.some((m) => m.sid === r.id)))
-              .map((r) => (
-                <option key={r.id} value={r.id}>
-                  {listLabel(r)}
-                </option>
-              ))}
-          </select>
+          <Choice
+            label="引用已有会话"
+            required
+            value={member}
+            disabled={!!old}
+            onChange={setMember}
+            placeholder={available.length ? '选择会话' : '当前工作区没有可引用的会话'}
+            items={available.map((x) => ({ id: x.id, label: listLabel(x) }))}
+          />
         </label>
-        <div key={member + level}>
-          {members(old?.role ?? rows.find((x) => x.id === member)?.title ?? '', level)}
-        </div>
+        <div key={member}>{members(old?.role ?? rows.find((x) => x.id === member)?.title ?? '')}</div>
         <p>引用不会改变目录权限。共享会话会保留其他团队的对话上下文。</p>
       </>
     )
@@ -462,27 +446,25 @@ export function Editor({
         {input('会话名称', 'title')}
         <label>
           内核 / 提供商
-          <select value={provider} required onChange={(e) => choose(e.target.value)}>
-            {s.providers.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
-          </select>
+          <Choice
+            label="内核 / 提供商"
+            value={provider}
+            required
+            onChange={choose}
+            items={s.providers.map((p) => ({ id: p.id, label: p.name }))}
+          />
         </label>
         <label>
           模型
-          <select key={provider} name="model" required disabled={loading || !models.length}>
-            {models.length ? (
-              models.map((x) => (
-                <option key={x} value={x}>
-                  {x}
-                </option>
-              ))
-            ) : (
-              <option value="">{loading ? '读取中…' : '暂无模型，请检查账户或适配器'}</option>
-            )}
-          </select>
+          <Choice
+            label="模型"
+            key={provider}
+            name="model"
+            required
+            disabled={loading || !models.length}
+            placeholder={models.length ? undefined : loading ? '读取中…' : '暂无模型，请检查账户或适配器'}
+            items={models.map((id) => ({ id, label: id }))}
+          />
         </label>
         {!models.length && !loading && (
           <button type="button" onClick={() => reload(attempt + 1)}>
@@ -490,7 +472,7 @@ export function Editor({
           </button>
         )}
         {type === 'spawn' ? (
-          members('执行者', 'work')
+          members('执行者')
         ) : (
           <>
             <label>
@@ -520,28 +502,38 @@ export function Editor({
         )}
         <label>
           执行者
-          <select required name="sid" defaultValue={task?.sid}>
-            {opts(workers)}
-          </select>
+          <Choice
+            label="执行者"
+            required
+            name="sid"
+            value={executor}
+            onChange={setExecutor}
+            items={opts(workers)}
+          />
         </label>
         {type === 'task' && (
           <>
             <label>
               验收方式
-              <select name="review" value={review} onChange={(e) => setReview(e.target.value)}>
-                {reviews.map((r) => (
-                  <option value={r} key={r}>
-                    {reviewNames[r]}
-                  </option>
-                ))}
-              </select>
+              <Choice
+                label="验收方式"
+                name="review"
+                value={review}
+                onChange={setReview}
+                items={reviews.map((id) => ({ id, label: reviewNames[id] }))}
+              />
             </label>
             {review === 'agent' && (
               <label>
                 评审者
-                <select name="reviewer" required>
-                  {opts(workers)}
-                </select>
+                <Choice
+                  label="评审者"
+                  key={executor}
+                  name="reviewer"
+                  required
+                  placeholder={workers.length < 2 ? '请先添加另一名协作成员' : '选择独立评审者'}
+                  items={opts(workers.filter((m) => m.sid !== executor))}
+                />
               </label>
             )}
             {review === 'check' && input('成功工具输出需包含', 'proof')}
@@ -564,9 +556,13 @@ export function Editor({
       <>
         <label>
           唤醒
-          <select required name="sid" defaultValue={t?.leader}>
-            {opts(roles.filter((x) => x.level !== 'read'))}
-          </select>
+          <Choice
+            label="唤醒"
+            name="sid"
+            required
+            defaultValue={t?.leader}
+            items={opts(roles.filter((x) => x.level !== 'read'))}
+          />
         </label>
         {taskList()}
         {check('任一完成即唤醒', 'flag')}
@@ -584,10 +580,22 @@ export function Editor({
       className="sat-editor"
       onSubmit={(e) => {
         e.preventDefault()
+        const missing = e.currentTarget.querySelector<HTMLButtonElement>('[data-missing]')
+        if (missing) {
+          missing.focus()
+          missing.click()
+          return
+        }
         if (!busy && !(create && (loading || !models.length))) void submit(new FormData(e.currentTarget))
       }}
       onKeyDown={(e) => {
-        if (e.nativeEvent.isComposing || busy) return
+        if (
+          e.nativeEvent.isComposing ||
+          busy ||
+          e.defaultPrevented ||
+          !e.currentTarget.contains(e.target as Node)
+        )
+          return
         if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
           e.preventDefault()
           e.currentTarget.requestSubmit()

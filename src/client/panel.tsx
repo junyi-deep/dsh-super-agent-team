@@ -1,5 +1,6 @@
 import type { ModelCatalogSelection } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { Health } from './kernels.ts'
+import { Choice } from './choice.tsx'
 import type { TeamRemote } from '../shared/remote.ts'
 import { useEffect, useState, useRef } from 'react'
 import {
@@ -14,7 +15,7 @@ import {
   modes,
 } from '../shared/schema.ts'
 import { Glyph } from './glyph.tsx'
-import { needsPlan, status, participant } from './presentation.ts'
+import { needsPlan, status, participant, roleLabel } from './presentation.ts'
 import { AgentIcon } from './icons.tsx'
 import { Editor, LimitsForm, roleNames, modeNames, reviewNames, type Modal, type Run } from './forms.tsx'
 
@@ -174,7 +175,13 @@ function Children({
           {rows[m.sid]?.length === 0 && <small>暂无子代理记录</small>}
           {rows[m.sid]?.map((r) => (
             <div key={r.parent + r.id} style={{ paddingInlineStart: Math.min(8, r.depth) * 16 }}>
-              {r.label}{' '}
+              {r.mode === 'one-shot' || r.mode === 'continuable' ? (
+                <button className="link" onClick={() => open(r.id)}>
+                  {r.label}
+                </button>
+              ) : (
+                r.label
+              )}{' '}
               <small>
                 {r.mode === 'one-shot'
                   ? '单次 · 只读'
@@ -267,7 +274,9 @@ export function Panel({ sid, remote, open, adapter }: Props) {
     if (!panel) return
     if (modal) {
       panel.scrollTop = 0
-      const field = panel.querySelector<HTMLElement>('.sat-editor :is(input,textarea,select):enabled')
+      const field = panel.querySelector<HTMLElement>(
+        '.sat-editor :is(input:not([type=hidden]),textarea,.sat-trigger):enabled',
+      )
       const heading = panel.querySelector<HTMLElement>('.sat-editor h3')
       ;(field ?? heading)?.focus({ preventScroll: true })
     } else if (restore.current) {
@@ -421,10 +430,9 @@ export function Panel({ sid, remote, open, adapter }: Props) {
           <button className="link" disabled={r.archived} onClick={() => open(r.id)}>
             {r.title}
           </button>{' '}
-          {m && (
+          {m && (m.role !== r.title || t?.leader === r.id) && (
             <b>
-              {m.role}
-              {t?.leader === r.id ? ' · 主代理' : ''}
+              {[m.role !== r.title && m.role, t?.leader === r.id && '主代理'].filter(Boolean).join(' · ')}
             </b>
           )}
           <small>
@@ -584,19 +592,16 @@ export function Panel({ sid, remote, open, adapter }: Props) {
               {dir(wid)} / 工作区编排
             </small>
             {t ? (
-              <select
-                aria-label="选择团队"
+              <Choice
+                label="选择团队"
                 disabled={!!modal || busy}
                 value={t.id}
-                onChange={(e) => select(e.target.value)}
-              >
-                {teams.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name}
-                    {x.wid !== wid ? ' · 来自 ' + dir(x.wid) : ''}
-                  </option>
-                ))}
-              </select>
+                onChange={select}
+                items={teams.map((x) => ({
+                  id: x.id,
+                  label: x.name + (x.wid !== wid ? ' · 来自 ' + dir(x.wid) : ''),
+                }))}
+              />
             ) : (
               <h2>会话协作</h2>
             )}
@@ -803,36 +808,30 @@ export function Panel({ sid, remote, open, adapter }: Props) {
                       required
                     />
                     <div className="sat-line">
-                      <select
-                        aria-label="消息接收者"
+                      <Choice
+                        label="消息接收者"
                         disabled={busy}
                         value={target}
-                        onChange={(e) => address(e.target.value)}
-                      >
-                        <option value="">仅留言</option>
-                        <option value="*">@全员</option>
-                        {members
-                          .filter((m) => m.level !== 'read')
-                          .map((m) => (
-                            <option key={m.sid} value={m.sid}>
-                              @{who(m.sid)}
-                            </option>
-                          ))}
-                      </select>
-                      <select
-                        aria-label="关联任务"
+                        onChange={address}
+                        items={[
+                          { id: '', label: '仅留言' },
+                          { id: '*', label: '@全员' },
+                          ...members
+                            .filter((m) => m.level !== 'read')
+                            .map((m) => ({ id: m.sid, label: '@' + who(m.sid) })),
+                        ]}
+                      />
+                      <Choice
+                        label="关联任务"
                         disabled={busy}
                         name="task"
                         value={linked}
-                        onChange={(e) => link(e.target.value)}
-                      >
-                        <option value="">不关联任务</option>
-                        {tasks.map((a) => (
-                          <option key={a.id} value={a.id}>
-                            {a.title}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={link}
+                        items={[
+                          { id: '', label: '不关联任务' },
+                          ...tasks.map((a) => ({ id: a.id, label: a.title })),
+                        ]}
+                      />
                       <button disabled={busy || !draft.trim()} className="main" title="⌘ / Ctrl + Enter">
                         {target ? '发送并唤醒' : '发送'}
                       </button>
@@ -881,7 +880,7 @@ export function Panel({ sid, remote, open, adapter }: Props) {
                         .map((m) => (
                           <button key={m.sid} disabled={!row(m.sid)} onClick={() => open(m.sid)}>
                             <AgentIcon agent={engine(m.provider)} />
-                            {m.role} · {row(m.sid)?.title} · {dir(m.wid)}
+                            {roleLabel(m.role, row(m.sid)?.title || m.role)} · {dir(m.wid)}
                           </button>
                         ))}
                     </div>
@@ -923,32 +922,28 @@ export function Panel({ sid, remote, open, adapter }: Props) {
                   <div className="sat-line">
                     <label>
                       执行模式
-                      <select
+                      <Choice
+                        label="执行模式"
                         value={t.mode}
-                        onChange={(e) => cmd({ action: 'mode', mode: e.target.value as Team['mode'] })}
-                      >
-                        {modes.map((m) => (
-                          <option key={m} value={m}>
-                            {modeNames[m]}
-                          </option>
-                        ))}
-                      </select>
+                        disabled={busy}
+                        onChange={(mode) => cmd({ action: 'mode', mode: mode as Team['mode'] })}
+                        items={modes.map((id) => ({ id, label: modeNames[id] }))}
+                      />
                     </label>
                     <label>
                       主代理
-                      <select
-                        value={t.leader}
-                        onChange={(e) => cmd({ action: 'leader', sid: e.target.value || undefined })}
-                      >
-                        <option value="">无</option>
-                        {members
-                          .filter((m) => ['manage', 'work'].includes(m.level))
-                          .map((m) => (
-                            <option key={m.sid} value={m.sid}>
-                              {who(m.sid)}
-                            </option>
-                          ))}
-                      </select>
+                      <Choice
+                        label="主代理"
+                        value={t.leader ?? ''}
+                        disabled={busy}
+                        onChange={(sid) => cmd({ action: 'leader', sid: sid || undefined })}
+                        items={[
+                          { id: '', label: '无' },
+                          ...members
+                            .filter((m) => ['manage', 'work'].includes(m.level))
+                            .map((m) => ({ id: m.sid, label: who(m.sid) })),
+                        ]}
+                      />
                     </label>
                     <button onClick={() => form('rename')}>编辑目标</button>
                     <button onClick={() => form('template')}>保存模板</button>

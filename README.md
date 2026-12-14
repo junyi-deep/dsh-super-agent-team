@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.3.1 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.3.2 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
 ## 选择内核
 
@@ -15,7 +15,7 @@
 
 打开工作区主会话的「编排」，创建团队后在「成员」中选择已有会话或新建成员。展开「管理」可查阅绑定与指令、交接或暂停队列。在「任务」中指定执行者、前置依赖和验收方式。协作模式下批准当前计划后开始执行，人工验收可在「审批」中处理。
 
-「关系」显示任务依赖和原生子代理。点击依赖节点展开任务，点击会话名称进入原生对话。「消息」默认仅留言，指定接收者才会唤醒对方。按 ⌘ / Ctrl + Enter 提交，Escape 退出编辑。界面跟随 DSH 主题和系统减弱动效偏好。
+「关系」显示任务依赖和原生子代理。点击依赖节点展开任务，点击父会话或子代理名称进入原生对话。跨工作区成员默认只读，判断依据是团队所属工作区。「消息」默认仅留言，指定接收者才会唤醒对方。按 ⌘ / Ctrl + Enter 提交，Escape 退出编辑。界面跟随 DSH 主题和系统减弱动效偏好。选择菜单支持方向键、回车和 Escape，六项及以上可搜索。
 
 ## 选择版本
 
@@ -23,7 +23,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter（可选） |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.3.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.3.1) | 0.3.0-rc.1.4 |
+| 0.3.0-rc.1 | [v0.3.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.3.2) | 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -46,10 +46,10 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.3.1。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.3.2。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#eacafbf8b52e3fc2446f78b908bd0cec47e36d23' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#e190312cb47929290114af1060b39d6e67d6a3d1' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
@@ -57,10 +57,23 @@ dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#eacafbf8b52
 使用外部内核还需安装匹配的 ACP Adapter。若同时升级两个插件，请将适配器参数追加到同一条安装命令中。
 
 ```sh
-dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.4' --save-exact
+dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.5' --save-exact
 ```
 
 [维护者发布步骤与更新机制](docs/releases.md) · [验证记录](docs/verification.md)
+
+## Claude 子代理重复显示的可选修复
+
+在 ACP Adapter 0.3.0-rc.1.5 中，有时原生子代理页面会把已流式显示的完整答复再显示一次。[补丁](examples/patches/claude-handback.patch) 仅处理带 Claude 标志的流式文本和完全相同的工具回传，不改历史会话。本插件不会自动改写适配器。
+
+只在该版本遇到此问题时使用。备份对应 profile 的 pnpm 配置和锁文件，复制补丁到该 profile 的 `patches/`，将以下条目合并到 `pnpm-workspace.yaml`。已有 `patchedDependencies` 时只添加子项。
+
+```yaml
+patchedDependencies:
+  '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.5': patches/claude-handback.patch
+```
+
+在该 profile 目录运行 `pnpm install --no-frozen-lockfile`，重启 Harness。升级适配器前先移除这一条补丁。可从本仓库源码目录运行 `node scripts/check-claude-handback.mjs /path/to/profile/node_modules/@zaimokuza/dsh-acp-adapter` 检查行为。
 
 ## Agent 配置
 

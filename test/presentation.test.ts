@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { participant, status } from '../src/client/presentation.ts'
+import { participant, status, roleLabel } from '../src/client/presentation.ts'
 test('dependency choices and cards respect approval before scheduling status', () => {
   for (const phase of ['ready', 'blocked'] as const)
     assert.equal(status({ phase, approved: false }), '待批准')
@@ -21,4 +21,10 @@ test('shared role labels retain the selected session across workspaces', () => {
   members.push({ ...members[0]!, sid: 'second' })
   assert.equal(label('second', '检查'), '检查 · api · second')
   assert.equal(label('system'), '调度器')
+})
+
+test('role labels omit duplicated session names without hiding distinct roles', () => {
+  assert.equal(roleLabel('SAT-Codex', 'SAT-Codex'), 'SAT-Codex')
+  assert.equal(roleLabel('API', 'API · backend'), 'API · backend')
+  assert.equal(roleLabel('评审', 'SAT-Codex'), '评审 · SAT-Codex')
 })

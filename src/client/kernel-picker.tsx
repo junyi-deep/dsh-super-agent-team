@@ -1,3 +1,4 @@
+import { Choice } from './choice.tsx'
 import { useState, useSyncExternalStore } from 'react'
 import type { ModelDirectory, ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Adapter } from './panel.tsx'
@@ -19,7 +20,6 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const current = state.current?.provider ?? ''
-  const known = state.groups.some((g) => g.id === current)
   async function change(id: string) {
     const target = routeFor(state.groups, id)
     if (!target || pending || locked) return
@@ -40,8 +40,8 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
   }
   return (
     <div className="sat-kernel">
-      <select
-        aria-label="选择内核"
+      <Choice
+        label="选择内核"
         title={state.error || '选择内核'}
         value={current}
         disabled={
@@ -51,24 +51,17 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
           state.status === 'loading' ||
           !state.groups.length
         }
-        onChange={(e) => void change(e.target.value)}
-      >
-        {!known && (
-          <option disabled value={current}>
-            {current ? kernelName(current) + '（不可用）' : '选择内核'}
-          </option>
-        )}
-        {state.groups.map((g) => (
-          <option key={g.id} value={g.id}>
-            {kernelName(g.id, g.name)}
-          </option>
-        ))}
-        {state.failures.map((g) => (
-          <option key={g.id} disabled value={g.id + '-failed'}>
-            {kernelName(g.id, g.name)}（不可用）
-          </option>
-        ))}
-      </select>
+        placeholder={current ? kernelName(current) + '（不可用）' : '选择内核'}
+        onChange={(id) => void change(id)}
+        items={[
+          ...state.groups.map((g) => ({ id: g.id, label: kernelName(g.id, g.name) })),
+          ...state.failures.map((g) => ({
+            id: g.id + '-failed',
+            disabled: true,
+            label: kernelName(g.id, g.name) + '（不可用）',
+          })),
+        ]}
+      />
       {error && (
         <span role="alert" title={error}>
           {error}
