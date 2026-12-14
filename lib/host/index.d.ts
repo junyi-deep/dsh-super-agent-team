@@ -1,3 +1,12 @@
+declare module '@deepseek-ai/dsh-llm' {
+    interface MessageSourceMap {
+        'super-team-plan': {
+            kind: 'super-team-plan';
+            form: 'notice';
+            summary: string;
+        };
+    }
+}
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
 import { type DefaultModel } from '../shared/remote.ts';
@@ -35,6 +44,7 @@ declare class TeamService extends TypertRemoteService {
         data: {
             revision: number;
             teams: {
+                chatAt?: number | undefined;
                 id: string;
                 wid: string;
                 name: string;
@@ -55,6 +65,10 @@ declare class TeamService extends TypertRemoteService {
                     id: string;
                     title: string;
                     sid: string;
+                    vacancy?: {
+                        role: string;
+                        engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+                    } | undefined;
                     description: string;
                     deps: string[];
                     priority: number;

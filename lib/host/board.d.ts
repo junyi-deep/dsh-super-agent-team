@@ -3,6 +3,7 @@ export declare function need<T>(v: T | null | undefined | false, error?: string)
 export declare const active: (t: Task) => boolean;
 export declare const terminal: (t: Task) => boolean;
 export declare const findTeam: (s: State, id?: string) => {
+    chatAt?: number | undefined;
     id: string;
     wid: string;
     name: string;
@@ -23,6 +24,10 @@ export declare const findTeam: (s: State, id?: string) => {
         id: string;
         title: string;
         sid: string;
+        vacancy?: {
+            role: string;
+            engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+        } | undefined;
         description: string;
         deps: string[];
         priority: number;
@@ -83,6 +88,10 @@ export declare const getTask: (t: Team, id?: string) => {
     id: string;
     title: string;
     sid: string;
+    vacancy?: {
+        role: string;
+        engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+    } | undefined;
     description: string;
     deps: string[];
     priority: number;

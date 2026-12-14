@@ -1,4 +1,5 @@
-import type { Host } from './runtime.ts';
+import { type ChatPlan } from './chat.ts';
+import type { Host, Output } from './runtime.ts';
 import { type State, type Command, type Result, type Snapshot } from '../shared/schema.ts';
 type Save = (s: State) => Promise<void>;
 export declare function recover(s: State): void;
@@ -10,6 +11,7 @@ export declare class Engine {
     private leases;
     private stopped;
     private ticking;
+    private filling;
     private delay;
     private cache?;
     constructor(host: Host, current: State, save: Save);
@@ -18,6 +20,26 @@ export declare class Engine {
     private write;
     start(): Promise<void>;
     close(): Promise<unknown>;
+    prepare(sid: string, goal: string): Promise<{
+        sid: string;
+        wid: string;
+        tid: string | undefined;
+        mode: "auto" | "manual" | "plan" | undefined;
+        request: string;
+        candidates: {
+            sid: string;
+            wid: string;
+            provider: string;
+            role: string;
+            title: string;
+            work: string | undefined;
+            busy: boolean;
+            skills: string;
+        }[];
+        prior: string[];
+        prompt: string;
+    }>;
+    complete(p: ChatPlan, out: Output): Promise<string>;
     query(actor: string, teamId?: string): Promise<{
         session: string;
         workspace: string;
@@ -26,6 +48,7 @@ export declare class Engine {
             name: string;
         }[];
         teams: {
+            chatAt?: number | undefined;
             id: string;
             wid: string;
             name: string;
@@ -46,6 +69,10 @@ export declare class Engine {
                 id: string;
                 title: string;
                 sid: string;
+                vacancy?: {
+                    role: string;
+                    engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+                } | undefined;
                 description: string;
                 deps: string[];
                 priority: number;

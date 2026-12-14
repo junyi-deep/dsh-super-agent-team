@@ -26,6 +26,7 @@ export declare const defaults: Limits;
 export declare const state: z.ZodObject<{
     revision: z.ZodInt;
     teams: z.ZodArray<z.ZodObject<{
+        chatAt: z.ZodOptional<z.ZodNumber>;
         id: z.ZodString;
         wid: z.ZodString;
         name: z.ZodString;
@@ -54,7 +55,17 @@ export declare const state: z.ZodObject<{
         tasks: z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             title: z.ZodString;
-            sid: z.ZodString;
+            sid: z.ZodUnion<readonly [z.ZodString, z.ZodLiteral<"">]>;
+            vacancy: z.ZodOptional<z.ZodObject<{
+                role: z.ZodString;
+                engine: z.ZodEnum<{
+                    claude: "claude";
+                    codex: "codex";
+                    dsh: "dsh";
+                    opencode: "opencode";
+                    pi: "pi";
+                }>;
+            }, z.core.$strip>>;
             description: z.ZodString;
             deps: z.ZodArray<z.ZodString>;
             priority: z.ZodInt;
@@ -340,6 +351,7 @@ export declare const snapshot: z.ZodObject<{
     data: z.ZodObject<{
         revision: z.ZodInt;
         teams: z.ZodArray<z.ZodObject<{
+            chatAt: z.ZodOptional<z.ZodNumber>;
             id: z.ZodString;
             wid: z.ZodString;
             name: z.ZodString;
@@ -368,7 +380,17 @@ export declare const snapshot: z.ZodObject<{
             tasks: z.ZodArray<z.ZodObject<{
                 id: z.ZodString;
                 title: z.ZodString;
-                sid: z.ZodString;
+                sid: z.ZodUnion<readonly [z.ZodString, z.ZodLiteral<"">]>;
+                vacancy: z.ZodOptional<z.ZodObject<{
+                    role: z.ZodString;
+                    engine: z.ZodEnum<{
+                        claude: "claude";
+                        codex: "codex";
+                        dsh: "dsh";
+                        opencode: "opencode";
+                        pi: "pi";
+                    }>;
+                }, z.core.$strip>>;
                 description: z.ZodString;
                 deps: z.ZodArray<z.ZodString>;
                 priority: z.ZodInt;
