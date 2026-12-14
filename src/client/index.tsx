@@ -1,4 +1,8 @@
-import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
+import { Settings } from './settings.tsx'
+import { KernelPicker } from './kernel-picker.tsx'
+import type { SessionListState, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Context } from '@deepseek-ai/cordis'
@@ -25,6 +29,49 @@ export async function apply(ctx: Context) {
       })
     })
     const adapter = () => acp
+    scope.inject(['remote.models'], (child) =>
+      child.slots.inject('settings.section', () =>
+        child.slots.register(
+          {
+            name: 'settings.section',
+            id: 'dsh-super-agent-team',
+            order: 75,
+            label: () => 'Super Agent Team',
+          },
+          () => <Settings adapter={adapter} remote={remote} catalog={() => child.remote.models.catalog()} />,
+        ),
+      ),
+    )
+    scope.inject(['modelDirectories'], (child) => {
+      for (const name of ['conversation.hero.options', 'conversation.input.left'] as const) {
+        const hero = name === 'conversation.hero.options'
+        child.slots.inject(name, () =>
+          child.slots.register(
+            { name, id: 'super-agent-kernel', order: hero ? -100 : 1 },
+            function Picker({ sessionId, useSession, useAccess }: PropsRuntime<typeof name>) {
+              const subagent = useSession((s: SessionSnapshot) => s.subagent)
+              const blank = useSession((s: SessionSnapshot) => s.blank)
+              const locked = useSession(
+                (s: SessionSnapshot) =>
+                  s.removed || s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0,
+              )
+              const allowed = useAccess('session/selectModel')
+              if (subagent || !allowed || hero !== blank) return null
+              return (
+                <KernelPicker
+                  key={sessionId}
+                  sid={sessionId}
+                  blank={blank}
+                  locked={locked}
+                  adapter={adapter}
+                  directory={child.modelDirectories.directoryFor(sessionId)}
+                />
+              )
+            },
+          ),
+        )
+      }
+    })
     const open = (id: string) =>
       scope.uiWorkspace.openSession(id as Parameters<typeof scope.uiWorkspace.openSession>[0])
     scope.slots.inject('conversation.view', () =>
@@ -55,7 +102,9 @@ export async function apply(ctx: Context) {
       scope.slots.register(
         { name: 'sidebar.session.row.hover', id: 'super-agent-label', order: 10 },
         function Label({ sessionId, useSessions }: PropsRuntime<'sidebar.session.row.hover'>) {
-          const m = useSessions((s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection?.next)
+          const m = useSessions(
+            (s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection?.next,
+          )
           return (
             <span>
               {names[engine(m?.provider ?? '')]} · {m?.model ?? '默认模型'}

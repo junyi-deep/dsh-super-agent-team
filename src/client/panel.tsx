@@ -1,3 +1,5 @@
+import type { ModelCatalogSelection } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { Health } from './kernels.ts'
 import type { TeamRemote } from '../shared/remote.ts'
 import { useEffect, useState, useRef } from 'react'
 import {
@@ -16,8 +18,10 @@ import { needsPlan, status, participant } from './presentation.ts'
 import { AgentIcon } from './icons.tsx'
 import { Editor, LimitsForm, roleNames, modeNames, reviewNames, type Modal, type Run } from './forms.tsx'
 
-type Reply<T> = { ok: true; value: T } | { ok: false }
+type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string } }
 export type Adapter = {
+  health: (request: { recheck: boolean }) => Promise<Reply<{ providers: Health[] }>>
+  selectBlankSessionModel: (id: string, target: ModelCatalogSelection) => Promise<Reply<void>>
   recoverySnapshot: (
     id: string,
     wait: boolean,

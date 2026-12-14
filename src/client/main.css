@@ -1,18 +1,17 @@
-/* yi-ui · ChatGPT profile, scoped to the conversation view. */
 .sat {
-  --canvas: light-dark(#f7faf9, #101e23);
-  --panel: light-dark(#fff, #16272d);
-  --hover: light-dark(#edf5f4, #1b3239);
-  --ink: light-dark(#142925, #eff8f6);
-  --sub: light-dark(#465e59, #a9c0bc);
-  --edge: light-dark(#d1dfdb, #314951);
-  --control: light-dark(#748d87, #68858a);
-  --accent: light-dark(#006352, #83dcca);
-  --soft: light-dark(#d7ece7, #1c4948);
-  --on: light-dark(#fff, #102722);
-  --danger: light-dark(#a02d37, #ffb0b4);
-  --danger-soft: light-dark(#f8e7e8, #512c34);
-  --pending: light-dark(#865317, #ffd7a1);
+  --canvas: var(--dsw-alias-bg-layer-1);
+  --panel: var(--dsw-alias-bg-base);
+  --hover: var(--dsw-alias-interactive-bg-hover);
+  --ink: var(--dsw-alias-label-primary);
+  --sub: var(--dsw-alias-label-secondary);
+  --edge: var(--dsw-alias-border-l2);
+  --control: var(--dsw-alias-border-l4);
+  --accent: var(--dsw-alias-state-business-primary);
+  --soft: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  --on: var(--dsw-alias-label-primary-foreground);
+  --danger: var(--dsw-alias-state-error-primary);
+  --danger-soft: color-mix(in srgb, var(--danger) 10%, var(--panel));
+  --pending: var(--dsw-alias-state-warn-primary);
   --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
   --fast: 120ms var(--ease);
   --base: 180ms var(--ease);
@@ -25,10 +24,9 @@
   container: sat / inline-size;
   color: var(--ink);
   background: var(--panel);
-  font:
-    14px/1.55 'DM Sans',
-    system-ui,
-    sans-serif;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
   scroll-padding-block: 72px 148px;
 }
 .sat,
@@ -97,13 +95,13 @@
   transform: scale(0.97);
 }
 .sat button.main {
-  background: var(--accent);
+  background: var(--dsw-alias-button-primary-fill);
   color: var(--on);
   border-color: transparent;
   padding-inline: 16px;
 }
 .sat button.main:enabled:hover {
-  background: color-mix(in srgb, var(--accent) 90%, var(--panel));
+  background: var(--dsw-alias-button-primary-hover);
 }
 .sat button.danger {
   color: var(--danger);
@@ -512,7 +510,7 @@
   border-radius: 20px;
   padding: 12px 14px;
   gap: 10px;
-  box-shadow: 0 4px 16px #152a260a;
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--ink) 4%, transparent);
   transition: box-shadow var(--fast);
 }
 .sat .sat-compose:focus-within {
@@ -627,7 +625,7 @@
   color: var(--panel);
   padding: 7px 16px;
   border-radius: 20px;
-  box-shadow: 0 8px 22px #18292420;
+  box-shadow: 0 8px 22px color-mix(in srgb, var(--ink) 12%, transparent);
   animation: sat-show var(--base);
 }
 @keyframes sat-show {
@@ -772,4 +770,97 @@
     transition: none !important;
     scroll-behavior: auto !important;
   }
+}
+
+.sat-kernel {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+.sat-kernel select {
+  field-sizing: content;
+  max-width: clamp(76px, 17vw, 156px);
+  appearance: auto;
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+}
+.sat-kernel select:enabled:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.sat-kernel select:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+.sat-kernel option {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+}
+.sat-kernel select:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.sat-kernel [role='alert'] {
+  color: var(--dsw-alias-state-error-primary);
+  max-width: 10em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sat.sat-settings {
+  height: auto;
+  overflow: visible;
+  background: transparent;
+  padding: 12px 0;
+  overflow-wrap: anywhere;
+}
+.sat-settings h2 {
+  font-size: 18px;
+  font-weight: 600;
+}
+.sat-settings h3 {
+  font-size: 15px;
+  font-weight: 600;
+  margin-block: 24px 12px;
+}
+.sat-settings p {
+  font-size: 13px;
+  color: var(--sub);
+  margin-block: 12px;
+}
+.sat-settings .sat-defaults {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.sat-settings .sat-defaults label {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.sat-settings .sat-health-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.sat-settings .sat-health {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 10px;
+  padding-block: 13px;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-settings .sat-health span:last-child {
+  text-align: right;
+  color: var(--sub);
 }

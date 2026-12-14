@@ -8,7 +8,11 @@ import { command, result, snapshot, type Command, type Result, type Snapshot } f
 export const bundleName = 'dsh-super-agent-team'
 export const namespace = 'superAgentTeam'
 export const serviceKey = 'superAgentTeamRemote'
+export const defaultModel = z.strictObject({ provider: z.string().min(1), model: z.string().min(1) })
+export type DefaultModel = z.infer<typeof defaultModel>
 export interface TeamRemote {
+  setDefault(input: DefaultModel, signal?: AbortSignal): Promise<RemoteResult<Result>>
+  hostVersion(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<string>>
   snapshot(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<Snapshot>>
   command(input: Command, signal?: AbortSignal): Promise<RemoteResult<Result>>
 }
@@ -17,6 +21,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     superAgentTeam: TeamRemote
   }
   interface TypertRemoteMap {
+    'superAgentTeam/setDefault': TeamRemote['setDefault']
+    'superAgentTeam/hostVersion': TeamRemote['hostVersion']
     'superAgentTeam/snapshot': TeamRemote['snapshot']
     'superAgentTeam/command': TeamRemote['command']
   }
@@ -43,5 +49,10 @@ function method(name: keyof TeamRemote, input: z.ZodType, output: z.ZodType): In
 }
 export const contribution: TypertRemoteContribution = {
   package: bundleName,
-  descriptors: [method('snapshot', z.strictObject({}), snapshot), method('command', command, result)],
+  descriptors: [
+    method('setDefault', defaultModel, result),
+    method('hostVersion', z.strictObject({}), z.string()),
+    method('snapshot', z.strictObject({}), snapshot),
+    method('command', command, result),
+  ],
 }

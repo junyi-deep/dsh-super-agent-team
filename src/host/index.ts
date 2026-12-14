@@ -1,10 +1,12 @@
+import { createRequire } from 'node:module'
+import type {} from '@deepseek-ai/dsh-agent-default-model'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-gateway'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import type {} from '@deepseek-ai/dsh-tools'
 import { TypertRemoteService, RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { bundleName, namespace, serviceKey, contribution } from '../shared/remote.ts'
+import { bundleName, namespace, serviceKey, contribution, type DefaultModel } from '../shared/remote.ts'
 import { state, fresh, command, type Command, type State, type Result } from '../shared/schema.ts'
 import { Engine } from './engine.ts'
 import { NativeChildren } from './projection.ts'
@@ -23,6 +25,7 @@ export const inject = [
   'sessionController',
   'llm',
   'agents',
+  'agentDefaultModel',
 ]
 const declarations = defineDomain({
   name: 'super_agent_team',
@@ -39,7 +42,33 @@ class TeamService extends TypertRemoteService {
   private owner() {
     const peer = this.ctx.invocation?.peer
     if (peer?.principal.kind !== 'owner' || peer.signal.aborted)
-      throw new RemoteError('gateway/invocation-unavailable', 'Workspace owner required', { endpoint: namespace })
+      throw new RemoteError('gateway/invocation-unavailable', 'Workspace owner required', {
+        endpoint: namespace,
+      })
+  }
+  async hostVersion() {
+    this.owner()
+    return createRequire(import.meta.url)('@deepseek-ai/dsh-typert-protocol/package.json').version as string
+  }
+  async setDefault(request: DefaultModel): Promise<Result> {
+    this.owner()
+    const { provider, model } = request
+    const llm = this.ctx.llm
+    try {
+      if (!(await llm.listModels(provider)).some((m) => m.id === model))
+        return { ok: false, note: '模型已不可用，请刷新后重试' }
+      const info = await llm.resolveModelInfo(provider, model)
+      const reasoningEffort = info.reasoning?.defaultEffort
+      const next = { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) }
+      await llm.resolveCallConfig(next)
+      await this.ctx.agentDefaultModel.saveSelection(next)
+      const current = this.ctx.agentDefaultModel.currentSelection()
+      if (current.provider !== provider || current.model !== model)
+        return { ok: false, note: '宿主未应用更改，请检查配置写入权限并刷新' }
+      return { ok: true, note: '已保存新会话默认内核和模型' }
+    } catch {
+      return { ok: false, note: '无法保存，请检查模型可用性和宿主配置权限' }
+    }
   }
   async snapshot() {
     this.owner()
