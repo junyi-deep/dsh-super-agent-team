@@ -4,7 +4,7 @@ import type { ModelCatalogSelection } from '@deepseek-ai/dsh-api-settings-contro
 import type { Health } from './kernels.ts'
 import { Choice } from './choice.tsx'
 import type { TeamRemote } from '../shared/remote.ts'
-import { useEffect, useState, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef } from 'react'
 import {
   type Command,
   type Child,
@@ -16,8 +16,8 @@ import {
   names,
   modes,
 } from '../shared/schema.ts'
-import { Glyph } from './glyph.tsx'
-import { needsPlan, status, participant } from './presentation.ts'
+import { Glyph, IconAction } from './glyph.tsx'
+import { needsPlan, participant, taskState } from './presentation.ts'
 import { AgentIcon } from './icons.tsx'
 import { Editor, LimitsForm, roleNames, modeNames, reviewNames, type Modal, type Run } from './forms.tsx'
 
@@ -41,75 +41,125 @@ export type Props = {
   open: (sid: string) => void
 }
 type Flyout = '任务' | '成员' | '消息' | '审批' | '设置' | '执行会话' | '任务详情' | ''
+const buttonLabel = (button: HTMLButtonElement) =>
+  button.getAttribute('aria-label') || button.textContent || ''
 const picked = new Map<string, string>()
-function Children({
-  team,
-  query,
-  open,
-  rowsById,
-}: {
-  rowsById: (id: string) => Row | undefined
-  team: Team
-  query: Run
-  open: Props['open']
-}) {
-  const [rows, setRows] = useState<Record<string, Child[]>>({})
+function Children({ sid, query, open }: { sid: string; query: Run; open: Props['open'] }) {
+  const [rows, setRows] = useState<Child[]>()
   const [counter, reload] = useState(0)
   const [reading, setReading] = useState(true)
-  const ids = team.members.map((m) => m.sid).join(',')
   useEffect(() => {
     let live = true
     setReading(true)
-    void (async () => {
-      for (const m of team.members) {
-        if (!live) break
-        const result = await query({ action: 'children', sid: m.sid })
-        if (live && result?.children) setRows((x) => ({ ...x, [m.sid]: result.children! }))
+    void query({ action: 'children', sid }).then((result) => {
+      if (live) {
+        setRows(result?.children)
+        setReading(false)
       }
-      if (live) setReading(false)
-    })()
+    })
     return () => {
       live = false
     }
-  }, [ids, counter])
+  }, [sid, counter])
   return (
     <>
-      <div className="sat-line">
-        <h3>原生子代理</h3>
-        <button disabled={reading} onClick={() => reload(counter + 1)}>
-          {reading ? '读取中…' : '刷新目录'}
+      <div className="sat-section">
+        <h3>原生子代理 {rows?.length}</h3>
+        <button
+          className="sat-icon"
+          title="刷新目录"
+          aria-label="刷新目录"
+          disabled={reading}
+          onClick={() => reload(counter + 1)}
+        >
+          <Glyph name={reading ? 'running' : 'refresh'} />
         </button>
       </div>
-      {team.members.map((m) => (
-        <div key={m.sid} className="sat-child">
-          <button className="link" onClick={() => open(m.sid)}>
-            <AgentIcon agent={engine(m.provider)} /> {rowsById(m.sid)?.title || m.role} · 父会话
+      {!rows?.length && <small>{reading ? '读取中…' : rows ? '暂无子代理记录' : '读取失败，请重试'}</small>}
+      {rows?.map((r) => {
+        const mode =
+          r.mode === 'one-shot'
+            ? '单次 · 只读'
+            : r.mode === 'continuable'
+              ? '可续聊'
+              : r.mode === 'external'
+                ? '外部'
+                : '诊断'
+        const label =
+          r.label +
+          ' · ' +
+          mode +
+          ' · ' +
+          (r.activity === 'inactive' ? '未运行' : r.activity === 'running' ? '运行中' : r.activity)
+        return (
+          <button
+            className="link sat-child"
+            key={r.parent + r.id}
+            title={label}
+            aria-label={label}
+            disabled={r.mode !== 'one-shot' && r.mode !== 'continuable'}
+            onClick={() => open(r.id)}
+            style={{ paddingInlineStart: 5 + Math.max(0, Math.min(6, r.depth - 1)) * 10 }}
+          >
+            <Glyph name={r.mode === 'one-shot' ? 'lock' : r.mode === 'continuable' ? 'chat' : 'unknown'} />
+            <span>{r.label}</span>
+            <Glyph name={r.activity === 'running' ? 'running' : 'idle'} />
           </button>
-          {rows[m.sid]?.length === 0 && <small>暂无子代理记录</small>}
-          {rows[m.sid]?.map((r) => (
-            <div key={r.parent + r.id} style={{ paddingInlineStart: Math.min(8, r.depth) * 16 }}>
-              {r.mode === 'one-shot' || r.mode === 'continuable' ? (
-                <button className="link" onClick={() => open(r.id)}>
-                  {r.label}
-                </button>
-              ) : (
-                r.label
-              )}{' '}
-              <small>
-                {r.mode === 'one-shot'
-                  ? '单次 · 只读'
-                  : r.mode === 'continuable'
-                    ? '可续聊'
-                    : r.mode === 'external'
-                      ? '外部'
-                      : '诊断'}{' '}
-                · {r.activity === 'inactive' ? '未运行' : r.activity === 'running' ? '运行中' : r.activity}
-              </small>
-            </div>
-          ))}
-        </div>
-      ))}
+        )
+      })}
     </>
+  )
+}
+function MessageList({ last, children }: { last?: string; children: React.ReactNode }) {
+  const viewport = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const [away, setAway] = useState(false)
+  function bottom() {
+    const el = viewport.current
+    if (el) el.scrollTop = el.scrollHeight
+    follow.current = true
+    setAway(false)
+  }
+  useLayoutEffect(() => {
+    const el = viewport.current!
+    const observer = new ResizeObserver(() => {
+      if (follow.current) bottom()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  useLayoutEffect(() => {
+    if (follow.current) bottom()
+  }, [last])
+  return (
+    <div className="sat-log">
+      <div
+        role="log"
+        aria-label="团队消息"
+        tabIndex={0}
+        ref={viewport}
+        onScroll={(e) => {
+          const el = e.currentTarget
+          follow.current = el.scrollHeight - el.clientHeight - el.scrollTop < 20
+          setAway(!follow.current)
+        }}
+      >
+        {children}
+      </div>
+      {away && (
+        <button
+          className="sat-icon sat-latest"
+          title="跳到最新消息"
+          aria-label="跳到最新消息"
+          onClick={() => {
+            bottom()
+            viewport.current?.focus({ preventScroll: true })
+          }}
+        >
+          <Glyph name="down" />
+        </button>
+      )}
+    </div>
   )
 }
 function Binding({ adapter, row }: { adapter: Props['adapter']; row: Row }) {
@@ -151,8 +201,15 @@ function Binding({ adapter, row }: { adapter: Props['adapter']; row: Row }) {
   }
   return (
     <>
-      <button disabled={reading} aria-expanded={!!detail} onClick={inspect}>
-        {reading ? '正在读取…' : detail ? '收起' : '绑定与指令'}
+      <button
+        className="sat-icon"
+        aria-label="绑定与指令"
+        title="绑定与指令"
+        disabled={reading}
+        aria-expanded={!!detail}
+        onClick={inspect}
+      >
+        <Glyph name={reading ? 'running' : 'terminal'} />
       </button>
       {detail && <pre style={{ width: '100%' }}>{detail}</pre>}
     </>
@@ -165,12 +222,21 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
   const [selection, choose] = useState('')
 
   const [tab, page] = useState<Flyout>('')
+  const [focus, expand] = useState('')
   const [left, place] = useState(false)
   const [all, showAll] = useState(false)
 
+  const [wide, setWide] = useState(false)
+  const [options, setOptions] = useState(false)
   const trigger = useRef<HTMLElement | null>(null)
   function show(next: Flyout, side = false) {
-    if (!tab) trigger.current = document.activeElement as HTMLElement
+    if (!tab || root.current?.querySelector('aside')?.contains(document.activeElement) === false)
+      trigger.current = document.activeElement as HTMLElement
+    if (next !== tab) {
+      setWide(false)
+      setOptions(false)
+      more('')
+    }
     place(side)
     page(next)
   }
@@ -182,10 +248,10 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
   useEffect(() => {
     if (tab && !modal)
       root.current?.querySelector<HTMLButtonElement>('.sat-fly .sat-close')?.focus({ preventScroll: true })
-  }, [tab])
+  }, [tab, tab === '执行会话' || tab === '任务详情' ? focus : ''])
 
   const [modal, edit] = useState<Modal>()
-  const [focus, expand] = useState('')
+
   const [target, address] = useState('')
   const seq = useRef(0)
   const sending = useRef(false)
@@ -213,7 +279,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
       ;(field ?? heading)?.focus({ preventScroll: true })
     } else if (restore.current) {
       const { label, index, top } = restore.current
-      const trigger = Array.from(panel.querySelectorAll('button')).filter((b) => b.textContent === label)[
+      const trigger = Array.from(panel.querySelectorAll('button')).filter((b) => buttonLabel(b) === label)[
         index
       ]
       panel.scrollTop = top
@@ -330,9 +396,9 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
   const form = (type: Modal['type'], id?: string) => {
     warn('')
     const active = document.activeElement
-    const label = active instanceof HTMLButtonElement ? (active.textContent ?? '') : ''
+    const label = active instanceof HTMLButtonElement ? buttonLabel(active) : ''
     const buttons = Array.from(root.current?.querySelectorAll('button') ?? []).filter(
-      (x) => x.textContent === label,
+      (x) => buttonLabel(x) === label,
     )
     restore.current = {
       label,
@@ -353,6 +419,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
     (a) =>
       (a.vacancy && a.phase === 'blocked') || needsPlan(a) || a.phase === 'review' || a.phase === 'unknown',
   )
+  const pendingJobs = data.jobs.filter((j) => j.tid === t?.id && j.phase !== 'received')
   const count = decisions.length + approvals.length
   const recent = roundTasks(tasks, t?.chatAt ? t.chatAt - 5 : undefined)
   const visible = all ? tasks : recent
@@ -361,56 +428,96 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
     const m = member(r.id),
       e = engine(r.provider),
       paused = data.paused.includes(r.id)
+    const health = r.archived
+      ? '已归档'
+      : r.pending
+        ? '待审批'
+        : r.running
+          ? '运行中'
+          : paused
+            ? '队列暂停'
+            : '空闲'
+    const info = [names[e], r.model || '默认', dir(r.wid), m && roleNames[m.level], health]
+      .filter(Boolean)
+      .join(' · ')
+    const role = t?.leader === r.id ? '主代理' : m?.role !== r.title ? m?.role : ''
+    const expanded = expandedMember === r.id
     return (
-      <div className="sat-item" key={r.id}>
-        <span className="sat-avatar">
-          <AgentIcon agent={e} />
-        </span>
-        <div className="sat-grow">
-          <button className="link" disabled={r.archived} onClick={() => open(r.id)}>
-            {r.title}
-          </button>{' '}
-          {m && (m.role !== r.title || t?.leader === r.id) && (
-            <b>
-              {[m.role !== r.title && m.role, t?.leader === r.id && '主代理'].filter(Boolean).join(' · ')}
-            </b>
-          )}
-          <small>
-            {names[e]} · {r.model || '默认'} · {dir(r.wid)}
-            {m ? ' · ' + roleNames[m.level] : ''} ·{' '}
-            {r.archived
-              ? '已归档'
-              : r.pending
-                ? '待审批'
-                : r.running
-                  ? '运行中'
-                  : paused
-                    ? '队列暂停'
-                    : '空闲'}
-          </small>
-        </div>
+      <div className="sat-item sat-member" key={'member:' + r.id}>
         <button
-          className="sat-options"
-          aria-expanded={expandedMember === r.id}
-          aria-label={'管理 ' + r.title}
-          onClick={() => more(expandedMember === r.id ? '' : r.id)}
+          className="link sat-name"
+          title={r.title + ' · ' + info}
+          disabled={r.archived}
+          onClick={() => open(r.id)}
         >
-          管理
+          <AgentIcon agent={e} />
+          <span>{r.title}</span>
+        </button>
+        {role && <small title={role}>{role}</small>}
+        <span
+          className="sat-indicator"
+          title={info}
+          role="img"
+          aria-label={health}
+          data-icon={r.running ? 'running' : undefined}
+        >
+          <Glyph
+            name={
+              r.archived ? 'lock' : r.pending ? '审批' : r.running ? 'running' : paused ? 'pause' : 'idle'
+            }
+          />
+        </span>
+        <button
+          className="sat-icon sat-options"
+          aria-expanded={expanded}
+          title="管理会话"
+          aria-label={'管理 ' + r.title}
+          onClick={() => more(expanded ? '' : r.id)}
+        >
           <Glyph name="down" />
         </button>
-        {expandedMember === r.id && (
+        {expanded && (
           <div className="sat-actions">
+            <small>{info}</small>
             {m && (
               <>
-                <button onClick={() => cmd({ action: 'queue', sid: r.id, flag: !paused })}>
-                  {paused ? '恢复' : '暂停'}队列
+                <button
+                  className="sat-icon"
+                  title={paused ? '恢复队列' : '暂停队列'}
+                  aria-label={paused ? '恢复队列' : '暂停队列'}
+                  onClick={() => cmd({ action: 'queue', sid: r.id, flag: !paused })}
+                >
+                  <Glyph name={paused ? 'play' : 'pause'} />
                 </button>
-                <button onClick={() => form('member', r.id)}>编辑</button>
-                <button onClick={() => form('remove', r.id)}>移除</button>
+                <button
+                  className="sat-icon"
+                  title="编辑成员"
+                  aria-label="编辑成员"
+                  onClick={() => form('member', r.id)}
+                >
+                  <Glyph name="edit" />
+                </button>
+                <button
+                  className="sat-icon danger"
+                  title="移除成员"
+                  aria-label="移除成员"
+                  onClick={() => form('remove', r.id)}
+                >
+                  <Glyph name="remove" />
+                </button>
               </>
             )}
             {!r.archived && <Binding adapter={adapter} row={r} />}
-            {!r.archived && <button onClick={() => form('handoff', r.id)}>交接</button>}
+            {!r.archived && (
+              <button
+                className="sat-icon"
+                title="交接"
+                aria-label="交接"
+                onClick={() => form('handoff', r.id)}
+              >
+                <Glyph name="handoff" />
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -420,10 +527,20 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
     const action = (action: Command['action']) => cmd({ action, task: a.id })
     const ready = ['ready', 'blocked'].includes(a.phase)
     const vacancy = ready && a.vacancy
+    const state = taskState(a)
     return (
       <section className="sat-task" key={a.id} data-phase={needsPlan(a) ? 'plan' : a.phase}>
         <div className="sat-line">
-          <span className="sat-state">{status(a)}</span>
+          <span
+            key={state.icon}
+            className="sat-indicator"
+            role="img"
+            title={state.label}
+            aria-label={state.label}
+            data-icon={state.icon}
+          >
+            <Glyph name={state.icon} />
+          </span>
           <button
             className="link sat-grow sat-title"
             aria-expanded={a.id === focus}
@@ -456,7 +573,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
               </>
             )}
             {['failed', 'unknown', 'cancelled'].includes(a.phase) && (
-              <button onClick={() => form('retry', a.id)}>重试</button>
+              <IconAction label="重试" name="refresh" onClick={() => form('retry', a.id)} />
             )}
           </div>
         </div>
@@ -476,10 +593,13 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
         {a.phase === 'waiting' && <button onClick={() => open(a.sid)}>前往原生审批</button>}
         {(focus === a.id || tab === '任务详情') && (
           <div className="sat-details">
-            <small>
-              {reviewNames[a.review]} · 优先级 {a.priority} · 尝试 {a.attempt} 次 · 写入{' '}
-              {a.files.join('，') || '未声明'}
-            </small>
+            <details className="sat-meta">
+              <summary>执行信息</summary>
+              <small>
+                {reviewNames[a.review]} · 优先级 {a.priority} · 尝试 {a.attempt} 次 · 写入{' '}
+                {a.files.join('，') || '未声明'}
+              </small>
+            </details>
             {!!a.deps.length && (
               <p>依赖 {a.deps.map((id) => tasks.find((x) => x.id === id)?.title).join('、')}</p>
             )}
@@ -494,7 +614,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             )}
             <div className="sat-line">
               {!vacancy && (ready || a.phase === 'failed') && (
-                <button onClick={() => form('assign', a.id)}>修改分工与依赖</button>
+                <IconAction label="修改分工与依赖" name="关系" onClick={() => form('assign', a.id)} />
               )}
               {ready && (
                 <button
@@ -567,32 +687,21 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
       <div className="sat-inner">
         <div role="status" className="sat-feedback" aria-live="polite">
           {(busy || notice) && (
-            <span>
-              {busy
-                ? '正在处理…'
-                : notice && (
-                    <>
-                      <Glyph name="check" />
-                      {notice}
-                    </>
-                  )}
+            <span
+              key={busy ? 'busy' : notice}
+              aria-label={busy ? '正在处理' : undefined}
+              data-icon={busy ? 'running' : 'check'}
+            >
+              <Glyph name={busy ? 'running' : 'check'} />
+              {!busy && notice}
             </span>
           )}
         </div>
         <header className="sat-line">
           <div className="sat-grow">
-            <small className="sat-path">
+            <small className="sat-path" title={dir(wid)}>
               <Glyph name="folder" />
-              {dir(wid)}
-              {t
-                ? ' · ' +
-                  modeNames[t.mode] +
-                  ' · ' +
-                  done +
-                  '/' +
-                  tasks.length +
-                  (t.paused ? ' · 已暂停' : '')
-                : ' / 工作区编排'}
+              <span>{dir(wid)}</span> /
             </small>
             {t ? (
               <Choice
@@ -606,7 +715,21 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                 }))}
               />
             ) : (
-              <h2>会话协作</h2>
+              <span>会话协作</span>
+            )}
+            {t && (
+              <small
+                className="sat-metrics"
+                title={modeNames[t.mode] + ' · 已完成 ' + done + '/' + tasks.length}
+              >
+                <span>{modeNames[t.mode]}</span>
+                {t.paused && (
+                  <span title="已暂停" role="img" aria-label="已暂停">
+                    <Glyph name="pause" />
+                  </span>
+                )}
+                {done}/{tasks.length}
+              </small>
             )}
           </div>
           {!modal && (
@@ -621,18 +744,23 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                     onClick={() => (label === tab ? dismiss() : show(label))}
                   >
                     <Glyph name={label as '成员' | '消息' | '审批' | '设置'} />
-                    <span>{label}</span>
+
                     {label === '审批' && count > 0 && <b>{count}</b>}
                   </button>
                 ))}
               <button
                 className="main"
-                title={t && t.leader !== sid ? '当前会话将作为主代理' : '在原生对话提出要求'}
+                aria-label={t && t.leader !== sid ? '发起新编排' : '对话编排'}
+                title={
+                  t && t.leader !== sid
+                    ? '发起新编排 · 当前会话将作为主代理'
+                    : '对话编排 · 在原生对话提出要求'
+                }
                 disabled={!wid || busy}
                 onClick={begin}
               >
                 <Glyph name="chat" />
-                {t && t.leader !== sid ? '发起新编排' : '对话编排'}
+                <span>{t && t.leader !== sid ? '发起新编排' : '对话编排'}</span>
               </button>
             </div>
           )}
@@ -683,6 +811,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
               row={row}
               dir={dir}
               who={who}
+              inspectingMember={tab === '执行会话'}
               active={tab === '任务详情' || tab === '执行会话' ? focus : ''}
               toggle={
                 recent.length === tasks.length ? undefined : (
@@ -690,13 +819,17 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                     title={all ? '聚焦最新一轮和未结束任务' : '展开所有历史任务'}
                     onClick={() => showAll(!all)}
                   >
-                    {all ? '聚焦本轮' : '全部 ' + tasks.length + ' 项'}
+                    <Glyph name={all ? 'focus' : 'history'} />
+                    <span>{all ? '聚焦本轮' : '全部 ' + tasks.length + ' 项'}</span>
                   </button>
                 )
               }
               inspect={(a, person, side) => {
+                const next = person ? '执行会话' : '任务详情'
+                if (tab === next && focus === a.id) return dismiss()
+                if (focus !== a.id) more('')
                 expand(a.id)
-                show(person ? '执行会话' : '任务详情', side)
+                show(next, side)
               }}
               empty={
                 <div className="sat-zero">
@@ -716,346 +849,426 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
               }
             />
             {tab && (
-              <aside
-                className={'sat-fly sat-page' + (left ? ' sat-left' : '')}
-                key={tab}
-                role="dialog"
-                aria-label={tab}
+              <div
+                className={'sat-dock' + (left ? ' sat-left' : '') + (wide ? ' sat-wide' : '')}
+                key={tab + (tab === '执行会话' || tab === '任务详情' ? focus : '')}
               >
-                <div className="sat-fly-head">
-                  <strong>{tab}</strong>
-                  <button className="sat-close" aria-label="关闭面板" onClick={dismiss}>
-                    <Glyph name="close" />
-                  </button>
-                </div>
-                {tab === '任务详情' && current && (
-                  <>
-                    {task(current)}
-                    {person && (
-                      <button
-                        onClick={() => {
-                          link(current.id)
-                          address(current.sid)
-                          show('消息')
+                <aside className="sat-fly sat-page" role="dialog" aria-label={tab}>
+                  <div className="sat-fly-head">
+                    <strong>{tab}</strong>
+                    {tab === '消息' && <small>{t.messages.length}</small>}
+                    <button
+                      className="sat-icon"
+                      aria-label={wide ? '还原面板' : '放大面板'}
+                      title={wide ? '还原面板' : '放大面板'}
+                      onClick={() => setWide(!wide)}
+                    >
+                      <Glyph name={wide ? 'restore' : 'fit'} />
+                    </button>
+                    <button
+                      className="sat-close sat-icon"
+                      title="关闭面板"
+                      aria-label="关闭面板"
+                      onClick={dismiss}
+                    >
+                      <Glyph name="close" />
+                    </button>
+                  </div>
+                  {tab === '任务详情' && current && (
+                    <>
+                      {task(current)}
+                      <div className="sat-line sat-related">
+                        {person && (
+                          <IconAction
+                            label="追加要求并唤醒"
+                            name="wake"
+                            onClick={() => {
+                              link(current.id)
+                              address(current.sid)
+                              show('消息')
+                            }}
+                          />
+                        )}
+                        {person && (
+                          <IconAction
+                            label="成员与子代理"
+                            name="成员"
+                            onClick={() => show('执行会话', left)}
+                          />
+                        )}
+                        <IconAction
+                          label="关联消息"
+                          name="消息"
+                          onClick={() => {
+                            link(current.id)
+                            address('')
+                            show('消息')
+                          }}
+                        />
+                      </div>
+                    </>
+                  )}
+                  {tab === '执行会话' && person && (
+                    <>
+                      {session(person)}
+                      <Children sid={person.id} query={query} open={open} />
+                      <h3>负责的任务</h3>
+                      {tasks
+                        .filter((a) => a.sid === person.id)
+                        .map((a) => (
+                          <button
+                            key={a.id}
+                            className="link sat-owned"
+                            title={a.title + ' · ' + taskState(a).label}
+                            aria-label={a.title + ' · ' + taskState(a).label}
+                            onClick={() => {
+                              expand(a.id)
+                              show('任务详情', left)
+                            }}
+                          >
+                            <Glyph name={taskState(a).icon} />
+                            <span>{a.title}</span>
+                          </button>
+                        ))}
+                    </>
+                  )}
+                  {tab === '任务' && (
+                    <>
+                      <div className="sat-line sat-toolbar">
+                        <div className="sat-grow sat-progress">
+                          <strong>
+                            已完成 {done} / {tasks.length}
+                          </strong>
+                          {!!tasks.length && (
+                            <progress aria-label="任务完成进度" value={done} max={tasks.length} />
+                          )}
+                        </div>
+                        {t.leader && t.mode !== 'manual' && (
+                          <button disabled={busy || t.paused} onClick={() => cmd({ action: 'propose' })}>
+                            请主代理规划
+                          </button>
+                        )}
+                        {tasks.some(needsPlan) && (
+                          <button onClick={() => cmd({ action: 'plan', revision: data.revision })}>
+                            批准当前计划
+                          </button>
+                        )}
+                        {!!tasks.length && <button onClick={() => form('wait')}>等待通知</button>}
+                        <button
+                          className="main"
+                          disabled={!members.some((m) => m.level === 'work' || m.level === 'manage')}
+                          onClick={() => form('task')}
+                        >
+                          <Glyph name="plus" />
+                          添加任务
+                        </button>
+                      </div>
+                      {!tasks.length && (
+                        <div className="sat-empty">
+                          <h3>{members.length ? '准备分工' : '先选择协作会话'}</h3>
+                          <p>为每项任务指定执行者与验收方式。没有前置依赖的成员可以并行工作。</p>
+                          <button onClick={() => page('成员')}>管理成员</button>
+                        </div>
+                      )}
+                      {[...tasks].sort((a, b) => b.priority - a.priority || a.created - b.created).map(task)}
+                      {t.waits.map((w) => (
+                        <p key={w.sid}>
+                          {who(w.sid)} 正在等待 {w.ids.length} 项任务，截止{' '}
+                          {new Date(w.until).toLocaleString()}
+                        </p>
+                      ))}
+                    </>
+                  )}
+                  {tab === '成员' && (
+                    <>
+                      <div className="sat-line">
+                        <strong className="sat-grow">参与会话</strong>
+                        <IconAction name="handoff" label="引用会话" onClick={() => form('member')} />
+                        <IconAction name="plus" label="新建成员" onClick={() => form('spawn')} />
+                      </div>
+                      {members.map((m) => {
+                        const r = row(m.sid)
+                        return r ? (
+                          session(r)
+                        ) : (
+                          <div className="sat-item" key={m.sid}>
+                            {m.role} · 不可用<button onClick={() => form('remove', m.sid)}>移除</button>
+                          </div>
+                        )
+                      })}
+                      <h3>本工作区其他会话</h3>
+                      {sessions
+                        .filter((r) => r.wid === wid && !r.child && !r.archived && !member(r.id))
+                        .map(session)}
+                    </>
+                  )}
+                  {tab === '消息' && (
+                    <>
+                      <MessageList last={t.messages.at(-1)?.id}>
+                        {pendingJobs.length > 0 && (
+                          <details className="sat-fold">
+                            <summary>投递记录 {pendingJobs.length}</summary>
+                            {pendingJobs.map((j) => {
+                              const state = {
+                                queued: ['blocked', '排队'],
+                                sent: ['send', '已投递'],
+                                unknown: ['unknown', '待核对'],
+                                cancelled: ['cancelled', '取消'],
+                                received: ['check', '已接收'],
+                              } as const
+                              const [icon, label] = state[j.phase]
+                              return (
+                                <details key={j.id}>
+                                  <summary title={label}>
+                                    <Glyph name={icon} /> {who(j.sid)} · {label}
+                                  </summary>
+                                  <p>{j.body}</p>
+                                </details>
+                              )
+                            })}
+                          </details>
+                        )}
+                        {!t.messages.length && (
+                          <p className="sat-empty">暂无团队消息。选择成员后，发送会唤醒对方。</p>
+                        )}
+                        {t.messages.map((m) => (
+                          <div key={m.id} className="sat-post">
+                            <div className="sat-byline">
+                              <button
+                                className="link"
+                                disabled={!row(m.from)}
+                                title={who(m.from)}
+                                onClick={() => open(m.from)}
+                              >
+                                {who(m.from)}
+                              </button>
+                              {m.to && <span title={who(m.to)}>→ {who(m.to)}</span>}
+                              <time title={new Date(m.at).toLocaleString()}>
+                                {new Date(m.at).toLocaleTimeString([], {
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                              </time>
+                            </div>
+                            {m.task && (
+                              <button
+                                className="link"
+                                onClick={() => {
+                                  expand(m.task)
+                                  showAll(true)
+                                  show('任务详情')
+                                }}
+                              >
+                                {tasks.find((a) => a.id === m.task)?.title}
+                              </button>
+                            )}
+                            <p>{m.text}</p>
+                          </div>
+                        ))}
+                      </MessageList>
+                      <form
+                        className="sat-compose"
+                        onSubmit={async (e) => {
+                          e.preventDefault()
+                          const f = e.currentTarget
+                          const v = new FormData(f)
+                          if (!draft.trim() || busy) return
+                          if (linked && !tasks.some((a) => a.id === linked)) {
+                            warn('关联任务已变更，请重新选择。')
+                            link('')
+                            return
+                          }
+                          if (
+                            target &&
+                            target !== '*' &&
+                            !members.some((m) => m.sid === target && m.level !== 'read')
+                          ) {
+                            warn('接收者已变更，请重新选择成员。')
+                            address('')
+                            return
+                          }
+                          if (
+                            await cmd({
+                              action: 'message',
+                              sid: target || undefined,
+                              text: String(v.get('body')),
+                              task: linked || undefined,
+                            })
+                          ) {
+                            setOptions(false)
+                            compose('')
+                            const log = root.current?.querySelector('[role="log"]')
+                            if (log) log.scrollTop = log.scrollHeight
+                            link('')
+                            address('')
+                          }
                         }}
                       >
-                        追加要求并唤醒
-                      </button>
-                    )}
-                    {person && <button onClick={() => show('执行会话', left)}>成员与子代理</button>}
-                    <button
-                      onClick={() => {
-                        link(current.id)
-                        address('')
-                        show('消息')
-                      }}
-                    >
-                      关联消息
-                    </button>
-                  </>
-                )}
-                {tab === '执行会话' && person && (
-                  <>
-                    {session(person)}
-                    <Children
-                      key={person.id}
-                      rowsById={row}
-                      team={{ ...t, members: t.members.filter((m) => m.sid === person.id) }}
-                      query={query}
-                      open={open}
-                    />
-                    <h3>负责的任务</h3>
-                    {tasks
-                      .filter((a) => a.sid === person.id)
-                      .map((a) => (
-                        <button
-                          key={a.id}
-                          className="link"
-                          onClick={() => {
-                            expand(a.id)
-                            show('任务详情', left)
-                          }}
-                        >
-                          {a.title} · {status(a)}
-                        </button>
-                      ))}
-                  </>
-                )}
-                {tab === '任务' && (
-                  <>
-                    <div className="sat-line sat-toolbar">
-                      <div className="sat-grow sat-progress">
-                        <strong>
-                          已完成 {done} / {tasks.length}
-                        </strong>
-                        {!!tasks.length && (
-                          <progress aria-label="任务完成进度" value={done} max={tasks.length} />
+                        <div className="sat-write">
+                          <button
+                            className="sat-icon"
+                            type="button"
+                            aria-label={target || linked ? '清除收件人与关联任务' : '收件人与关联任务'}
+                            title={target || linked ? '清除收件人与关联任务' : '收件人与关联任务'}
+                            aria-expanded={options || !!target || !!linked}
+                            onClick={() => {
+                              if (target || linked) {
+                                address('')
+                                link('')
+                                setOptions(false)
+                              } else setOptions(!options)
+                            }}
+                          >
+                            <Glyph name={target || linked ? 'close' : options ? 'down' : 'plus'} />
+                          </button>
+                          <textarea
+                            name="body"
+                            disabled={busy}
+                            value={draft}
+                            onChange={(e) => compose(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)
+                                e.currentTarget.form?.requestSubmit()
+                            }}
+                            rows={1}
+                            maxLength={12000}
+                            aria-label="消息"
+                            placeholder={target ? '发送并唤醒…' : '给团队留言…'}
+                            required
+                          />
+                          <button
+                            type="submit"
+                            className="main sat-send"
+                            disabled={busy || !draft.trim()}
+                            title={(target ? '发送并唤醒' : '发送') + ' · ⌘ / Ctrl + Enter'}
+                            aria-label={target ? '发送并唤醒' : '发送'}
+                          >
+                            <Glyph key={target ? 'wake' : 'send'} name={target ? 'wake' : 'send'} />
+                          </button>
+                        </div>
+                        {(options || target || linked) && (
+                          <div className="sat-recipients">
+                            <Choice
+                              label="消息接收者"
+                              disabled={busy}
+                              value={target}
+                              onChange={address}
+                              items={[
+                                { id: '', label: '仅留言' },
+                                { id: '*', label: '@全员' },
+                                ...members
+                                  .filter((m) => m.level !== 'read')
+                                  .map((m) => ({ id: m.sid, label: '@' + who(m.sid) })),
+                              ]}
+                            />
+                            <Choice
+                              label="关联任务"
+                              disabled={busy}
+                              name="task"
+                              value={linked}
+                              onChange={link}
+                              items={[
+                                { id: '', label: '不关联任务' },
+                                ...tasks.map((a) => ({ id: a.id, label: a.title })),
+                              ]}
+                            />
+                          </div>
                         )}
-                      </div>
-                      {t.leader && t.mode !== 'manual' && (
-                        <button disabled={busy || t.paused} onClick={() => cmd({ action: 'propose' })}>
-                          请主代理规划
-                        </button>
-                      )}
+                      </form>
+                    </>
+                  )}
+                  {tab === '审批' && (
+                    <>
+                      <p>{count ? '逐项检查分配或交付内容。' : '暂无待处理事项。'}</p>
                       {tasks.some(needsPlan) && (
-                        <button onClick={() => cmd({ action: 'plan', revision: data.revision })}>
+                        <button
+                          className="main"
+                          disabled={busy}
+                          onClick={() => cmd({ action: 'plan', revision: data.revision })}
+                        >
                           批准当前计划
                         </button>
                       )}
-                      {!!tasks.length && <button onClick={() => form('wait')}>等待通知</button>}
-                      <button
-                        className="main"
-                        disabled={!members.some((m) => m.level === 'work' || m.level === 'manage')}
-                        onClick={() => form('task')}
-                      >
-                        <Glyph name="plus" />
-                        添加任务
-                      </button>
-                    </div>
-                    {!tasks.length && (
-                      <div className="sat-empty">
-                        <h3>{members.length ? '准备分工' : '先选择协作会话'}</h3>
-                        <p>为每项任务指定执行者与验收方式。没有前置依赖的成员可以并行工作。</p>
-                        <button onClick={() => page('成员')}>管理成员</button>
-                      </div>
-                    )}
-                    {[...tasks].sort((a, b) => b.priority - a.priority || a.created - b.created).map(task)}
-                    {t.waits.map((w) => (
-                      <p key={w.sid}>
-                        {who(w.sid)} 正在等待 {w.ids.length} 项任务，截止 {new Date(w.until).toLocaleString()}
-                      </p>
-                    ))}
-                  </>
-                )}
-                {tab === '成员' && (
-                  <>
-                    <div className="sat-line">
-                      <strong className="sat-grow">参与会话</strong>
-                      <button onClick={() => form('member')}>引用会话</button>
-                      <button className="main" onClick={() => form('spawn')}>
-                        <Glyph name="plus" />
-                        新建成员
-                      </button>
-                    </div>
-                    {members.map((m) => {
-                      const r = row(m.sid)
-                      return r ? (
-                        session(r)
-                      ) : (
-                        <div className="sat-item" key={m.sid}>
-                          {m.role} · 不可用<button onClick={() => form('remove', m.sid)}>移除</button>
+                      {approvals.map((r) => (
+                        <div key={r.id} className="sat-item">
+                          {r.title} · {r.pending} 项待处理
+                          <button onClick={() => open(r.id)}>前往原生审批</button>
                         </div>
-                      )
-                    })}
-                    <h3>本工作区其他会话</h3>
-                    {sessions
-                      .filter((r) => r.wid === wid && !r.child && !r.archived && !member(r.id))
-                      .map(session)}
-                  </>
-                )}
-                {tab === '消息' && (
-                  <>
-                    <form
-                      className="sat-compose"
-                      onSubmit={async (e) => {
-                        e.preventDefault()
-                        const f = e.currentTarget
-                        const v = new FormData(f)
-                        if (!draft.trim() || busy) return
-                        if (
-                          target &&
-                          target !== '*' &&
-                          !members.some((m) => m.sid === target && m.level !== 'read')
-                        ) {
-                          warn('接收者已变更，请重新选择成员。')
-                          address('')
-                          return
-                        }
-                        if (
-                          await cmd({
-                            action: 'message',
-                            sid: target || undefined,
-                            text: String(v.get('body')),
-                            task: String(v.get('task')) || undefined,
-                          })
-                        ) {
-                          compose('')
-                          link('')
-                          address('')
-                        }
-                      }}
-                    >
-                      <textarea
-                        name="body"
-                        disabled={busy}
-                        value={draft}
-                        onChange={(e) => compose(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing)
-                            e.currentTarget.form?.requestSubmit()
-                        }}
-                        rows={3}
-                        maxLength={12000}
-                        aria-label="消息"
-                        placeholder="写给团队，或选择要唤醒的成员…"
-                        required
-                      />
-                      <div className="sat-line">
-                        <Choice
-                          label="消息接收者"
-                          disabled={busy}
-                          value={target}
-                          onChange={address}
-                          items={[
-                            { id: '', label: '仅留言' },
-                            { id: '*', label: '@全员' },
-                            ...members
-                              .filter((m) => m.level !== 'read')
-                              .map((m) => ({ id: m.sid, label: '@' + who(m.sid) })),
-                          ]}
-                        />
-                        <Choice
-                          label="关联任务"
-                          disabled={busy}
-                          name="task"
-                          value={linked}
-                          onChange={link}
-                          items={[
-                            { id: '', label: '不关联任务' },
-                            ...tasks.map((a) => ({ id: a.id, label: a.title })),
-                          ]}
-                        />
-                        <button disabled={busy || !draft.trim()} className="main" title="⌘ / Ctrl + Enter">
-                          {target ? '发送并唤醒' : '发送'}
-                        </button>
-                      </div>
-                    </form>
-                    {!t.messages.length && (
-                      <p className="sat-empty">暂无团队消息。选择成员后，发送会唤醒对方。</p>
-                    )}
-                    {[...t.messages].reverse().map((m) => (
-                      <div key={m.id} className="sat-post">
-                        <button className="link" disabled={!row(m.from)} onClick={() => open(m.from)}>
-                          {who(m.from)}
-                        </button>{' '}
-                        {m.to && '→ ' + who(m.to)} · {new Date(m.at).toLocaleString()}{' '}
-                        {m.task && (
-                          <button
-                            className="link"
-                            onClick={() => {
-                              expand(m.task)
-                              showAll(true)
-                              show('任务详情')
-                            }}
-                          >
-                            {tasks.find((a) => a.id === m.task)?.title}
-                          </button>
-                        )}
-                        <p>{m.text}</p>
-                      </div>
-                    ))}
-                    {data.jobs
-                      .filter((j) => j.tid === t.id && j.phase !== 'received')
-                      .map((j) => (
-                        <small key={j.id}>
-                          {who(j.sid)} ·{' '}
-                          {
-                            {
-                              queued: '排队',
-                              unknown: '待核对',
-                              cancelled: '取消',
-                              sent: '已投递',
-                              received: '已接收',
-                            }[j.phase]
-                          }{' '}
-                          · {j.body.slice(0, 64)}
-                        </small>
                       ))}
-                  </>
-                )}
-                {tab === '审批' && (
-                  <>
-                    <p>{count ? '逐项检查分配或交付内容。' : '暂无待处理事项。'}</p>
-                    {tasks.some(needsPlan) && (
-                      <button
-                        className="main"
-                        disabled={busy}
-                        onClick={() => cmd({ action: 'plan', revision: data.revision })}
-                      >
-                        批准当前计划
-                      </button>
-                    )}
-                    {approvals.map((r) => (
-                      <div key={r.id} className="sat-item">
-                        {r.title} · {r.pending} 项待处理
-                        <button onClick={() => open(r.id)}>前往原生审批</button>
-                      </div>
-                    ))}
-                    {decisions.map(task)}
-                  </>
-                )}
-                {tab === '设置' && (
-                  <>
-                    <div className="sat-line">
-                      <button onClick={() => form('team')}>新建团队</button>
-                      <button onClick={() => show('任务')}>全部任务与手动操作</button>
-                      <button onClick={() => cmd({ action: 'pause', flag: !t.paused })}>
-                        {t.paused ? '恢复派发' : '暂停派发'}
-                      </button>
-                      <button className="danger" onClick={() => form('stop')}>
-                        停止团队
-                      </button>
-                    </div>
-
-                    <p>{t.goal || '暂未设置团队目标'}</p>
-                    <div className="sat-line">
-                      <label>
-                        执行模式
-                        <Choice
-                          label="执行模式"
-                          value={t.mode}
-                          disabled={busy}
-                          onChange={(mode) => cmd({ action: 'mode', mode: mode as Team['mode'] })}
-                          items={modes.map((id) => ({ id, label: modeNames[id] }))}
+                      {decisions.map(task)}
+                    </>
+                  )}
+                  {tab === '设置' && (
+                    <>
+                      <div className="sat-line">
+                        <strong className="sat-grow">团队</strong>
+                        <IconAction name="plus" label="新建团队" onClick={() => form('team')} />
+                        <IconAction name="任务" label="全部任务与手动操作" onClick={() => show('任务')} />
+                        <IconAction name="edit" label="编辑目标" onClick={() => form('rename')} />
+                        <IconAction name="bookmark" label="保存模板" onClick={() => form('template')} />
+                        <IconAction
+                          name={t.paused ? 'play' : 'pause'}
+                          label={t.paused ? '恢复派发' : '暂停派发'}
+                          onClick={() => cmd({ action: 'pause', flag: !t.paused })}
                         />
-                      </label>
-                      <label>
-                        主代理
-                        <Choice
-                          label="主代理"
-                          value={t.leader ?? ''}
-                          disabled={busy}
-                          onChange={(sid) => cmd({ action: 'leader', sid: sid || undefined })}
-                          items={[
-                            { id: '', label: '无' },
-                            ...members
-                              .filter((m) => ['manage', 'work'].includes(m.level))
-                              .map((m) => ({ id: m.sid, label: who(m.sid) })),
-                          ]}
-                        />
-                      </label>
-                      <button onClick={() => form('rename')}>编辑目标</button>
-                      <button onClick={() => form('template')}>保存模板</button>
-                    </div>
-                    <p>自主模式允许管理成员直接派发。变更主代理会授予管理权限，原成员保留已有授权。</p>
-                    {data.templates.map((x) => (
-                      <div key={x.id} className="sat-line">
-                        {x.name} · {x.roles.length} 个角色
-                        <button onClick={() => form('forget', x.id)}>删除模板</button>
                       </div>
-                    ))}
-                    <h3>团队限制</h3>
-                    <p>已报告 {t.used} token。0 表示不限，未上报的用量无法计入。</p>
-                    <LimitsForm limits={t.limits} team={t.id} run={run} />
-                    <h3>全局限制</h3>
-                    <LimitsForm limits={data.limits} run={run} />
-                    <hr />
-                    <button className="danger" onClick={() => form('disband')}>
-                      解散团队
-                    </button>
-                  </>
-                )}
-              </aside>
+                      <p>{t.goal || '暂未设置团队目标'}</p>
+                      <div className="sat-config">
+                        <label>
+                          执行模式
+                          <Choice
+                            label="执行模式"
+                            value={t.mode}
+                            disabled={busy}
+                            onChange={(mode) => cmd({ action: 'mode', mode: mode as Team['mode'] })}
+                            items={modes.map((id) => ({ id, label: modeNames[id] }))}
+                          />
+                        </label>
+                        <label>
+                          主代理
+                          <Choice
+                            label="主代理"
+                            value={t.leader ?? ''}
+                            disabled={busy}
+                            onChange={(sid) => cmd({ action: 'leader', sid: sid || undefined })}
+                            items={[
+                              { id: '', label: '无' },
+                              ...members
+                                .filter((m) => ['manage', 'work'].includes(m.level))
+                                .map((m) => ({ id: m.sid, label: who(m.sid) })),
+                            ]}
+                          />
+                        </label>
+                      </div>
+                      <p>自主模式允许管理成员直接派发。变更主代理会授予管理权限，原成员保留已有授权。</p>
+                      {data.templates.map((x) => (
+                        <div key={x.id} className="sat-line">
+                          {x.name} · {x.roles.length} 个角色
+                          <button onClick={() => form('forget', x.id)}>删除模板</button>
+                        </div>
+                      ))}
+                      <details className="sat-fold">
+                        <summary>团队限制</summary>
+                        <p>已报告 {t.used} token。0 表示不限，未上报的用量无法计入。</p>
+                        <LimitsForm limits={t.limits} team={t.id} run={run} />
+                      </details>
+                      <details className="sat-fold">
+                        <summary>全局限制</summary>
+                        <LimitsForm limits={data.limits} run={run} />
+                      </details>
+                      <details className="sat-fold">
+                        <summary>停止与解散</summary>
+                        <button className="danger" onClick={() => form('stop')}>
+                          停止团队
+                        </button>
+                        <button className="danger" onClick={() => form('disband')}>
+                          解散团队
+                        </button>
+                      </details>
+                    </>
+                  )}
+                </aside>
+              </div>
             )}
           </div>
         )}

@@ -4,7 +4,7 @@ import { applyCommand, findTeam, next, refresh } from '../src/host/board.ts'
 import { Engine } from '../src/host/engine.ts'
 import { chatGoal, prepareChat, commitChat } from '../src/host/chat.ts'
 import { fresh, state, type Catalog } from '../src/shared/schema.ts'
-import { dependencyLayout, roundTasks } from '../src/client/layout.ts'
+import { card, dependencyLayout, roundTasks } from '../src/client/layout.ts'
 
 function setup() {
   const s = fresh()
@@ -182,5 +182,22 @@ test('Dagre preserves all joins and maps horizontal and narrow layouts without o
     const axis = vertical ? 'y' : 'x'
     assert.ok(g.positions.get('join')![axis] > g.positions.get('first')![axis])
     assert.notDeepEqual(g.positions.get('first'), g.positions.get('parallel'))
+  }
+})
+
+test('compact cards retain a gap for parallel branches and room for the join', () => {
+  const tasks = [
+    { id: 'front', deps: [] },
+    { id: 'api', deps: [] },
+    { id: 'qa', deps: ['front', 'api'] },
+  ]
+  for (const vertical of [false, true]) {
+    const { positions } = dependencyLayout(tasks, vertical)
+    const front = positions.get('front')!,
+      api = positions.get('api')!,
+      qa = positions.get('qa')!
+    const gap = vertical ? Math.abs(front.x - api.x) - card.width : Math.abs(front.y - api.y) - card.height
+    assert.ok(gap >= 10 && gap <= 18)
+    assert.ok(vertical ? qa.y >= front.y + card.height + 20 : qa.x >= front.x + card.width + 20)
   }
 })

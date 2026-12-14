@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { participant, status, roleLabel } from '../src/client/presentation.ts'
+import { participant, status, roleLabel, taskState } from '../src/client/presentation.ts'
 test('dependency choices and cards respect approval before scheduling status', () => {
   for (const phase of ['ready', 'blocked'] as const)
     assert.equal(status({ phase, approved: false }), '待批准')
@@ -27,4 +27,27 @@ test('role labels omit duplicated session names without hiding distinct roles', 
   assert.equal(roleLabel('SAT-Codex', 'SAT-Codex'), 'SAT-Codex')
   assert.equal(roleLabel('API', 'API · backend'), 'API · backend')
   assert.equal(roleLabel('评审', 'SAT-Codex'), '评审 · SAT-Codex')
+})
+
+test('task icons distinguish vacancies, approval and all execution phases without color', () => {
+  const inactive = { phase: 'blocked', approved: false } as const
+  assert.deepEqual(taskState({ ...inactive, vacancy: { role: 'QA', engine: 'pi' } }), {
+    icon: 'plus',
+    label: '确认分配',
+  })
+  assert.deepEqual(taskState(inactive), { icon: '审批', label: '待批准' })
+  const phases = [
+    'blocked',
+    'ready',
+    'waiting',
+    'review',
+    'done',
+    'failed',
+    'unknown',
+    'running',
+    'cancelled',
+  ] as const
+  const states = phases.map((phase) => taskState({ phase, approved: true }))
+  assert.equal(new Set(states.map((s) => s.icon)).size, phases.length)
+  assert.equal(new Set(states.map((s) => s.label)).size, phases.length)
 })

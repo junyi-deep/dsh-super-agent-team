@@ -15,6 +15,22 @@ const labels = {
 export const needsPlan = (a: Phase) => !a.approved && (a.phase === 'ready' || a.phase === 'blocked')
 export const status = (a: Phase) => (needsPlan(a) ? '待批准' : labels[a.phase])
 
+const phaseIcons = {
+  blocked: 'blocked',
+  ready: 'play',
+  waiting: 'chat',
+  review: '任务',
+  done: 'check',
+  failed: 'failed',
+  unknown: 'unknown',
+  running: 'running',
+  cancelled: 'cancelled',
+} as const
+export function taskState(a: Phase & Partial<Pick<Task, 'vacancy'>>) {
+  if (a.phase === 'blocked' && a.vacancy) return { icon: 'plus', label: '确认分配' } as const
+  return { icon: needsPlan(a) ? '审批' : phaseIcons[a.phase], label: status(a) } as const
+}
+
 type Participant = Pick<Member, 'sid' | 'role' | 'wid'>
 export function participant(
   id: string,

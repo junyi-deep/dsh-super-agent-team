@@ -1,4 +1,22 @@
 const paths = {
+  restore: 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6',
+  refresh: 'M20 11a8 8 0 1 0-2 7M20 4v7h-7',
+  running: 'M21 12a9 9 0 1 1-9-9',
+  idle: 'M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0Z',
+  blocked: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
+  unknown: 'M6 9a6 6 0 1 1 9 5l-3 1v1M12 20v.1',
+  failed: 'M12 3 2 20h20zM12 9v4m0 3v.1',
+  cancelled: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM6 18 18 6',
+  lock: 'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 15v2',
+  history: 'M4 11a8 8 0 1 1 2 7M4 5v6h6m2-3v5l3 2',
+  focus: 'M3 12h5m8 0h5M12 3v5m0 8v5M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0Z',
+  bookmark: 'M6 3h12v18l-6-4-6 4z',
+  wake: 'm13 2-10 12h8l-1 8 11-13h-9z',
+  edit: 'M4 16 16 4l4 4L8 20H4zM13 7l4 4',
+  remove: 'M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6m4-6v6',
+  handoff: 'M3 8h17l-5-5M21 16H4l5 5',
+  terminal: 'm4 6 6 6-6 6m9 0h7',
+  send: 'M12 20V4m-7 7 7-7 7 7',
   fit: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5',
   close: 'M6 6l12 12M18 6 6 18',
   chat: 'M4 4h16v13H9l-5 4z M8 9h8 M8 13h5',
@@ -32,5 +50,20 @@ export function Glyph({ name }: { name: keyof typeof paths }) {
     >
       <path d={paths[name]} />
     </svg>
+  )
+}
+
+export function IconAction({
+  name,
+  label,
+  ...props
+}: { name: keyof typeof paths; label: string } & Omit<
+  React.ButtonHTMLAttributes<HTMLButtonElement>,
+  'name'
+>) {
+  return (
+    <button type="button" className="sat-icon" title={label} aria-label={label} {...props}>
+      <Glyph key={name} name={name} />
+    </button>
   )
 }

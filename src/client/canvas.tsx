@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type Team, type Task, type Row, engine, names } from '../shared/schema.ts'
 import { AgentIcon } from './icons.tsx'
 import { Glyph } from './glyph.tsx'
-import { needsPlan, status } from './presentation.ts'
+import { taskState } from './presentation.ts'
 import { card, dependencyLayout } from './layout.ts'
 
 type Props = {
@@ -11,12 +11,13 @@ type Props = {
   who: (sid: string) => string
   dir: (wid: string) => string
   inspect: (a: Task, member: boolean, side: boolean) => void
+  inspectingMember: boolean
   active: string
   toggle?: React.ReactNode
   empty: React.ReactNode
 }
 type Camera = { x: number; y: number; scale: number }
-export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: Props) {
+export function Canvas({ team, row, who, dir, inspect, active, inspectingMember, empty, toggle }: Props) {
   const frame = useRef<HTMLDivElement>(null)
   const marker = 'sat' + useId().replace(/[^a-z0-9]/gi, '')
   const [size, resize] = useState({ w: 800, h: 500 })
@@ -24,11 +25,7 @@ export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: 
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const topology = JSON.stringify(team.tasks.map(({ id, deps }) => ({ id, deps })))
   const vertical = size.w < 550
-  const compact = team.tasks.length >= 4 && size.h < 645
-  const graph = useMemo(
-    () => dependencyLayout(JSON.parse(topology), vertical, compact),
-    [topology, vertical, compact],
-  )
+  const graph = useMemo(() => dependencyLayout(JSON.parse(topology), vertical), [topology, vertical])
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       if (entry) resize({ w: entry.contentRect.width, h: entry.contentRect.height })
@@ -38,7 +35,7 @@ export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: 
   }, [])
   useEffect(() => move(undefined), [vertical])
   const { w, h } = size
-  const scale = Math.max(0.68, Math.min(1.1, w / graph.width, (h - 48) / graph.height))
+  const scale = Math.max(0.68, Math.min(1, w / graph.width, (h - 48) / graph.height))
   const view = camera ?? {
     x: Math.max(0, (w - graph.width * scale) / 2),
     y: Math.max(0, (h - 42 - graph.height * scale) / 2),
@@ -128,12 +125,14 @@ export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: 
               const r = row(a.sid),
                 v = a.vacancy
               const pending = v && a.phase === 'blocked'
+              const state = taskState(a)
+              const workspace = v ? names[v.engine] : r ? dir(r.wid) : '不可用'
               const label = r ? who(a.sid) : v?.role || '会话不可用'
               const show = (member: boolean) => inspect(a, member, x + (pos.x + card.width / 2) * k > w / 2)
               return (
                 <section
                   className="sat-node"
-                  data-compact={compact || undefined}
+
                   data-phase={a.phase}
                   key={a.id}
                   data-void={pending || undefined}
@@ -156,23 +155,37 @@ export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: 
                         scale: k,
                       })
                   }}
-                  style={{ left: pos.x, top: pos.y, ...card, height: compact ? 92 : card.height }}
+                  style={{ left: pos.x, top: pos.y, ...card }}
                 >
-                  <button className="sat-person" onClick={() => show(!!r)} title={label}>
+                  <button
+                    className="sat-person"
+                    aria-expanded={!!r && active === a.id && inspectingMember}
+                    onClick={() => show(!!r)}
+                    title={label + ' · ' + workspace}
+                    aria-label={label}
+                  >
                     {v ? <Glyph name="plus" /> : <AgentIcon agent={engine(r?.provider ?? '')} />}
                     <span>{label}</span>
+
                     <Glyph name="down" />
                   </button>
-                  <button className="sat-body" onClick={() => show(false)} title={a.title}>
-                    <strong>{a.title}</strong>
-                    <span className="sat-bottom">
-                      {pending || needsPlan(a) || a.phase === 'review' || a.phase === 'waiting' ? (
-                        <b>{pending ? '确认分配' : status(a)}</b>
-                      ) : (
-                        <span className="sat-state">{status(a)}</span>
-                      )}
-                      <small>{v ? names[v.engine] : r ? dir(r.wid) : '不可用'}</small>
+                  <button
+                    className="sat-body"
+                    aria-expanded={active === a.id && !inspectingMember}
+                    onClick={() => show(false)}
+                    title={[a.title, state.label, workspace].join(' · ')}
+                    aria-label={[a.title, state.label, workspace].join(' ')}
+                  >
+                    <span
+                      key={state.icon}
+                      className="sat-indicator"
+                      data-icon={state.icon}
+                      title={state.label}
+                    >
+                      <Glyph name={state.icon} />
                     </span>
+                    <strong>{a.title}</strong>
+                    <small title={workspace}>{pending ? '确认分配' : workspace}</small>
                   </button>
                 </section>
               )
@@ -191,7 +204,7 @@ export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: 
             <button
               aria-label="显示全图"
               onClick={() => {
-                const f = Math.min(w / graph.width, (h - 48) / graph.height, 1.2)
+                const f = Math.max(0.01, Math.min(w / graph.width, (h - 48) / graph.height, 1))
                 move({ scale: f, x: (w - graph.width * f) / 2, y: (h - 48 - graph.height * f) / 2 })
               }}
             >
@@ -199,7 +212,6 @@ export function Canvas({ team, row, who, dir, inspect, active, empty, toggle }: 
             </button>
             {toggle}
           </div>
-          <small className="sat-key">实线已交付 · 虚线待交付</small>
         </>
       )}
     </div>

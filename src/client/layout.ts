@@ -1,24 +1,24 @@
 import { Graph, layout, type Point } from '@dagrejs/dagre'
 import type { Task } from '../shared/schema.ts'
 
-export const card = { width: 224, height: 128 }
-export function dependencyLayout(tasks: Pick<Task, 'id' | 'deps'>[], vertical: boolean, compact = false) {
+export const card = { width: 208, height: 68 }
+export function dependencyLayout(tasks: Pick<Task, 'id' | 'deps'>[], vertical: boolean) {
   const g = new Graph()
   g.setGraph({
     rankdir: vertical ? 'TB' : 'LR',
-    ranksep: vertical ? 46 : 70,
-    nodesep: compact ? 14 : 28,
+    ranksep: vertical ? 28 : 48,
+    nodesep: 14,
     marginx: 18,
     marginy: 18,
   })
-  for (const task of tasks) g.setNode(task.id, { ...card, height: compact ? 92 : card.height })
+  for (const task of tasks) g.setNode(task.id, { ...card })
   for (const task of tasks) for (const dep of task.deps) if (g.hasNode(dep)) g.setEdge(dep, task.id, {})
   if (!tasks.length) return { width: 1, height: 1, edges: [], positions: new Map<string, Point>() }
   layout(g)
   const positions = new Map(
     tasks.map((a) => {
       const p = g.node(a.id)
-      return [a.id, { x: p.x - card.width / 2, y: p.y - (compact ? 92 : card.height) / 2 }]
+      return [a.id, { x: p.x - card.width / 2, y: p.y - card.height / 2 }]
     }),
   )
   const edges: { from: string; to: string; path: string }[] = g.edges().map((e: { v: string; w: string }) => {
