@@ -1,3 +1,4 @@
+import { Post } from './post.tsx'
 import { roundTasks } from './layout.ts'
 import { Canvas } from './canvas.tsx'
 import type { ModelCatalogSelection } from '@deepseek-ai/dsh-api-settings-controller/types'
@@ -1032,38 +1033,19 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                           <p className="sat-empty">暂无团队消息。选择成员后，发送会唤醒对方。</p>
                         )}
                         {t.messages.map((m) => (
-                          <div key={m.id} className="sat-post">
-                            <div className="sat-byline">
-                              <button
-                                className="link"
-                                disabled={!row(m.from)}
-                                title={who(m.from)}
-                                onClick={() => open(m.from)}
-                              >
-                                {who(m.from)}
-                              </button>
-                              {m.to && <span title={who(m.to)}>→ {who(m.to)}</span>}
-                              <time title={new Date(m.at).toLocaleString()}>
-                                {new Date(m.at).toLocaleTimeString([], {
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                })}
-                              </time>
-                            </div>
-                            {m.task && (
-                              <button
-                                className="link"
-                                onClick={() => {
-                                  expand(m.task)
-                                  showAll(true)
-                                  show('任务详情')
-                                }}
-                              >
-                                {tasks.find((a) => a.id === m.task)?.title}
-                              </button>
-                            )}
-                            <p>{m.text}</p>
-                          </div>
+                          <Post
+                            key={m.id}
+                            m={m}
+                            row={row}
+                            who={who}
+                            open={open}
+                            task={tasks.find((a) => a.id === m.task)}
+                            inspect={(id) => {
+                              expand(id)
+                              showAll(true)
+                              show('任务详情')
+                            }}
+                          />
                         ))}
                       </MessageList>
                       <form
@@ -1149,6 +1131,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                         {(options || target || linked) && (
                           <div className="sat-recipients">
                             <Choice
+                              icon="成员"
                               label="消息接收者"
                               disabled={busy}
                               value={target}
@@ -1162,6 +1145,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                               ]}
                             />
                             <Choice
+                              icon="任务"
                               label="关联任务"
                               disabled={busy}
                               name="task"

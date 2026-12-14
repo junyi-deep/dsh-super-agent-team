@@ -1,4 +1,6 @@
 const paths = {
+  arrow: 'M4 12h16m-6-6 6 6-6 6',
+  user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
   restore: 'M3 9h6V3m6 0v6h6M3 15h6v6m6 0v-6h6',
   refresh: 'M20 11a8 8 0 1 0-2 7M20 4v7h-7',
   running: 'M21 12a9 9 0 1 1-9-9',

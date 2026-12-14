@@ -1,4 +1,4 @@
-import type { Task, Member, Row } from '../shared/schema.ts'
+import type { Task, Member, Row, Team } from '../shared/schema.ts'
 
 type Phase = Pick<Task, 'phase' | 'approved'>
 const labels = {
@@ -53,4 +53,41 @@ export function participant(
 
 export function roleLabel(role: string, title: string) {
   return title === role || title.startsWith(role + ' · ') ? title : role + ' · ' + title
+}
+
+type LinkTask = Pick<Task, 'sid' | 'id' | 'result' | 'phase' | 'created'>
+type Post = Team['messages'][number]
+export function linkPreview(from: LinkTask, to: LinkTask, messages: readonly Post[]) {
+  // Never show an unrelated team post on an edge. Reused sessions may
+  // exchange untagged messages in several rounds, so enforce a lower bound.
+  const since = Math.max(from.created, to.created)
+  const related = messages.findLast((m) => {
+    if (m.from === 'system' || !m.text.trim()) return false
+    const pair =
+      !!from.sid &&
+      !!to.sid &&
+      from.sid !== to.sid &&
+      ((m.from === from.sid && m.to === to.sid) || (m.from === to.sid && m.to === from.sid))
+    if (!m.task) return pair && m.at >= since
+    if (m.task !== from.id && m.task !== to.id) return false
+    return (
+      pair ||
+      (m.task === from.id && (!m.to || m.to === '*' || m.to === to.sid)) ||
+      (m.task === to.id && m.from === from.sid && (!m.to || m.to === '*' || m.to === to.sid))
+    )
+  })
+  const update = messages.findLast((m) => m.from === 'system' && m.task === from.id)
+  const delivered = from.phase === 'done' && from.result.trim()
+  if (related)
+    return {
+      label: '消息',
+      sender: related.from,
+      receiver: related.to,
+      text: related.text,
+      at: related.at,
+    }
+  if (delivered)
+    return { label: '前置交付', sender: from.sid, receiver: to.sid, text: from.result, at: update?.at }
+  if (update) return { label: '任务动态', sender: 'system', receiver: '', text: update.text, at: update.at }
+  return { label: '依赖', sender: from.sid, receiver: to.sid, text: '暂无关联消息', at: undefined }
 }

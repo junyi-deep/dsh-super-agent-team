@@ -4,6 +4,7 @@ import { Glyph } from './glyph.tsx'
 
 type Option = { id: string; label: string; disabled?: boolean }
 interface Props {
+  icon?: '成员' | '任务'
   items: Option[]
   label: string
   value?: string
@@ -19,6 +20,7 @@ interface Props {
 // Keep the displayed choice and submitted value together. Never redirect work
 // to the first remaining session when the selected participant disappears.
 export function Choice({
+  icon,
   items,
   label,
   value,
@@ -92,6 +94,7 @@ export function Choice({
               }
             }}
           >
+            {icon && <Glyph name={icon} />}
             <span>{caption}</span>
             <Glyph name="down" />
           </button>

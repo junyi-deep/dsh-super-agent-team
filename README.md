@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.4.1 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.4.2 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
 ## 选择内核
 
@@ -23,13 +23,17 @@
 
 「编排」默认显示本轮任务、未结束的任务及前置依赖。点击任务查看结果和处理审批，点击成员展开会话及原生子代理。拖动画布、缩放或展开全部历史。右上角打开成员、消息、审批和设置。浮卡支持放大和还原，按 Escape 关闭并返回触发按钮。消息从旧到新排列，打开时滚到最新一条。底部默认仅留言，按加号指定接收者或关联任务，指定接收者才会唤醒。界面沿用 DSH 主题和减弱动效偏好。
 
+悬停、轻触或用键盘聚焦连线，查看这条依赖上的最新团队消息。没有关联消息时，预览会明确标出前置交付或任务动态。消息列表用内核图标和任务标签标识来源。
+
+点主输入框上方的「原生对话」展开当前 DSH 会话。上下拖动展开条或聚焦后按 ↑ / ↓ 调整高度。收起时，展开条会提示正在回复或有新回复。发送和编辑继续使用 DSH 原生输入框。
+
 ## 选择版本
 
 先核对宿主内置的 DSH 版本。若已安装 ACP Adapter，升级宿主时请在同一次 `plugin add` 中更新两个插件，以免旧依赖触发兼容性检查。无需使用 `allow-version`。
 
 | DSH 核心 | Super Agent Team | ACP Adapter（可选） |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.4.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.4.1) | 0.3.0-rc.1.5 |
+| 0.3.0-rc.1 | [v0.4.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.4.2) | 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -52,10 +56,10 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.4.1。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.4.2。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#46392cdaeda08171da906cecb2defadf22a8a950' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#f6a8be9010691e091511aed29d3ccc9fccce6dba' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。

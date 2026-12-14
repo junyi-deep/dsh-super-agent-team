@@ -12,11 +12,17 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
-import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {
+  ConversationSessionSlotProps,
+  ConversationStore,
+  ConversationSessionInjected,
+} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { contribution } from '../shared/remote.ts'
 import { names, engine } from '../shared/schema.ts'
 import { AgentIcon } from './icons.tsx'
+import { ComposerFrame, SplitView, SessionTranscript } from './transcript.tsx'
+import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Panel, type Adapter } from './panel.tsx'
 
 export const name = 'super-agent-team-client'
@@ -78,10 +84,50 @@ export async function apply(ctx: Context) {
     })
     const open = (id: string) =>
       scope.uiWorkspace.openSession(id as Parameters<typeof scope.uiWorkspace.openSession>[0])
+    scope.slots.inject('conversation.hero.frame', () =>
+      scope.slots.register(
+        { name: 'conversation.hero.frame', id: 'super-agent-transcript', order: -100 },
+        ComposerFrame,
+      ),
+    )
+    // Share DSH's exact per-session store handle, the same way the native
+    // header and session do. Do not persist a second copy of the input.
+    scope.slots.inject('conversation.view', () =>
+      scope.slots.inject('conversation.session.header.actions', () => {
+        const owner = scope.slots.entriesOfSlot('conversation.session')[0]
+        if (!owner?.store || !owner.inject) return () => {}
+        const injectSession = owner.inject as unknown as (
+          id: ConversationSessionSlotProps['sessionId'],
+          actions: ConversationSessionSlotProps['actions'],
+        ) => ConversationSessionInjected
+        return scope.slots.register(
+          {
+            name: 'conversation.session.header.actions',
+            id: 'super-agent-transcript',
+            order: 27,
+            store: owner.store as ConversationStore,
+            inject: (id, actions) => ({
+              bindDraftPersistence: injectSession(id, actions).bindDraftPersistence,
+            }),
+          },
+          function Transcript(
+            props: PropsRuntime<'conversation.session.header.actions'> &
+              PropsRenderFactories &
+              Pick<ConversationSessionSlotProps, 'useStore' | 'actions' | 'bindDraftPersistence'>,
+          ) {
+            return <SessionTranscript key={props.sessionId} {...props} />
+          },
+        )
+      }),
+    )
     scope.slots.inject('conversation.view', () =>
       scope.slots.register(
         { name: 'conversation.view', id: 'super-agent-team', order: 27, label: () => '编排' },
-        function View({ sessionId }: PropsRuntime<'conversation.view'>) {
+        function View({ sessionId, useSession }: PropsRuntime<'conversation.view'>) {
+          const running = useSession(
+            (s: SessionSnapshot) => s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0,
+          )
+          const failed = useSession((s: SessionSnapshot) => !!s.promptError || !!s.lastAgentError)
           const start = (team?: string) => {
             const ctx = (scope.sessions as unknown as ISessions).scope(sessionId)
             if (!ctx) return false
@@ -97,14 +143,16 @@ export async function apply(ctx: Context) {
             return true
           }
           return (
-            <Panel
-              start={start}
-              adapter={adapter}
-              key={sessionId}
-              sid={sessionId}
-              remote={remote}
-              open={open}
-            />
+            <SplitView key={sessionId} sessionId={sessionId} running={running} failed={failed}>
+              <Panel
+                start={start}
+                adapter={adapter}
+                key={sessionId}
+                sid={sessionId}
+                remote={remote}
+                open={open}
+              />
+            </SplitView>
           )
         },
       ),

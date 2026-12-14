@@ -1266,92 +1266,229 @@
   border: 1px solid var(--edge);
 }
 .sat-map .sat-log .sat-post {
-  font-size: 12px;
-  color: var(--sub);
-  padding: 7px 3px;
+  padding: 11px 4px 12px;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge) 64%, transparent);
 }
 .sat-map .sat-log .sat-post:last-child {
   border: 0;
 }
 .sat-map .sat-log details p,
-.sat-map .sat-log .sat-post p {
-  font-size: 13px;
+.sat-map .sat-log .sat-copy {
   color: var(--ink);
-  padding: 0;
-  margin: 3px 0;
+  font-size: 13px;
+  line-height: 1.58;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sat-map .sat-byline {
+.sat-map .sat-log .sat-copy p {
+  margin: 4px 0 0;
+}
+.sat-map .sat-copy ul {
+  padding-left: 18px;
+  margin: 6px 0;
+}
+.sat-map .sat-copy li::marker {
+  color: var(--sub);
+}
+.sat-map .sat-copy code {
+  font-size: 0.94em;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--hover);
+}
+.sat-map :is(.sat-byline, .sat-event, .sat-link-tip > div) {
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  color: var(--sub);
+  font-size: 12px;
 }
-.sat-map .sat-byline time {
-  margin-left: auto;
+.sat-map .sat-event {
+  padding: 6px 4px;
+  gap: 7px;
+  animation: sat-show var(--base);
+}
+.sat-map .sat-event + .sat-event {
+  padding-top: 2px;
+}
+.sat-map .sat-event > span:first-child {
+  display: inline-flex;
+  flex: none;
+}
+.sat-map .sat-byline {
+  margin-bottom: 5px;
+}
+.sat-map :is(.sat-byline, .sat-event, .sat-link-tip) time {
+  margin-inline-start: auto;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   font-size: 11px;
+  font-weight: 400;
+  color: var(--sub);
 }
-.sat-map .sat-byline span,
-.sat-map .sat-byline button.link {
-  display: block;
+.sat-map .sat-fly .sat-log .sat-identity,
+.sat-map .sat-link-tip .sat-identity {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  min-height: 20px;
+  background: none;
+  min-width: 0;
+  max-width: 85%;
+  font-size: 12px;
+  padding: 0;
+  color: var(--ink);
+  font-weight: 580;
+}
+.sat-map .sat-fly .sat-log .sat-identity:not(:first-child),
+.sat-map .sat-link-tip .sat-identity:not(:first-child) {
+  color: var(--sub);
+  font-weight: 450;
+}
+.sat-map .sat-fly .sat-log button.sat-identity:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.sat-map .sat-byline > svg,
+.sat-map .sat-link-tip > div > svg {
+  width: 12px;
+  height: 12px;
+}
+.sat-map :is(.sat-identity, .sat-event) svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.sat-map .sat-identity span,
+.sat-map .sat-tag span {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  min-width: 0;
 }
-.sat-map .sat-byline button.link {
-  font-size: 12px;
-  min-height: 20px;
-  font-weight: 550;
-  padding: 0;
+.sat-map .sat-fly button.sat-tag,
+.sat-map .sat-link-tip .sat-tag {
+  display: inline-flex;
+  align-items: center;
+  min-height: 21px;
+  padding: 2px 6px;
+  gap: 4px;
+  background: var(--hover);
+  border: 0;
+  border-radius: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
   color: var(--ink);
-  opacity: 1;
+  white-space: nowrap;
+  min-width: 0;
+}
+.sat-map .sat-event .sat-tag {
+  max-width: 48%;
+}
+.sat-map .sat-fly button.sat-tag:hover {
+  background: var(--soft);
+}
+.sat-map .sat-fly button.sat-tag svg {
+  width: 13px;
+  height: 13px;
+}
+.sat-map .sat-note {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .sat-map .sat-fly .sat-compose {
   display: flex;
   flex-direction: column;
   flex: none;
   border: 1px solid var(--control);
-  border-radius: 11px;
-  padding: 4px;
-  gap: 3px;
-  margin-top: 4px;
+  border-radius: 15px;
+  padding: 7px 8px;
+  gap: 7px;
+  margin-top: 9px;
+  background: var(--panel);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 4%, transparent);
+  transition:
+    border-color var(--base),
+    box-shadow var(--base);
 }
 .sat-map .sat-compose:focus-within {
-  border-color: var(--sub);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--edge));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 9%, transparent);
 }
 .sat-map .sat-write {
   display: flex;
-  gap: 3px;
+  gap: 8px;
   align-items: flex-end;
 }
-.sat-map .sat-compose textarea {
-  min-height: 28px;
+.sat-map .sat-compose .sat-write textarea {
+  min-height: 30px;
   field-sizing: content;
-  max-height: min(84px, 14vh);
+  max-height: min(80px, 12vh);
   flex: 1;
-  padding: 5px 3px;
+  padding: 5px 0;
   border: 0;
+  border-radius: 0;
   resize: none;
-  line-height: 18px;
+  line-height: 20px;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
 }
+.sat-map .sat-write button.sat-icon,
 .sat-map .sat-compose button.sat-send {
   border-radius: 50%;
   padding: 0;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   flex: none;
 }
+.sat-map .sat-write button.sat-icon {
+  background: var(--hover);
+}
+.sat-map .sat-write button.sat-icon[aria-expanded='true'] {
+  background: var(--soft);
+}
+.sat-map .sat-write button.sat-send:disabled {
+  background: var(--hover);
+  color: var(--sub);
+  opacity: 1;
+}
 .sat-map .sat-recipients {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 0 1px;
+  border-top: 1px solid var(--edge);
+}
+.sat-map .sat-recipients .sat-choice {
+  max-width: 55%;
+  min-width: 0;
 }
 .sat-map .sat-recipients button.sat-trigger {
-  gap: 3px;
-  background: var(--canvas);
-  padding: 2px 6px;
+  width: auto;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 450;
+  border: 0;
+  border-radius: 8px;
+  background: var(--hover);
+  padding: 3px 7px;
+  min-height: 27px;
+  color: var(--sub);
+}
+.sat-map .sat-recipients button.sat-trigger:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+.sat-map .sat-recipients button.sat-trigger svg:first-child {
+  color: inherit;
+  width: 14px;
+  height: 14px;
+}
+.sat-map .sat-recipients button.sat-trigger[aria-expanded='true'] svg:first-child {
+  transform: none;
 }
 .sat-map .sat-vacancy {
   margin-top: 10px;
@@ -1420,4 +1557,253 @@
     min-height: 34px;
     min-width: 32px;
   }
+}
+
+/* Sibling of the graph, so no .sat button or typography rules reach Chat. */
+.sat-split {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  isolation: isolate;
+}
+.sat-split > .sat-map {
+  height: auto;
+  flex: 1 1 0;
+}
+.sat-native {
+  flex: none;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  z-index: 1;
+}
+.sat-native:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.sat-native [data-conversation-content] {
+  min-height: 0;
+  flex: 1;
+}
+.sat-transcript {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  --dsh-composer-height: 0px;
+  overflow-anchor: none;
+}
+.sat-handle {
+  --sat-signal: var(--dsw-alias-button-primary-fill, currentColor);
+  align-self: center;
+  position: relative;
+  z-index: 2;
+  background: none;
+  border: 0;
+  width: min(
+    var(--dsh-composer-card-max-width, 712px),
+    calc(100% - 2 * var(--dsh-composer-side-clearance, 16px))
+  );
+  padding: 0;
+  height: 26px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--dsw-alias-label-secondary, CanvasText);
+  cursor: ns-resize;
+  user-select: none;
+  touch-action: none;
+  font: inherit;
+  font-size: 12px;
+}
+.sat-handle::before,
+.sat-handle::after {
+  content: '';
+  height: 2px;
+  flex: 1;
+  border-radius: 2px;
+  background:
+    linear-gradient(90deg, transparent 30%, var(--sat-signal) 50%, transparent 70%) 100% 0/250% 100% no-repeat,
+    var(--dsw-alias-border-l2, GrayText);
+  animation: sat-sweep 4.6s linear infinite;
+  opacity: 0.6;
+}
+.sat-handle::after {
+  transform: scaleX(-1);
+}
+.sat-handle[aria-expanded='true']::before,
+.sat-handle[aria-expanded='true']::after {
+  animation: none;
+  background: var(--dsw-alias-border-l2, GrayText);
+}
+.sat-handle span {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  cursor: pointer;
+  padding: 2px 8px;
+  border-radius: 10px;
+}
+.sat-handle:hover span,
+.sat-handle:focus-visible span {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sat-handle[data-live] {
+  color: var(--sat-signal);
+}
+.sat-handle[data-live]::before,
+.sat-handle[data-live]::after {
+  opacity: 1;
+  animation-duration: 1.5s;
+}
+.sat-handle svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.18s ease;
+}
+.sat-handle[aria-expanded='false'] svg:last-child {
+  transform: rotate(180deg);
+}
+@keyframes sat-sweep {
+  0% {
+    background-position: 100% 0;
+  }
+  70%,
+  100% {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sat-handle::before,
+  .sat-handle::after,
+  .sat-handle svg {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.sat-map .sat-edge {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sat-map .sat-line-base {
+  stroke: color-mix(in srgb, var(--sub) 58%, transparent);
+  stroke-width: 1.45;
+}
+.sat-map .sat-edge:not([data-done]) .sat-line-base {
+  stroke-dasharray: 4 4;
+}
+.sat-map .sat-flow {
+  stroke: var(--sub);
+  stroke-width: 1.9;
+  stroke-dasharray: 11 89;
+  animation: sat-transfer 3.3s linear infinite;
+  opacity: 0.8;
+}
+.sat-map .sat-edge:is([data-live], [data-hot]) .sat-flow {
+  stroke: var(--accent);
+  animation-duration: 1.6s;
+  stroke-width: 2.4;
+  opacity: 1;
+}
+.sat-map .sat-edge[data-hot] .sat-line-base {
+  stroke: var(--ink);
+  stroke-width: 1.65;
+}
+.sat-map .sat-line-hit {
+  stroke: transparent;
+  stroke-width: 18;
+  pointer-events: stroke;
+  cursor: help;
+  vector-effect: non-scaling-stroke;
+}
+.sat-map .sat-link-tip {
+  pointer-events: none;
+  position: absolute;
+  z-index: 2;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: 11px;
+  box-shadow: 0 4px 18px color-mix(in srgb, var(--ink) 10%, transparent);
+  padding: 9px 11px;
+  animation: sat-show var(--fast);
+}
+.sat-map .sat-link-tip p {
+  margin: 5px 0 0;
+  color: var(--ink);
+  font-size: 13px;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@keyframes sat-transfer {
+  from {
+    stroke-dashoffset: 11;
+  }
+  to {
+    stroke-dashoffset: -89;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sat-map .sat-flow {
+    display: none;
+  }
+}
+
+.sat-map .sat-link-tip .sat-tip-data {
+  margin-top: 5px;
+  font-size: 11px;
+}
+.sat-map .sat-tip-data .sat-tag {
+  flex: none;
+}
+.sat-map .sat-tip-data span:nth-child(2) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sat-map .sat-tip-people .sat-identity {
+  max-width: 100%;
+}
+.sat-map .sat-link-tip {
+  top: auto;
+  max-height: calc(100% - 12px);
+  overflow: hidden;
+}
+.sat-map .sat-surface {
+  container: sat-canvas / size;
+}
+@container sat-canvas (max-height:300px) {
+  .sat-map .sat-link-tip {
+    top: 6px !important;
+    bottom: auto !important;
+  }
+  .sat-map .sat-link-tip p {
+    -webkit-line-clamp: 2;
+  }
+}
+.sat-split:has(.sat-dock, .sat-editor) .sat-native {
+  max-height: max(76px, calc(100% - 324px));
+}
+.sat-handle[data-running] svg:first-child {
+  animation: sat-spin 1s linear infinite;
+}
+.sat-map .sat-compose button.sat-send:hover:enabled {
+  background: var(--dsw-alias-button-primary-hover, var(--accent));
+}
+.sat-map .sat-recipients button.sat-trigger[aria-expanded='true'] {
+  color: var(--ink);
+}
+.sat-map .sat-log .sat-event .sat-note {
+  font-weight: 450;
 }
