@@ -579,6 +579,7 @@ export declare const snapshot: z.ZodObject<{
         }, z.core.$strip>>;
         paused: z.ZodArray<z.ZodString>;
     }, z.core.$strip>;
+    pluginVersion: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export type Snapshot = z.infer<typeof snapshot>;
 export declare function engine(provider: string): Engine;

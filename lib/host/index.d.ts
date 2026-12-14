@@ -176,6 +176,7 @@ declare class TeamService extends TypertRemoteService {
             }[];
             paused: string[];
         };
+        pluginVersion: string;
     }>;
     command(raw: Command): Promise<Result>;
 }
