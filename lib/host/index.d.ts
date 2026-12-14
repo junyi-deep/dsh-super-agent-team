@@ -44,6 +44,7 @@ declare class TeamService extends TypertRemoteService {
         data: {
             revision: number;
             teams: {
+                memberProvider?: string | undefined;
                 chatAt?: number | undefined;
                 id: string;
                 wid: string;

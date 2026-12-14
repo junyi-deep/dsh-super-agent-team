@@ -26,6 +26,7 @@ export declare const defaults: Limits;
 export declare const state: z.ZodObject<{
     revision: z.ZodInt;
     teams: z.ZodArray<z.ZodObject<{
+        memberProvider: z.ZodOptional<z.ZodString>;
         chatAt: z.ZodOptional<z.ZodNumber>;
         id: z.ZodString;
         wid: z.ZodString;
@@ -221,7 +222,7 @@ export declare const catalog: z.ZodObject<{
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type Catalog = z.infer<typeof catalog>;
-export declare const actions: readonly ['propose', 'children', 'plan', 'team', 'rename', 'disband', 'leader', 'member', 'remove', 'mode', 'limits', 'pause', 'stop', 'queue', 'template', 'forget', 'task', 'assign', 'approve', 'reject', 'retry', 'interrupt', 'priority', 'report', 'message', 'wait', 'spawn', 'handoff', 'list', 'models', 'preview'];
+export declare const actions: readonly ['propose', 'children', 'plan', 'team', 'rename', 'disband', 'leader', 'member', 'remove', 'mode', 'memberProvider', 'limits', 'pause', 'stop', 'queue', 'template', 'forget', 'task', 'assign', 'approve', 'reject', 'retry', 'interrupt', 'priority', 'report', 'message', 'wait', 'spawn', 'handoff', 'list', 'models', 'preview'];
 export declare const command: z.ZodObject<{
     action: z.ZodEnum<{
         approve: "approve";
@@ -235,6 +236,7 @@ export declare const command: z.ZodObject<{
         limits: "limits";
         list: "list";
         member: "member";
+        memberProvider: "memberProvider";
         message: "message";
         mode: "mode";
         models: "models";
@@ -351,6 +353,7 @@ export declare const snapshot: z.ZodObject<{
     data: z.ZodObject<{
         revision: z.ZodInt;
         teams: z.ZodArray<z.ZodObject<{
+            memberProvider: z.ZodOptional<z.ZodString>;
             chatAt: z.ZodOptional<z.ZodNumber>;
             id: z.ZodString;
             wid: z.ZodString;

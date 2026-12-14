@@ -2,11 +2,11 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.4.2 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.4.3 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
 ## 选择内核
 
-- 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，切换时采用目标提供商的首个模型，可再用原生模型菜单调整。
+- 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，可直接选择内核与模型。图标表示内核，模型说明、徽标和推理档位来自宿主目录，未声明的能力不做推断。
 - 空白会话通过 ACP Adapter 切换时只更改当前会话。已绑定的会话跨内核时，按适配器提示选择新建空白会话或交接。子代理不显示此入口。
 - 打开 **设置 → Super Agent Team**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
 - 「刷新状态」会请求 ACP Adapter 重新检查已配置的 Agent。版本优先显示握手结果，其次显示命令版本。未安装适配器时仍可使用 DSH 原生提供商。
@@ -21,7 +21,11 @@
 
 已有团队保留原模式。协作模式需要批准，手动模式可在设置中切换。多个团队共用同一主代理时用 `编排：【团队名】要求` 明确指定。也支持 `@team 要求` 及「前后端一起完成…」等明确协作开头。普通对话不会普遍自动拆单。模型输出的计划如果包含无效成员、格式或依赖，整轮不导入。
 
-「编排」默认显示本轮任务、未结束的任务及前置依赖。点击任务查看结果和处理审批，点击成员展开会话及原生子代理。拖动画布、缩放或展开全部历史。右上角打开成员、消息、审批和设置。浮卡支持放大和还原，按 Escape 关闭并返回触发按钮。消息从旧到新排列，打开时滚到最新一条。底部默认仅留言，按加号指定接收者或关联任务，指定接收者才会唤醒。界面沿用 DSH 主题和减弱动效偏好。
+「编排」按执行会话合并节点，默认展示全部任务。节点内超过四行可滚动，底部可聚焦本轮和未结束的任务。点击任务查看结果和处理审批，点击成员展开会话及原生子代理。拖动画布、缩放或展开全部历史。右上角可打开成员、任务列表、消息、审批和设置。浮卡支持放大和还原，按 Escape 关闭并返回触发按钮。消息从旧到新排列，打开时滚到最新一条。底部默认仅留言，按加号指定接收者或关联任务，指定接收者才会唤醒。界面沿用 DSH 主题和减弱动效偏好。
+
+点击画布左下角消息图标展开全部节点的最近消息，或用节点右侧图标单独开关。点击摘要可隐藏。节点盾牌提示待批准、验收或输入，点击可查看对应请求。宿主无法提供交互卡时可进入原生会话处理。
+
+在「编排 → 设置 → 新成员默认内核」选择本团队创建成员时预选的提供商。自动模式沿用规划建议或当前会话。创建前仍需确认具体模型，引用已有会话和交接不受影响。
 
 悬停、轻触或用键盘聚焦连线，查看这条依赖上的最新团队消息。没有关联消息时，预览会明确标出前置交付或任务动态。消息列表用内核图标和任务标签标识来源。
 
@@ -33,7 +37,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter（可选） |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.4.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.4.2) | 0.3.0-rc.1.5 |
+| 0.3.0-rc.1 | [v0.4.3](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.4.3) | 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -56,7 +60,7 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，请将下方的占位符替换为[市场索引](https://github.com/junyi-deep/dsh-super-agent-team/blob/main/index.json)中 v0.4.2 对应的 source.commit。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，请将下方的占位符替换为[市场索引](https://github.com/junyi-deep/dsh-super-agent-team/blob/main/index.json)中 v0.4.3 对应的 source.commit。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
 dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#<dist-commit>' --save-exact

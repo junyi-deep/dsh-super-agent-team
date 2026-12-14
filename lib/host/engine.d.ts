@@ -48,6 +48,7 @@ export declare class Engine {
             name: string;
         }[];
         teams: {
+            memberProvider?: string | undefined;
             chatAt?: number | undefined;
             id: string;
             wid: string;

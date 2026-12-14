@@ -3,6 +3,7 @@ export declare function need<T>(v: T | null | undefined | false, error?: string)
 export declare const active: (t: Task) => boolean;
 export declare const terminal: (t: Task) => boolean;
 export declare const findTeam: (s: State, id?: string) => {
+    memberProvider?: string | undefined;
     chatAt?: number | undefined;
     id: string;
     wid: string;
