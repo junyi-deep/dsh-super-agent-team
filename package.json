@@ -54,6 +54,7 @@
     "typecheck": "tsgo --noEmit",
     "test": "node --import tsx --test test/*.test.ts",
     "check": "pnpm typecheck && pnpm test && pnpm build",
+    "market:update": "node scripts/update-market.mjs",
     "prepack": "pnpm build",
     "probe": "node scripts/probe.mjs",
     "test:codex": "node scripts/check-codex.mjs"
@@ -94,6 +95,7 @@
     "@deepseek-ai/dsh-client-ui-sidebar": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-slots": "0.3.0-rc.1",
     "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.1",
+    "@deepseek-ai/dsh-plugin-market-index": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-projection": "0.3.0-rc.1",
     "@deepseek-ai/dsh-session-query": "0.3.0-rc.1",
     "@deepseek-ai/dsh-tools": "0.3.0-rc.1",
