@@ -1,5 +1,8 @@
 import { Action } from './action.tsx'
 const paths = {
+  plan: 'M4 19l11-11 3 3L7 22zM13 10l3 3M6 3v6M3 6h6m10-4v5m-2.5-2.5h5M18 16v5m-2.5-2.5h5',
+  bell: 'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5l-2 3M10 20a2.5 2.5 0 0 0 4 0M12 2v1',
+  more: 'M5 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2m7 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2m7 0a1 1 0 1 0 0 2 1 1 0 0 0 0-2',
   search: 'M18 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M16 15l5 6',
   fold: 'M7 3l5 5 5-5M7 21l5-5 5 5M4 12h16',
   unfold: 'M7 8l5-5 5 5M7 16l5 5 5-5M4 12h16',

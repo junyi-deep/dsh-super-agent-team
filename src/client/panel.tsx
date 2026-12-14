@@ -228,6 +228,14 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   const seq = useRef(0)
   const sending = useRef(false)
   const root = useRef<HTMLDivElement>(null)
+  const expandedStep = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const step = expandedStep.current
+    const fly = step?.closest('.sat-fly')
+    if (!step || !fly || modal) return
+    const header = fly.querySelector('.sat-fly-head')?.clientHeight ?? 0
+    step.scrollIntoView({ block: step.offsetHeight > fly.clientHeight - header ? 'start' : 'nearest' })
+  }, [tab, focus, modal])
   const [notice, notify] = useState('')
   const [readError, retry] = useState('')
   const [expandedMember, more] = useState('')
@@ -402,6 +410,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   const scopeRoot = chosen
   const total = currentRoots.reduce((n, r) => n + r.units.length, 0)
   const done = currentRoots.reduce((n, r) => n + r.done, 0)
+  const canAssign = members.some((m) => m.level === 'work' || m.level === 'manage')
   const member = (id: string) => members.find((m) => m.sid === id)
   const who = (id: string) => participant(id, members, row, dir)
   const approvals = sessions.filter((r) => r.pending && (r.wid === wid || !!member(r.id)))
@@ -496,9 +505,41 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
     const ready = ['ready', 'blocked'].includes(a.phase)
     const vacancy = ready && a.vacancy
     const state = taskState(a)
+    const listed = tab === '任务'
+    const unfolded = focus === a.id || tab === '任务详情'
+    const decisions = (
+      <div className="sat-decide">
+        {!vacancy && needsPlan(a) && (
+          <>
+            <Action disabled={busy} title="拒绝执行此步骤" onClick={() => action('reject')}>
+              拒绝
+            </Action>
+            <Action disabled={busy} title="批准执行此步骤" onClick={() => action('approve')}>
+              批准
+            </Action>
+          </>
+        )}
+        {a.phase === 'review' && (
+          <>
+            <Action onClick={() => form('reject', a.id)}>退回</Action>
+            <Action className="main" disabled={busy} onClick={() => action('approve')}>
+              通过
+            </Action>
+          </>
+        )}
+        {['failed', 'unknown', 'cancelled'].includes(a.phase) && (
+          <IconAction label="重试" name="refresh" onClick={() => form('retry', a.id)} />
+        )}
+      </div>
+    )
     return (
-      <section className="sat-task" key={a.id} data-phase={needsPlan(a) ? 'plan' : a.phase}>
-        <div className="sat-line">
+      <section
+        className="sat-task"
+        ref={listed && unfolded ? expandedStep : undefined}
+        key={a.id}
+        data-phase={needsPlan(a) ? 'plan' : a.phase}
+      >
+        <div className={listed ? 'sat-step-head' : 'sat-line'}>
           <span
             key={state.icon}
             className="sat-indicator"
@@ -511,7 +552,8 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
           </span>
           <Action
             className="link sat-grow sat-title"
-            title={(a.id === focus ? '收起' : '展开') + '任务详情 · ' + a.title}
+            title={(unfolded ? '收起' : '展开') + '任务详情 · ' + a.title + ' · ' + state.label}
+            aria-label={a.title}
             aria-expanded={a.id === focus}
             onClick={() => (tab === '任务详情' ? dismiss() : expand(a.id === focus ? '' : a.id))}
           >
@@ -520,38 +562,22 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
           </Action>
           <Action
             className="link sat-assignee"
-            title={'打开执行会话 · ' + who(a.sid)}
+            title={vacancy ? '待分配 · ' + vacancy.role : '打开执行会话 · ' + who(a.sid)}
             disabled={!row(a.sid)}
             onClick={() => open(a.sid)}
           >
-            <AgentIcon agent={engine(row(a.sid)?.provider ?? '')} />
+            <AgentIcon agent={a.vacancy?.engine ?? engine(row(a.sid)?.provider ?? '')} />
             <span>{a.vacancy?.role ?? who(a.sid)}</span>
           </Action>
-          <div className="sat-decide">
-            {!vacancy && needsPlan(a) && (
-              <>
-                <Action disabled={busy} title="拒绝执行此步骤" onClick={() => action('reject')}>
-                  拒绝
-                </Action>
-                <Action disabled={busy} title="批准执行此步骤" onClick={() => action('approve')}>
-                  批准
-                </Action>
-              </>
-            )}
-            {a.phase === 'review' && (
-              <>
-                <Action onClick={() => form('reject', a.id)}>退回</Action>
-                <Action className="main" disabled={busy} onClick={() => action('approve')}>
-                  通过
-                </Action>
-              </>
-            )}
-            {['failed', 'unknown', 'cancelled'].includes(a.phase) && (
-              <IconAction label="重试" name="refresh" onClick={() => form('retry', a.id)} />
-            )}
-          </div>
+          {!listed && decisions}
         </div>
-        {vacancy && (
+        {listed && unfolded && (
+          <div className="sat-step-decision">
+            <small>{state.label}</small>
+            {decisions}
+          </div>
+        )}
+        {vacancy && (!listed || unfolded) && (
           <div className="sat-vacancy">
             <strong>缺少「{vacancy.role}」会话</strong>
             <p>建议使用 {names[vacancy.engine]}。只阻塞本任务及其后续依赖。</p>
@@ -567,8 +593,20 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
         {(a.phase === 'waiting' || (a.phase === 'running' && !!row(a.sid)?.pending)) &&
           tab === '任务详情' &&
           a.sid && <PendingCard key={a.sid} id={a.sid} host={decisionHost} open={() => open(a.sid)} />}
-        {(focus === a.id || tab === '任务详情') && (
+        {unfolded && (
           <div className="sat-details">
+            {!!a.deps.length && (
+              <p>依赖 {a.deps.map((id) => t?.tasks.find((x) => x.id === id)?.title).join('、')}</p>
+            )}
+            {a.description && <p>{a.description}</p>}
+            {a.note && <p>{a.note}</p>}
+            {a.result && <pre>{a.result}</pre>}
+            {a.proof && (
+              <details>
+                <Disclosure title="工具输出摘录">工具输出摘录</Disclosure>
+                <pre>{a.proof}</pre>
+              </details>
+            )}
             <StepRecords a={a} groups={roots} cmd={cmd} revision={data.revision} />
             <details className="sat-meta">
               <Disclosure title="执行信息">执行信息</Disclosure>
@@ -577,18 +615,6 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                 {a.files.join('，') || '未声明'}
               </small>
             </details>
-            {!!a.deps.length && (
-              <p>依赖 {a.deps.map((id) => t?.tasks.find((x) => x.id === id)?.title).join('、')}</p>
-            )}
-            {a.description && <p>{a.description}</p>}
-            <p>{a.note}</p>
-            {a.result && <pre>{a.result}</pre>}
-            {a.proof && (
-              <details>
-                <Disclosure title="工具输出摘录">工具输出摘录</Disclosure>
-                <pre>{a.proof}</pre>
-              </details>
-            )}
             <div className="sat-line">
               {!vacancy && (ready || a.phase === 'failed') && (
                 <IconAction label="修改分工与依赖" name="关系" onClick={() => form('assign', a.id)} />
@@ -629,6 +655,13 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   }
   const waitingPlan =
     !!t && data.jobs.some((j) => j.tid === t.id && j.plan && ['queued', 'sent'].includes(j.phase))
+  const planHint = waitingPlan
+    ? '主代理正在规划'
+    : t?.paused
+      ? '恢复派发后可请主代理规划'
+      : !t?.goal
+        ? '请先在设置中填写团队目标'
+        : ''
   const tools: Flyout[] = ['成员', '任务', '消息', '审批', '设置']
   return (
     <div
@@ -892,6 +925,48 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                   <div className="sat-fly-head">
                     <strong>{tab}</strong>
                     {tab === '消息' && <small>{t.messages.length}</small>}
+                    {tab === '任务' && (
+                      <>
+                        {!!total && (
+                          <span className="sat-completion">
+                            <small aria-label={'已交付 ' + done + ' / ' + total}>
+                              {done}/{total}
+                            </small>
+                            <progress aria-label="任务完成进度" value={done} max={total} />
+                          </span>
+                        )}
+                        <div className="sat-task-tools">
+                          {t.leader && t.mode !== 'manual' && (
+                            <IconAction
+                              name={waitingPlan ? 'running' : 'plan'}
+                              label={planHint || '请主代理规划'}
+                              aria-busy={waitingPlan}
+                              aria-disabled={busy || !!planHint}
+                              onClick={() => {
+                                if (!busy && !planHint) void cmd({ action: 'propose' })
+                              }}
+                            />
+                          )}
+                          {!!tasks.length && (
+                            <IconAction
+                              name="bell"
+                              label="等待通知"
+                              title="设置任务完成通知"
+                              onClick={() => form('wait')}
+                            />
+                          )}
+                          <IconAction
+                            name="plus"
+                            label="添加任务"
+                            title={canAssign ? '手动添加任务' : '请先添加有协作权限的成员'}
+                            aria-disabled={!canAssign}
+                            onClick={() => {
+                              if (canAssign) form('task')
+                            }}
+                          />
+                        </div>
+                      </>
+                    )}
                     <Action
                       className="sat-icon"
                       aria-label={wide ? '还原面板' : '放大面板'}
@@ -986,29 +1061,6 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                   )}
                   {tab === '任务' && (
                     <>
-                      <div className="sat-line sat-toolbar">
-                        <div className="sat-grow sat-progress">
-                          <strong>
-                            已交付 {done} / {total}
-                          </strong>
-                          {!!tasks.length && <progress aria-label="任务完成进度" value={done} max={total} />}
-                        </div>
-                        {t.leader && t.mode !== 'manual' && (
-                          <Action disabled={busy || t.paused} onClick={() => cmd({ action: 'propose' })}>
-                            请主代理规划
-                          </Action>
-                        )}
-                        {!!tasks.length && <Action onClick={() => form('wait')}>等待通知</Action>}
-                        <Action
-                          className="main"
-                          title="手动添加任务"
-                          disabled={!members.some((m) => m.level === 'work' || m.level === 'manage')}
-                          onClick={() => form('task')}
-                        >
-                          <Glyph name="plus" />
-                          添加任务
-                        </Action>
-                      </div>
                       {!roots.length && (
                         <div className="sat-empty">
                           <h3>{members.length ? '准备分工' : '先选择协作会话'}</h3>
@@ -1020,6 +1072,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                         <MissionItem
                           key={root.id}
                           root={root}
+                          showProgress={roots.length > 1}
                           supplement={
                             t.leader === sid && !t.paused && t.mode !== 'manual'
                               ? () => {

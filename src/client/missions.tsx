@@ -1,10 +1,10 @@
 import { needsPlan } from './presentation.ts'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { historical, type Group } from '../shared/missions.ts'
 import type { Command, Task } from '../shared/schema.ts'
 import { Action, Disclosure } from './action.tsx'
 import { Choice } from './choice.tsx'
-import { IconAction } from './glyph.tsx'
+import { Glyph, IconAction } from './glyph.tsx'
 import type { Run } from './forms.tsx'
 
 export function MissionItem({
@@ -15,6 +15,7 @@ export function MissionItem({
   locate,
   supplement,
   selected,
+  showProgress,
 }: {
   root: Group
   task: (a: Task) => ReactNode
@@ -23,62 +24,105 @@ export function MissionItem({
   locate: () => void
   supplement?: () => void
   selected: boolean
+  showProgress: boolean
 }) {
   const [confirm, set] = useState<number>()
   const legacy = r.id === historical
   const attempts = r.steps.reduce((n, a) => n + a.attempt, 0)
   const act = (action: Command['action'], flag = true) => cmd({ action, flag, mission: r.id, revision })
   const open = confirm === revision
+  const [expanded, expand] = useState(selected || !!r.hold)
+  const [options, manage] = useState(false)
+  useEffect(() => {
+    if (selected || r.hold) expand(true)
+  }, [selected, r.hold])
+  const pending = r.steps.filter(needsPlan).length
+  const label = legacy ? '历史任务' : '主任务 · ' + r.title
   return (
-    <details className="sat-mission" open={selected || r.hold || undefined}>
-      <Disclosure title={r.title + ' · ' + r.status}>
-        <strong>{r.title}</strong>{' '}
-        <small>
-          {r.done}/{r.units.length} · {r.status}
-        </small>
-      </Disclosure>
-      <div className="sat-line">
-        {!r.archived && <IconAction name="关系" label="在任务树中查看" onClick={locate} />}
-        {!legacy && !r.accepted && supplement && (
-          <IconAction name="chat" label="在原生对话补充此主任务的要求" onClick={supplement} />
-        )}
-        {!r.hold && r.steps.some(needsPlan) && (
-          <Action title={'批准此组待执行步骤 · ' + r.title} onClick={() => act('plan')}>
-            批准本组计划
-          </Action>
-        )}
-        {r.hold && (
-          <Action className="main" onClick={() => act('confirmScope')}>
-            确认 {r.units.length} 项交付物
-          </Action>
-        )}
-        {!legacy && !r.hold && r.ready && !r.archived && (
-          <Action onClick={() => act('acceptMission', !r.accepted)}>
-            {r.accepted ? '重新打开' : '最终验收通过'}
-          </Action>
-        )}
-        {r.accepted && (
-          <Action className="main" onClick={() => act('archiveMission', !r.archived)}>
-            {r.archived ? '恢复' : '归档'}
-          </Action>
-        )}
-        {r.accepted && !r.archived && (
-          <Action
-            onClick={(e) => {
-              e.currentTarget.closest('details')!.open = false
-            }}
-          >
-            保留
-          </Action>
-        )}
-        {!legacy && (
+    <section className="sat-mission">
+      <div className="sat-mission-head">
+        <Action
+          className="link sat-branch-toggle"
+          aria-expanded={expanded}
+          title={(expanded ? '收起' : '展开') + label + ' · ' + r.status}
+          onClick={() => {
+            expand(!expanded)
+            manage(false)
+            set(undefined)
+          }}
+        >
+          <Glyph name="down" />
+          <strong>{r.title}</strong>
+          {showProgress && (
+            <small>
+              {r.done}/{r.units.length}
+            </small>
+          )}
+          <small className="sat-mission-state">{r.status}</small>
+        </Action>
+        {!r.archived && <IconAction name="outline" label="在任务树中查看" onClick={locate} />}
+        {(!legacy || !!pending) && (
           <IconAction
-            name="remove"
-            label="删除主任务和所属记录"
-            onClick={() => set(open ? undefined : revision)}
+            name="more"
+            label={'更多操作 · ' + label}
+            title={pending ? '更多操作 · 批准本组计划等' : '更多操作 · ' + label}
+            aria-expanded={options}
+            onClick={() => {
+              manage(!options)
+              set(undefined)
+            }}
           />
         )}
       </div>
+      {options && (
+        <div className="sat-line sat-mission-actions">
+          {!legacy && !r.accepted && supplement && (
+            <IconAction name="chat" label="在原生对话补充此主任务的要求" onClick={supplement} />
+          )}
+          {!r.hold && pending > 0 && (
+            <Action title={'批准此组待执行步骤 · ' + r.title} onClick={() => act('plan')}>
+              批准本组计划 · {pending} 项
+            </Action>
+          )}
+          {!legacy && (
+            <IconAction
+              name="remove"
+              label="删除主任务和所属记录"
+              onClick={() => set(open ? undefined : revision)}
+            />
+          )}
+        </div>
+      )}
+      {expanded && (r.hold || (!legacy && r.ready)) && (
+        <div className="sat-line sat-mission-actions">
+          {r.hold && (
+            <Action className="main" onClick={() => act('confirmScope')}>
+              确认 {r.units.length} 项交付物
+            </Action>
+          )}
+          {!legacy && !r.hold && r.ready && !r.archived && (
+            <Action onClick={() => act('acceptMission', !r.accepted)}>
+              {r.accepted ? '重新打开' : '最终验收通过'}
+            </Action>
+          )}
+          {r.accepted && (
+            <Action className="main" onClick={() => act('archiveMission', !r.archived)}>
+              {r.archived ? '恢复' : '归档'}
+            </Action>
+          )}
+          {r.accepted && !r.archived && (
+            <Action
+              onClick={() => {
+                expand(false)
+                manage(false)
+                set(undefined)
+              }}
+            >
+              保留
+            </Action>
+          )}
+        </div>
+      )}
       {open && (
         <div className="sat-delete" role="alert">
           将删除 {r.units.length} 个子任务、{r.steps.length} 个步骤、{attempts}{' '}
@@ -91,36 +135,40 @@ export function MissionItem({
           </div>
         </div>
       )}
-      {r.hold && <p>超过 8 个独立交付物，已暂停新步骤。请核对下方分组和验收条件。</p>}
-      {!legacy && r.request !== r.title && (
-        <details>
-          <Disclosure title="原始要求">原始要求</Disclosure>
-          <pre>{r.request}</pre>
-        </details>
+      {expanded && (
+        <>
+          {r.hold && <p>超过 8 个独立交付物，已暂停新步骤。请核对下方分组和验收条件。</p>}
+          {!legacy && r.request !== r.title && (
+            <details>
+              <Disclosure title="原始要求">原始要求</Disclosure>
+              <pre>{r.request}</pre>
+            </details>
+          )}
+          {r.units.map((u) =>
+            r.units.length === 1 || legacy || (u.tasks.length === 1 && u.tasks[0]?.title === u.title) ? (
+              <div key={u.id}>
+                {!legacy && (u.tasks.length > 1 || u.title !== u.tasks[0]?.title) && (
+                  <small>
+                    {u.title} · {u.status}
+                  </small>
+                )}
+                {u.tasks.map(task)}
+              </div>
+            ) : (
+              <details key={u.id} className="sat-unit">
+                <Disclosure title={u.title}>
+                  {u.title}{' '}
+                  <small>
+                    {u.status} · {u.tasks.length} 步
+                  </small>
+                </Disclosure>
+                {u.tasks.map(task)}
+              </details>
+            ),
+          )}
+        </>
       )}
-      {r.units.map((u) =>
-        r.units.length === 1 || legacy ? (
-          <div key={u.id}>
-            {!legacy && (
-              <small>
-                {u.title} · {u.status}
-              </small>
-            )}
-            {u.tasks.map(task)}
-          </div>
-        ) : (
-          <details key={u.id} className="sat-unit">
-            <Disclosure title={u.title}>
-              {u.title}{' '}
-              <small>
-                {u.status} · {u.tasks.length} 步
-              </small>
-            </Disclosure>
-            {u.tasks.map(task)}
-          </details>
-        ),
-      )}
-    </details>
+    </section>
   )
 }
 export function StepRecords({
