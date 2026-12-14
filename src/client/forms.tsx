@@ -1,3 +1,6 @@
+import { Disclosure } from './action.tsx'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import { modelDetail, providerOption } from './kernels.ts'
 import { Choice } from './choice.tsx'
 import { participant, status, roleLabel } from './presentation.ts'
 import { useState, useEffect, type ReactNode } from 'react'
@@ -82,6 +85,7 @@ export function LimitsForm({ limits, run, team }: { limits: Limits; run: Run; te
 }
 export function Editor({
   modal,
+  groups,
   s,
   t,
   run,
@@ -93,6 +97,7 @@ export function Editor({
   busy,
   query,
 }: {
+  groups: readonly ModelProviderGroup[]
   modal: Modal
   s: Snapshot
   t?: Team
@@ -115,7 +120,8 @@ export function Editor({
   const initial = vacancy && t ? t.wid : (old?.wid ?? wid)
   const [workspace, dir] = useState(initial)
   const [provider, choose] = useState(
-    (vacancy && s.providers.find((p) => engine(p.id) === vacancy.engine)?.id) ||
+    (type === 'spawn' && t?.memberProvider) ||
+      (vacancy && s.providers.find((p) => engine(p.id) === vacancy.engine)?.id) ||
       s.sessions.find((r) => r.id === sid)?.provider ||
       s.providers[0]?.id ||
       '',
@@ -134,7 +140,7 @@ export function Editor({
   const create = type === 'spawn' || type === 'handoff'
   useEffect(() => {
     let live = true
-    if (create && provider) {
+    if (create && provider && s.providers.some((p) => p.id === provider)) {
       setLoading(true)
       setModels([])
       void query({ action: 'models', provider }).then((v) => {
@@ -188,11 +194,18 @@ export function Editor({
     forget: '删除模板',
     retry: '重新执行',
   }
-  const localRows = rows.filter((x) => x.wid === wid).map((x) => ({ id: x.id, label: listLabel(x) }))
+  const localRows = rows
+    .filter((x) => x.wid === wid)
+    .map((x) => ({ id: x.id, label: listLabel(x), provider: x.provider, caption: x.title }))
   const available = rows.filter(
     (r) => r.wid === workspace && (r.id === old?.sid || !roles.some((m) => m.sid === r.id)),
   )
-  const opts = (items: Member[]) => items.map((m) => ({ id: m.sid, label: roleLabel(m.role, who(m.sid)) }))
+  const opts = (items: Member[]) =>
+    items.map((m) => ({
+      id: m.sid,
+      label: roleLabel(m.role, who(m.sid)),
+      provider: rows.find((x) => x.id === m.sid)?.provider,
+    }))
   const input = (label: string, field: string, value = '', required = true) => (
     <label>
       {label}
@@ -440,7 +453,12 @@ export function Editor({
             disabled={!!old}
             onChange={setMember}
             placeholder={available.length ? '选择会话' : '当前工作区没有可引用的会话'}
-            items={available.map((x) => ({ id: x.id, label: listLabel(x) }))}
+            items={available.map((x) => ({
+              id: x.id,
+              label: listLabel(x),
+              provider: x.provider,
+              caption: x.title,
+            }))}
           />
         </label>
         <div key={member}>
@@ -460,8 +478,9 @@ export function Editor({
             label="内核 / 提供商"
             value={provider}
             required
+            placeholder="内核不可用，请重新选择"
             onChange={choose}
-            items={s.providers.map((p) => ({ id: p.id, label: p.name }))}
+            items={s.providers.map((p) => providerOption(p, groups))}
           />
         </label>
         <label>
@@ -473,7 +492,16 @@ export function Editor({
             required
             disabled={loading || !models.length}
             placeholder={models.length ? undefined : loading ? '读取中…' : '暂无模型，请检查账户或适配器'}
-            items={models.map((id) => ({ id, label: id }))}
+            items={models.map((id) => {
+              const model = groups.find((g) => g.id === provider)?.models.find((m) => m.id === id)
+              return {
+                id,
+                label: id,
+                caption: model?.name ?? id,
+                provider,
+                detail: model && modelDetail(model),
+              }
+            })}
           />
         </label>
         {!models.length && !loading && (
@@ -548,7 +576,7 @@ export function Editor({
             )}
             {review === 'check' && input('成功工具输出需包含', 'proof')}
             <details className="sat-extra">
-              <summary>写入路径和优先级</summary>
+              <Disclosure title="写入路径和优先级">写入路径和优先级</Disclosure>
               {input('声明写入路径 · 逗号分隔', 'files', '', false)}
               <label>
                 优先级

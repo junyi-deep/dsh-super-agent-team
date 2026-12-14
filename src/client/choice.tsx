@@ -1,8 +1,19 @@
+import { Action } from './action.tsx'
+import { AgentIcon } from './icons.tsx'
+import { engine } from '../shared/schema.ts'
+import { createPortal } from 'react-dom'
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { useState } from 'react'
+import { useState, useLayoutEffect, useEffect, useRef } from 'react'
 import { Glyph } from './glyph.tsx'
 
-type Option = { id: string; label: string; disabled?: boolean }
+type Option = {
+  id: string
+  label: string
+  disabled?: boolean
+  provider?: string
+  caption?: string
+  detail?: string
+}
 interface Props {
   icon?: '成员' | '任务'
   items: Option[]
@@ -45,6 +56,16 @@ export function Choice({
   }
   const term = query.trim().toLowerCase()
   const searchable = items.length >= 6
+  const shown = searchable && term ? items.filter((x) => x.label.toLowerCase().includes(term)) : items
+  const render = (x: Option) =>
+    x.provider ? (
+      <>
+        <AgentIcon agent={engine(x.provider)} />
+        {(x.caption ?? x.label) && <span>{x.caption ?? x.label}</span>}
+      </>
+    ) : (
+      <span>{x.label}</span>
+    )
   return (
     <>
       {name && <input type="hidden" name={name} disabled={disabled} value={selected?.id ?? ''} />}
@@ -67,7 +88,19 @@ export function Choice({
               }
             : undefined
         }
-        items={searchable && term ? items.filter((x) => x.label.toLowerCase().includes(term)) : items}
+        items={shown.map((x) =>
+          x.provider
+            ? {
+                ...x,
+                label: (
+                  <MenuCaption label={x.label} hint={label + ' · ' + x.label}>
+                    {render(x)}
+                    {x.detail && <small>{x.detail}</small>}
+                  </MenuCaption>
+                ),
+              }
+            : x,
+        )}
         selectedId={selected?.id}
         onClose={close}
         onSelect={(next) => {
@@ -77,13 +110,13 @@ export function Choice({
           onChange?.(next)
         }}
         anchor={
-          <button
+          <Action
             type="button"
             className="sat-trigger"
             aria-label={label + '，' + caption}
             aria-haspopup="menu"
             aria-expanded={open && !disabled && !!items.length}
-            title={title || caption}
+            title={title || label + ' · ' + caption}
             disabled={disabled || !items.length}
             data-missing={required && !disabled && !selected ? '' : undefined}
             onClick={() => (open ? close() : setOpen(true))}
@@ -95,11 +128,96 @@ export function Choice({
             }}
           >
             {icon && <Glyph name={icon} />}
-            <span>{caption}</span>
+            {selected?.provider ? render(selected) : <span>{caption}</span>}
             <Glyph name="down" />
-          </button>
+          </Action>
         }
       />
     </>
+  )
+}
+
+// DSH owns the actual menuitem button. Anchor its hint to the full row,
+// not to the small logo nested inside the item label.
+let dismissMenuHint: (() => void) | undefined
+function MenuCaption({ hint, label, children }: { hint: string; label: string; children: React.ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const [bounds, set] = useState<DOMRect>()
+  useLayoutEffect(() => {
+    const row = ref.current?.closest('button')
+    if (!row) return
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const hide = () => {
+      if (dismissMenuHint === hide) dismissMenuHint = undefined
+      clearTimeout(timer)
+      set(undefined)
+    }
+    const show = () => {
+      dismissMenuHint?.()
+      dismissMenuHint = hide
+      clearTimeout(timer)
+      set(row.getBoundingClientRect())
+    }
+    const focus = () => {
+      if (row.matches(':focus-visible')) show()
+    }
+    const enter = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') {
+        dismissMenuHint?.()
+        dismissMenuHint = hide
+        timer = setTimeout(show, 100)
+      }
+    }
+    row.addEventListener('pointerenter', enter)
+    row.addEventListener('pointerleave', hide)
+    row.addEventListener('focus', focus)
+    row.addEventListener('blur', hide)
+    row.addEventListener('pointerdown', hide)
+    focus()
+    return () => {
+      if (dismissMenuHint === hide) dismissMenuHint = undefined
+      clearTimeout(timer)
+      row.removeEventListener('pointerenter', enter)
+      row.removeEventListener('pointerleave', hide)
+      row.removeEventListener('focus', focus)
+      row.removeEventListener('blur', hide)
+      row.removeEventListener('pointerdown', hide)
+    }
+  }, [])
+  useEffect(() => {
+    if (!bounds) return
+    const hide = () => set(undefined)
+    const transfer = (event: FocusEvent) => {
+      if (event.target !== ref.current?.closest('button')) hide()
+    }
+    document.addEventListener('focusin', transfer)
+    window.addEventListener('resize', hide)
+    document.addEventListener('scroll', hide, true)
+    return () => {
+      document.removeEventListener('focusin', transfer)
+      window.removeEventListener('resize', hide)
+      document.removeEventListener('scroll', hide, true)
+    }
+  }, [bounds])
+  return (
+    <span ref={ref} className="sat-agent-choice" aria-label={label}>
+      {children}
+      {bounds &&
+        createPortal(
+          <span
+            role="tooltip"
+            className="sat-choice-hint"
+            style={{
+              left: Math.max(8, Math.min(bounds.left, innerWidth - 308)),
+              ...(bounds.top > innerHeight / 2
+                ? { bottom: innerHeight - bounds.top + 4 }
+                : { top: bounds.bottom + 4 }),
+            }}
+          >
+            {hint}
+          </span>,
+          document.body,
+        )}
+    </span>
   )
 }

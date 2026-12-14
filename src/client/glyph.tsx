@@ -1,3 +1,4 @@
+import { Action } from './action.tsx'
 const paths = {
   arrow: 'M4 12h16m-6-6 6 6-6 6',
   user: 'M16 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M4 21v-2a8 6 0 0 1 16 0v2',
@@ -36,7 +37,27 @@ const paths = {
   check: 'm4 12 5 5L20 6',
   folder: 'M3 6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
 }
-export function Glyph({ name }: { name: keyof typeof paths }) {
+const solidPaths = {
+  check: 'M6.5 12.5 10 16l7.5-8',
+  running: 'M9.5 8 16 12l-6.5 4Z',
+  play: 'M8 6.5h8v2l-4 3.5 4 3.5v2H8v-2l4-3.5-4-3.5Z',
+  blocked: 'M12 6v6l4 2',
+}
+export function Glyph({ name, solid }: { name: keyof typeof paths; solid?: boolean }) {
+  if (solid && name in solidPaths)
+    return (
+      <svg width="16" height="16" viewBox="0 0 24 24" className="sat-glyph sat-solid" aria-hidden="true">
+        <circle cx="12" cy="12" r="11" fill="currentColor" />
+        <path
+          d={solidPaths[name as keyof typeof solidPaths]}
+          stroke="var(--panel)"
+          fill={name === 'running' ? 'var(--panel)' : 'none'}
+          strokeWidth="2.3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+    )
   return (
     <svg
       aria-hidden="true"
@@ -64,8 +85,8 @@ export function IconAction({
   'name'
 >) {
   return (
-    <button type="button" className="sat-icon" title={label} aria-label={label} {...props}>
+    <Action type="button" className="sat-icon" title={label} aria-label={label} {...props}>
       <Glyph key={name} name={name} />
-    </button>
+    </Action>
   )
 }

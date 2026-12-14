@@ -1,3 +1,4 @@
+import { Action } from './action.tsx'
 import type { Row, Task, Team } from '../shared/schema.ts'
 import { engine } from '../shared/schema.ts'
 import { AgentIcon } from './icons.tsx'
@@ -20,9 +21,9 @@ export function Identity({ id, row, who, open }: People & { id: string; open?: (
     </>
   )
   return open && r ? (
-    <button className="sat-identity" title={name} onClick={() => open(id)}>
+    <Action className="sat-identity" title={'查看成员 · ' + name} onClick={() => open(id)}>
       {label}
-    </button>
+    </Action>
   ) : (
     <span className="sat-identity" title={name}>
       {label}
@@ -90,10 +91,10 @@ export function Post({
     </time>
   )
   const tag = task && (
-    <button className="sat-tag" title={'查看任务 · ' + task.title} onClick={() => inspect(task.id)}>
+    <Action className="sat-tag" title={'查看任务 · ' + task.title} onClick={() => inspect(task.id)}>
       <Glyph name="任务" />
       <span>{task.title}</span>
-    </button>
+    </Action>
   )
   if (task && m.from === 'system' && m.text.startsWith(task.title + ' · ')) {
     const note = m.text.slice(task.title.length + 3)

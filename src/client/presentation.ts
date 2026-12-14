@@ -3,7 +3,7 @@ import type { Task, Member, Row, Team } from '../shared/schema.ts'
 type Phase = Pick<Task, 'phase' | 'approved'>
 const labels = {
   blocked: '等待依赖',
-  ready: '已就绪',
+  ready: '排队中',
   waiting: '待输入',
   review: '待验收',
   done: '已完成',
@@ -90,4 +90,42 @@ export function linkPreview(from: LinkTask, to: LinkTask, messages: readonly Pos
     return { label: '前置交付', sender: from.sid, receiver: to.sid, text: from.result, at: update?.at }
   if (update) return { label: '任务动态', sender: 'system', receiver: '', text: update.text, at: update.at }
   return { label: '依赖', sender: from.sid, receiver: to.sid, text: '暂无关联消息', at: undefined }
+}
+
+type SummaryTask = Pick<Task, 'sid' | 'id' | 'phase' | 'result' | 'started'>
+export function nodeMessage(tasks: readonly SummaryTask[], posts: readonly Post[]) {
+  const sid = tasks[0]?.sid
+  const ids = new Set(tasks.map((t) => t.id))
+  const latest = posts.findLast(
+    (m) =>
+      m.from !== 'system' &&
+      !!m.text.trim() &&
+      (m.task ? ids.has(m.task) : !!sid && (m.from === sid || m.to === sid)),
+  )
+  if (latest) {
+    const receipt = latest.text.match(/^收到团队回执[：:，,][\s\S]*?交付文本为[：:]\s*([\s\S]+)/)
+    return {
+      label: latest.from === sid ? '发出' : latest.to === sid ? '收到' : '关联消息',
+      text: receipt?.[1]?.replaceAll('**', '') ?? latest.text,
+      at: latest.at,
+    }
+  }
+  const update = posts.findLast((m) => m.from === 'system' && ids.has(m.task))
+  const finished = tasks
+    .filter((t) => t.phase === 'done' && t.result.trim())
+    .sort((a, b) => b.started - a.started)[0]
+  if (finished && (!update || update.task === finished.id))
+    return { label: '交付', text: finished.result, at: update?.at }
+  return update
+    ? { label: '动态', text: update.text, at: update.at }
+    : { label: '消息', text: '暂无关联消息', at: undefined }
+}
+export function actionable(a: Pick<Task, 'phase' | 'approved' | 'vacancy'>) {
+  return (
+    needsPlan(a) ||
+    a.phase === 'review' ||
+    a.phase === 'waiting' ||
+    a.phase === 'unknown' ||
+    (a.phase === 'blocked' && !!a.vacancy)
+  )
 }

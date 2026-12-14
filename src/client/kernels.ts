@@ -77,3 +77,58 @@ export function agentRows(
     }),
   ]
 }
+
+export function providerOption(
+  provider: { id: string; name: string },
+  groups?: readonly ModelProviderGroup[],
+) {
+  const label = kernelName(provider.id, provider.name)
+  const models = groups?.find((g) => g.id === provider.id)?.models
+  return {
+    id: provider.id,
+    provider: provider.id,
+    label,
+    detail: models?.length ? models.length + ' 个模型 · ' + models[0]!.name : undefined,
+    caption: provider.id.startsWith('acp-') && engine(provider.id) !== 'dsh' ? '' : provider.name,
+  }
+}
+
+export function modelDetail(model: ModelProviderGroup['models'][number]) {
+  const text = model.badge?.text
+  const badge = typeof text === 'string' ? text : text?.zh || text?.en
+  const levels = model.reasoning?.efforts.map((e) => e.name || e.id).join(' / ')
+  return (
+    [
+      badge,
+      levels ? '推理 · ' + levels : model.reasoning ? '推理' : undefined,
+      model.description !== model.name ? model.description : undefined,
+    ]
+      .filter(Boolean)
+      .join(' · ') || '未声明额外能力'
+  )
+}
+
+export function modelChoices(groups: readonly ModelProviderGroup[]) {
+  // Interleave the first choice for each engine before listing extra models.
+  // Even a very large OpenCode catalog cannot bury the other agents.
+  return groups
+    .flatMap((group) =>
+      group.models.map((model, order) => {
+        const agent = providerOption(group)
+        const provider = model.id.includes('/') ? model.id.split('/')[0] : agent.caption
+        const caption =
+          provider && !model.name.includes(provider) ? provider + ' · ' + model.name : model.name
+        const detail = modelDetail(model)
+        return {
+          id: JSON.stringify([group.id, model.id]),
+          provider: group.id,
+          model: model.id,
+          order,
+          caption,
+          detail,
+          label: [...new Set([agent.label, model.name, model.id, detail])].join(' · '),
+        }
+      }),
+    )
+    .sort((a, b) => a.order - b.order)
+}

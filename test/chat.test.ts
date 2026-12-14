@@ -201,3 +201,18 @@ test('compact cards retain a gap for parallel branches and room for the join', (
     assert.ok(vertical ? qa.y >= front.y + card.height + 20 : qa.x >= front.x + card.width + 20)
   }
 })
+
+test('team member provider preference persists independently of existing members and requires owner', () => {
+  const { s, c, create } = setup()
+  const t = create('auto')
+  const before = structuredClone(t.members)
+  c.providers.push({ id: 'acp-pi', name: 'Pi' })
+  const set = { action: 'memberProvider', team: t.id, provider: 'acp-pi' } as const
+  assert.throws(() => applyCommand(s, c, set, 'lead'), /所有者/)
+  assert.throws(() => applyCommand(s, c, { ...set, provider: 'unknown' }), /不可用/)
+  applyCommand(s, c, set)
+  assert.equal(state.parse(s).teams[0]?.memberProvider, 'acp-pi')
+  assert.deepEqual(before, t.members)
+  applyCommand(s, c, { action: 'memberProvider', team: t.id })
+  assert.equal(t.memberProvider, undefined)
+})

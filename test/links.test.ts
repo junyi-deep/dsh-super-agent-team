@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dependencyLayout } from '../src/client/layout.ts'
-import { linkPreview } from '../src/client/presentation.ts'
+import { dependencyLayout, memberGraph } from '../src/client/layout.ts'
+import { linkPreview, nodeMessage } from '../src/client/presentation.ts'
 
 const first = { id: 'api', sid: 'codex', phase: 'done', result: 'ready', created: 10, started: 14 } as const
 const last = { ...first, id: 'join', sid: 'pi', created: 11 }
@@ -64,4 +64,42 @@ test('edges skipping a layer follow Dagre routing with continuous slopes', () =>
       for (const n of [i, i + 1])
         assert.ok(Math.abs(coords[n - 2]! + coords[n + 2]! - 2 * coords[n]!) < 0.00001)
   }
+})
+
+test('member nodes retain every task, reserve four rows and separate missing seats', () => {
+  const jobs = Array.from({ length: 6 }, (_, i) => ({
+    ...first,
+    id: 't' + i,
+    deps: i ? ['t' + (i - 1)] : [],
+    created: i,
+  }))
+  const join = { ...last, deps: ['t0', 't4'] }
+  const tasks = [...jobs, join, { ...join, id: 'x', sid: '' }, { ...join, id: 'y', sid: '' }]
+  const { nodes, pairs } = memberGraph(tasks, new Set(['session:codex']))
+  assert.equal(nodes.size, 4)
+  const source = nodes.get('session:codex')!
+  assert.equal(source.tasks.length, 6)
+  assert.equal(source.height, 68 + 3 * 29 + 64)
+  assert.equal(source.deps.length, 0)
+  assert.equal(pairs.get(source.id)?.get('session:pi')?.length, 2)
+  for (const vertical of [true, false]) {
+    const graph = dependencyLayout([...nodes.values()], vertical)
+    for (const a of nodes.values())
+      for (const b of nodes.values()) {
+        if (a === b) continue
+        const x = graph.positions.get(a.id)!,
+          y = graph.positions.get(b.id)!
+        assert.ok(Math.abs(x.x - y.x) >= 208 || x.y + a.height <= y.y || y.y + b.height <= x.y)
+      }
+  }
+})
+test('node preview selects the latest relevant sent or received message and ignores unrelated tasks', () => {
+  const posts = [
+    sent,
+    { ...sent, from: 'pi', to: 'codex', text: 'answer', at: 25 },
+    { ...sent, task: 'other', text: 'old task' },
+  ]
+  assert.equal(nodeMessage([first], posts).text, 'answer')
+  assert.equal(nodeMessage([first], []).text, 'ready')
+  assert.equal(nodeMessage([first], [{ ...sent, task: '', from: 'else', to: 'pi' }]).label, '交付')
 })

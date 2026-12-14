@@ -1,8 +1,8 @@
 import { Choice } from './choice.tsx'
-import { useState, useSyncExternalStore } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { ModelDirectory, ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Adapter } from './panel.tsx'
-import { kernelName, routeFor } from './kernels.ts'
+import { kernelName, modelChoices, routeFor } from './kernels.ts'
 
 type Props = {
   directory: ModelDirectory
@@ -20,8 +20,20 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const current = state.current?.provider ?? ''
+  const choices = useMemo(() => modelChoices(state.groups), [state.groups])
+  const currentKey = JSON.stringify([current, state.current?.model])
+  const selected = choices.find((x) => x.id === currentKey)
   async function change(id: string) {
-    const target = routeFor(state.groups, id)
+    const choice = choices.find((x) => x.id === id)
+    if (!choice) return
+    const model = state.groups
+      .find((g) => g.id === choice.provider)
+      ?.models.find((m) => m.id === choice.model)
+    const target = routeFor(state.groups, choice.provider, {
+      provider: choice.provider,
+      model: choice.model,
+      reasoningEffort: model?.reasoning?.defaultEffort,
+    })
     if (!target || pending || locked) return
     setPending(true)
     setError('')
@@ -42,21 +54,33 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
     <div className="sat-kernel">
       <Choice
         label="选择内核"
-        title={state.error || '选择内核'}
-        value={current}
+        title={state.error || '选择内核与模型 · ' + (selected?.label ?? kernelName(current))}
+        value={currentKey}
         disabled={
           locked ||
           pending ||
           state.status === 'selecting' ||
           state.status === 'loading' ||
-          !state.groups.length
+          (!state.groups.length && !state.failures.length)
         }
         placeholder={current ? kernelName(current) + '（不可用）' : '选择内核'}
         onChange={(id) => void change(id)}
         items={[
-          ...state.groups.map((g) => ({ id: g.id, label: kernelName(g.id, g.name) })),
+          ...choices,
+          ...state.groups
+            .filter((g) => !g.models.length)
+            .map((g) => ({
+              id: g.id + '-empty',
+              disabled: true,
+              provider: g.id,
+              caption: '暂无可用模型',
+              label: kernelName(g.id, g.name) + ' · 暂无可用模型',
+            })),
           ...state.failures.map((g) => ({
             id: g.id + '-failed',
+            provider: g.id,
+            caption: '不可用',
+            detail: g.message,
             disabled: true,
             label: kernelName(g.id, g.name) + '（不可用）',
           })),

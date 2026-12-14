@@ -72,6 +72,7 @@ const task = z.object({
   run: z.string(),
 })
 const team = z.object({
+  memberProvider: id.optional(),
   chatAt: z.number().optional(),
   id,
   wid: id,
@@ -162,6 +163,7 @@ export const actions = [
   'member',
   'remove',
   'mode',
+  'memberProvider',
   'limits',
   'pause',
   'stop',

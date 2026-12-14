@@ -4,7 +4,7 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { TeamRemote, DefaultModel } from '../shared/remote.ts'
 import type { Adapter } from './panel.tsx'
-import { agentRows, kernelName, routeFor, type Health } from './kernels.ts'
+import { agentRows, modelDetail, providerOption, routeFor, type Health } from './kernels.ts'
 
 type Props = {
   remote: TeamRemote
@@ -83,7 +83,7 @@ export function Settings({ remote, adapter, catalog }: Props) {
             value={draft?.provider ?? ''}
             placeholder={draft?.provider ? draft.provider + '（不可用）' : '请选择'}
             onChange={(id) => data && setDraft(routeFor(data.groups, id, data.default))}
-            items={data?.groups.map((g) => ({ id: g.id, label: kernelName(g.id, g.name) })) ?? []}
+            items={data?.groups.map((p) => providerOption(p, data.groups)) ?? []}
           />
         </label>
         <label>
@@ -94,7 +94,14 @@ export function Settings({ remote, adapter, catalog }: Props) {
             value={draft?.model ?? ''}
             placeholder={draft?.model ? draft.model + '（不可用）' : '无可选模型'}
             onChange={(id) => group && setDraft({ provider: group.id, model: id })}
-            items={group?.models.map((m) => ({ id: m.id, label: m.name })) ?? []}
+            items={
+              group?.models.map((m) => ({
+                id: m.id,
+                label: m.name,
+                provider: group.id,
+                detail: modelDetail(m),
+              })) ?? []
+            }
           />
         </label>
         <button className="main" disabled={busy || !dirty || !valid} onClick={() => void save()}>

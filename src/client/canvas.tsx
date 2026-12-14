@@ -1,10 +1,11 @@
+import { Action } from './action.tsx'
 import { Identity, shortTime } from './post.tsx'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { type Team, type Task, type Row, engine, names } from '../shared/schema.ts'
 import { AgentIcon } from './icons.tsx'
 import { Glyph } from './glyph.tsx'
-import { linkPreview, taskState } from './presentation.ts'
-import { card, dependencyLayout } from './layout.ts'
+import { actionable, nodeMessage, linkPreview, taskState } from './presentation.ts'
+import { card, dependencyLayout, memberGraph } from './layout.ts'
 
 type Props = {
   team: Team
@@ -12,22 +13,64 @@ type Props = {
   who: (sid: string) => string
   dir: (wid: string) => string
   inspect: (a: Task, member: boolean, side: boolean) => void
+  approve: (task: Task, side: boolean) => void
   inspectingMember: boolean
   active: string
   toggle?: React.ReactNode
   empty: React.ReactNode
 }
 type Camera = { x: number; y: number; scale: number }
-export function Canvas({ team, row, who, dir, inspect, active, inspectingMember, empty, toggle }: Props) {
+export function Canvas({
+  team,
+  row,
+  who,
+  dir,
+  inspect,
+  approve,
+  active,
+  inspectingMember,
+  empty,
+  toggle,
+}: Props) {
   const frame = useRef<HTMLDivElement>(null)
   const marker = 'sat' + useId().replace(/[^a-z0-9]/gi, '')
   const [size, resize] = useState({ w: 800, h: 500 })
   const [camera, move] = useState<Camera>()
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const [hover, preview] = useState<{ from: string; to: string }>()
-  const topology = JSON.stringify(team.tasks.map(({ id, deps }) => ({ id, deps })))
-  const vertical = size.w < 550
-  const graph = useMemo(() => dependencyLayout(JSON.parse(topology), vertical), [topology, vertical])
+  const [expanded, reveal] = useState(new Set<string>())
+  const { nodes, pairs } = memberGraph(team.tasks, expanded)
+  const topology = JSON.stringify(
+    Array.from(nodes.values(), ({ id, deps, height }) => ({ id, deps, height })),
+  )
+  const [across, down] = useMemo(
+    () =>
+      [dependencyLayout(JSON.parse(topology), false), dependencyLayout(JSON.parse(topology), true)] as const,
+    [topology],
+  )
+  const fit = (g: typeof across) => Math.min(1, size.w / g.width, (size.h - 48) / g.height)
+  const vertical = size.w < 550 || fit(down) > fit(across) + 0.04
+  const graph = vertical ? down : across
+  const everything = Array.from(nodes.keys()).every((id) => expanded.has(id))
+  const previews = useMemo(
+    () =>
+      graph.edges.map(({ from, to }) => {
+        return pairs
+          .get(from)
+          ?.get(to)
+          ?.map(({ source, target }) => ({
+            source,
+            target,
+            message: linkPreview(source, target, team.messages),
+          }))
+          .sort(
+            (a, b) =>
+              Number(b.message.label === '消息') - Number(a.message.label === '消息') ||
+              (b.message.at ?? b.target.created) - (a.message.at ?? a.target.created),
+          )[0]
+      }),
+    [graph, team.tasks, team.messages],
+  )
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => {
       if (entry) resize({ w: entry.contentRect.width, h: entry.contentRect.height })
@@ -44,17 +87,20 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
     scale,
   }
   const { x, y, scale: k } = view
-  const byId = new Map(team.tasks.map((t) => [t.id, t]))
-  const from = hover && byId.get(hover.from),
-    to = hover && byId.get(hover.to)
-  const message = from && to ? linkPreview(from, to, team.messages) : undefined
-  const origin = from && graph.positions.get(from.id),
-    target = to && graph.positions.get(to.id)
+  const info = hover && previews[graph.edges.findIndex((e) => e.from === hover.from && e.to === hover.to)]
+  const from = info?.source,
+    to = info?.target,
+    message = info?.message
+  const origin = hover && graph.positions.get(hover.from),
+    target = hover && graph.positions.get(hover.to)
   const center =
-    origin && target
+    hover && origin && target
       ? {
           x: x + ((origin.x + target.x + card.width) * k) / 2,
-          y: y + ((origin.y + target.y + card.height) * k) / 2,
+          y:
+            y +
+            ((origin.y + target.y + (nodes.get(hover.from)!.height + nodes.get(hover.to)!.height) / 2) * k) /
+              2,
         }
       : undefined
   const tipWidth = Math.min(312, w - 16)
@@ -66,6 +112,7 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
     const el = frame.current!
     function wheel(e: WheelEvent) {
       if (!team.tasks.length) return
+      if (!e.ctrlKey && !e.metaKey && (e.target as Element).closest('.sat-node-tasks[data-scroll]')) return
       e.preventDefault()
       const b = el.getBoundingClientRect()
       if (e.ctrlKey || e.metaKey) zoom(Math.exp(-e.deltaY * 0.01), e.clientX - b.x, e.clientY - b.y)
@@ -97,7 +144,12 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
         if (e.key === 'Home') move(undefined)
       }}
       onPointerDown={(e) => {
-        if (!team.tasks.length || e.button !== 0 || (e.target as Element).closest('button')) return
+        if (
+          !team.tasks.length ||
+          e.button !== 0 ||
+          (e.target as Element).closest('button,.sat-node-tasks[data-scroll]')
+        )
+          return
         preview(undefined)
         drag.current = { id: e.pointerId, x: e.clientX - x, y: e.clientY - y }
         e.currentTarget.setPointerCapture(e.pointerId)
@@ -149,12 +201,14 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
                   />
                 </marker>
               </defs>
-              {graph.edges.map((e) => {
-                const src = byId.get(e.from)!,
-                  dst = byId.get(e.to)!
+              {graph.edges.map((e, i) => {
+                const { source: src, target: dst } = previews[i]!
+                const links = pairs.get(e.from)!.get(e.to)!
                 const hot = hover?.from === e.from && hover.to === e.to
-                const activeLink = hot || active === e.from || active === e.to
-                const running = src.phase === 'running' || dst.phase === 'running'
+                const activeLink = hot || links.some((l) => l.source.id === active || l.target.id === active)
+                const running = links.some(
+                  (l) => l.source.phase === 'running' || l.target.phase === 'running',
+                )
                 const peek = () => preview({ from: e.from, to: e.to })
                 return (
                   <g
@@ -162,7 +216,7 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
                     className="sat-edge"
                     data-hot={activeLink || undefined}
                     data-live={running || undefined}
-                    data-done={src.phase === 'done' || undefined}
+                    data-done={links.every((l) => l.source.phase === 'done') || undefined}
                   >
                     <path d={e.path} className="sat-line-base" markerEnd={'url(#' + marker + ')'} />
                     <path d={e.path} className="sat-flow" pathLength={100} />
@@ -197,73 +251,117 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
                 )
               })}
             </svg>
-            {team.tasks.map((a) => {
-              const pos = graph.positions.get(a.id)!
+            {Array.from(nodes.values(), (group) => {
+              const { id, height, tasks } = group
+              const pos = graph.positions.get(id)!
+              const a = tasks[0]!
               const r = row(a.sid),
                 v = a.vacancy
-              const pending = v && a.phase === 'blocked'
-              const state = taskState(a)
               const workspace = v ? names[v.engine] : r ? dir(r.wid) : '不可用'
               const label = r ? who(a.sid) : v?.role || '会话不可用'
-              const show = (member: boolean) => inspect(a, member, x + (pos.x + card.width / 2) * k > w / 2)
+              const selected = tasks.find((t) => t.id === active)
+              const side = x + (pos.x + card.width / 2) * k > w / 2
+              const decision =
+                tasks.find((t) => t.phase === 'waiting') ??
+                (r?.pending ? (tasks.find((t) => t.phase === 'running') ?? a) : tasks.find(actionable))
+              const shown = expanded.has(id)
+              const toggleMessage = () => {
+                const next = new Set(expanded)
+                if (shown) next.delete(id)
+                else next.add(id)
+                reveal(next)
+              }
+              const note = shown ? nodeMessage(tasks, team.messages) : undefined
               return (
                 <section
                   className="sat-node"
-
-                  data-phase={a.phase}
-                  key={a.id}
-                  data-void={pending || undefined}
-                  data-current={active === a.id || undefined}
+                  key={id}
+                  data-void={!!v || undefined}
+                  data-current={!!selected || undefined}
                   onFocus={(e) => {
-                    if (
-                      !e.currentTarget.matches(':focus-within') ||
-                      !(e.target as Element).matches(':focus-visible')
-                    )
-                      return
+                    if (!(e.target as Element).matches(':focus-visible')) return
                     if (
                       pos.x * k + x < 0 ||
                       (pos.x + card.width) * k + x > w ||
                       pos.y * k + y < 0 ||
-                      (pos.y + card.height) * k + y > h
+                      (pos.y + height) * k + y > h
                     )
                       move({
                         x: w / 2 - (pos.x + card.width / 2) * k,
-                        y: h / 2 - (pos.y + card.height / 2) * k,
+                        y: h / 2 - (pos.y + height / 2) * k,
                         scale: k,
                       })
                   }}
-                  style={{ left: pos.x, top: pos.y, ...card }}
+                  style={{ left: pos.x, top: pos.y, width: card.width, height }}
                 >
-                  <button
-                    className="sat-person"
-                    aria-expanded={!!r && active === a.id && inspectingMember}
-                    onClick={() => show(!!r)}
-                    title={label + ' · ' + workspace}
-                    aria-label={label}
-                  >
-                    {v ? <Glyph name="plus" /> : <AgentIcon agent={engine(r?.provider ?? '')} />}
-                    <span>{label}</span>
-
-                    <Glyph name="down" />
-                  </button>
-                  <button
-                    className="sat-body"
-                    aria-expanded={active === a.id && !inspectingMember}
-                    onClick={() => show(false)}
-                    title={[a.title, state.label, workspace].join(' · ')}
-                    aria-label={[a.title, state.label, workspace].join(' ')}
-                  >
-                    <span
-                      key={state.icon}
-                      className="sat-indicator"
-                      data-icon={state.icon}
-                      title={state.label}
+                  <div className="sat-node-head">
+                    <Action
+                      className="sat-person"
+                      aria-expanded={!!r && !!selected && inspectingMember}
+                      onClick={() => inspect(selected ?? a, !!r, side)}
+                      title={(r ? '查看成员 · ' : '确认分配 · ') + label + ' · ' + workspace}
+                      aria-label={label}
                     >
-                      <Glyph name={state.icon} />
-                    </span>
-                    <strong>{a.title}</strong>
-                    <small title={workspace}>{pending ? '确认分配' : workspace}</small>
-                  </button>
+                      {v ? <Glyph name="plus" /> : <AgentIcon agent={engine(r?.provider ?? '')} />}
+                      <span>{label}</span>
+                      {tasks.length > 1 && <small>{tasks.length}</small>}
+                      <Glyph name="down" />
+                    </Action>
+                    {decision && (
+                      <Action
+                        className="sat-icon sat-approval"
+                        aria-label={'处理审批 · ' + label}
+                        title={'处理审批或待输入 · ' + (r?.pending ? label : decision.title)}
+                        onClick={() => approve(decision, side)}
+                      >
+                        <Glyph name="审批" />
+                      </Action>
+                    )}
+                    <Action
+                      className="sat-icon"
+                      aria-label={(shown ? '隐藏' : '显示') + label + '的最新消息'}
+                      aria-pressed={shown}
+                      onClick={toggleMessage}
+                    >
+                      <Glyph name="消息" />
+                    </Action>
+                  </div>
+                  <div className="sat-node-tasks" data-scroll={tasks.length > 4 || undefined}>
+                    {tasks.map((task) => {
+                      const state = taskState(task)
+                      return (
+                        <Action
+                          key={task.id}
+                          className="sat-body"
+                          data-phase={task.phase}
+                          aria-expanded={task.id === active && !inspectingMember}
+                          onClick={() => inspect(task, false, side)}
+                          title={['查看任务', task.title, state.label, workspace].join(' · ')}
+                          aria-label={[task.title, state.label, workspace].join(' ')}
+                        >
+                          <span key={state.icon} className="sat-indicator" data-icon={state.icon}>
+                            <Glyph name={state.icon} solid />
+                          </span>
+                          <strong>{task.title}</strong>
+                          <small>{v ? '确认分配' : workspace}</small>
+                        </Action>
+                      )
+                    })}
+                  </div>
+                  {note && (
+                    <Action
+                      className="sat-node-note"
+                      onClick={toggleMessage}
+                      title={'点击隐藏最新消息 · ' + note.text.slice(0, 160)}
+                    >
+                      <span>
+                        {note.label}
+                        {note.at ? ' · ' + shortTime(note.at) : ''}
+                        <Glyph name="close" />
+                      </span>
+                      <span>{note.text}</span>
+                    </Action>
+                  )}
                 </section>
               )
             })}
@@ -301,16 +399,16 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
             </div>
           )}
           <div className="sat-zoom">
-            <button aria-label="缩小" onClick={() => zoom(0.85)}>
+            <Action aria-label="缩小" onClick={() => zoom(0.85)}>
               −
-            </button>
-            <button title="恢复布局" onClick={() => move(undefined)}>
+            </Action>
+            <Action title="恢复布局" onClick={() => move(undefined)}>
               {Math.round(k * 100)}%
-            </button>
-            <button aria-label="放大" onClick={() => zoom(1 / 0.85)}>
+            </Action>
+            <Action aria-label="放大" onClick={() => zoom(1 / 0.85)}>
               +
-            </button>
-            <button
+            </Action>
+            <Action
               aria-label="显示全图"
               onClick={() => {
                 const f = Math.max(0.01, Math.min(w / graph.width, (h - 48) / graph.height, 1))
@@ -318,7 +416,17 @@ export function Canvas({ team, row, who, dir, inspect, active, inspectingMember,
               }}
             >
               <Glyph name="fit" />
-            </button>
+            </Action>
+            <Action
+              aria-label={everything ? '隐藏全部节点消息' : '显示全部节点消息'}
+              aria-pressed={everything}
+              onClick={() => {
+                move(undefined)
+                reveal(everything ? new Set() : new Set(nodes.keys()))
+              }}
+            >
+              <Glyph name="消息" />
+            </Action>
             {toggle}
           </div>
         </>

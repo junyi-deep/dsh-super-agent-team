@@ -26,7 +26,7 @@ import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/clie
 import { Panel, type Adapter } from './panel.tsx'
 
 export const name = 'super-agent-team-client'
-export const inject = ['slots', 'remote', 'uiWorkspace', 'sessions']
+export const inject = ['slots', 'remote', 'uiWorkspace', 'sessions', 'uiSession']
 export async function apply(ctx: Context) {
   await ctx.remote.$mount(contribution)
   ctx.inject(['remote.superAgentTeam'], (scope) => {
@@ -39,6 +39,16 @@ export async function apply(ctx: Context) {
       })
     })
     const adapter = () => acp
+    let catalog: import('./panel.tsx').Props['catalog'] = async () => []
+    scope.inject(['remote.models'], (child) => {
+      catalog = async () => {
+        const result = await child.remote.models.catalog()
+        return result.ok ? result.value.groups : []
+      }
+      child.effect(() => () => {
+        catalog = async () => []
+      })
+    })
     scope.inject(['remote.models'], (child) =>
       child.slots.inject('settings.section', () =>
         child.slots.register(
@@ -145,6 +155,12 @@ export async function apply(ctx: Context) {
           return (
             <SplitView key={sessionId} sessionId={sessionId} running={running} failed={failed}>
               <Panel
+                catalog={catalog}
+                decisionHost={{
+                  sessions: scope.sessions as unknown as ISessions,
+                  pending: scope.uiSession.pendingInteractions,
+                  owner: sessionId,
+                }}
                 start={start}
                 adapter={adapter}
                 key={sessionId}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentRows, kernelName, routeFor } from '../src/client/kernels.ts'
+import { agentRows, kernelName, routeFor, modelChoices, providerOption } from '../src/client/kernels.ts'
 
 const groups = [
   { id: 'account', name: 'Account', models: [{ id: 'native', name: 'Native' }] },
@@ -50,4 +50,32 @@ test('settings distinguish unavailable, unconfigured and unknown agents and pref
   assert.equal(rows.find((r) => r.id === 'acp-codex')?.status, '未配置')
   assert.equal(agentRows([], undefined, false, '—')[1]?.status, '适配器未连接')
   assert.equal(agentRows([], undefined, true, '—')[1]?.status, '状态未知')
+})
+
+test('model menu preserves exact provider/model pairs, provider badges and reasoning levels', () => {
+  const rows = modelChoices([
+    ...groups,
+    {
+      id: 'acp-pi',
+      name: 'Pi',
+      models: [
+        {
+          id: 'kimi/k2',
+          name: 'K2',
+          description: 'vision',
+          badge: { tone: 'success', text: 'new' },
+          reasoning: { efforts: [{ id: 'hi', name: 'High' }] },
+        },
+      ],
+    },
+  ])
+  assert.deepEqual(
+    rows.map((r) => r.model),
+    ['native', 'one', 'kimi/k2', 'two'],
+  )
+  assert.equal(rows[2]?.provider, 'acp-pi')
+  assert.equal(rows[2]?.caption, 'kimi · K2')
+  assert.equal(rows[2]?.detail, 'new · 推理 · High · vision')
+  assert.equal(rows[0]?.detail, '未声明额外能力')
+  assert.equal(providerOption({ id: 'acp-pi', name: 'Pi' }).caption, '')
 })

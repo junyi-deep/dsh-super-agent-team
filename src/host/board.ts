@@ -262,6 +262,18 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
     return m
   }
   switch (q.action) {
+    case 'memberProvider': {
+      admin()
+      if (!q.provider) delete t.memberProvider
+      else {
+        need(
+          c.providers.some((p) => p.id === q.provider),
+          '该内核已不可用，请重新选择',
+        )
+        t.memberProvider = q.provider
+      }
+      break
+    }
     case 'plan': {
       admin()
       need(q.revision !== undefined, '请先核对当前计划')

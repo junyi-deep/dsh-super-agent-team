@@ -1,11 +1,16 @@
+import { PendingCard, type DecisionHost } from './approval.tsx'
+import { Action, Disclosure } from './action.tsx'
 import { Post } from './post.tsx'
 import { roundTasks } from './layout.ts'
 import { Canvas } from './canvas.tsx'
-import type { ModelCatalogSelection } from '@deepseek-ai/dsh-api-settings-controller/types'
-import type { Health } from './kernels.ts'
+import type {
+  ModelCatalogSelection,
+  ModelProviderGroup,
+} from '@deepseek-ai/dsh-api-settings-controller/types'
+import { providerOption, type Health } from './kernels.ts'
 import { Choice } from './choice.tsx'
 import type { TeamRemote } from '../shared/remote.ts'
-import { useEffect, useLayoutEffect, useState, useRef } from 'react'
+import { useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore } from 'react'
 import {
   type Command,
   type Child,
@@ -35,13 +40,15 @@ export type Adapter = {
   ) => Promise<Reply<{ nativeCommands?: { commands: { name: string; description: string }[] } }>>
 }
 export type Props = {
+  catalog: () => Promise<readonly ModelProviderGroup[]>
+  decisionHost: DecisionHost
   start: (team?: string) => boolean
   adapter: () => Adapter | undefined
   sid: string
   remote: TeamRemote
   open: (sid: string) => void
 }
-type Flyout = '任务' | '成员' | '消息' | '审批' | '设置' | '执行会话' | '任务详情' | ''
+type Flyout = '任务' | '成员' | '消息' | '审批' | '设置' | '执行会话' | '任务详情' | '会话请求' | ''
 const buttonLabel = (button: HTMLButtonElement) =>
   button.getAttribute('aria-label') || button.textContent || ''
 const picked = new Map<string, string>()
@@ -66,7 +73,7 @@ function Children({ sid, query, open }: { sid: string; query: Run; open: Props['
     <>
       <div className="sat-section">
         <h3>原生子代理 {rows?.length}</h3>
-        <button
+        <Action
           className="sat-icon"
           title="刷新目录"
           aria-label="刷新目录"
@@ -74,7 +81,7 @@ function Children({ sid, query, open }: { sid: string; query: Run; open: Props['
           onClick={() => reload(counter + 1)}
         >
           <Glyph name={reading ? 'running' : 'refresh'} />
-        </button>
+        </Action>
       </div>
       {!rows?.length && <small>{reading ? '读取中…' : rows ? '暂无子代理记录' : '读取失败，请重试'}</small>}
       {rows?.map((r) => {
@@ -93,10 +100,10 @@ function Children({ sid, query, open }: { sid: string; query: Run; open: Props['
           ' · ' +
           (r.activity === 'inactive' ? '未运行' : r.activity === 'running' ? '运行中' : r.activity)
         return (
-          <button
+          <Action
             className="link sat-child"
             key={r.parent + r.id}
-            title={label}
+            title={'查看原生子代理 · ' + label}
             aria-label={label}
             disabled={r.mode !== 'one-shot' && r.mode !== 'continuable'}
             onClick={() => open(r.id)}
@@ -105,7 +112,7 @@ function Children({ sid, query, open }: { sid: string; query: Run; open: Props['
             <Glyph name={r.mode === 'one-shot' ? 'lock' : r.mode === 'continuable' ? 'chat' : 'unknown'} />
             <span>{r.label}</span>
             <Glyph name={r.activity === 'running' ? 'running' : 'idle'} />
-          </button>
+          </Action>
         )
       })}
     </>
@@ -148,7 +155,7 @@ function MessageList({ last, children }: { last?: string; children: React.ReactN
         {children}
       </div>
       {away && (
-        <button
+        <Action
           className="sat-icon sat-latest"
           title="跳到最新消息"
           aria-label="跳到最新消息"
@@ -158,7 +165,7 @@ function MessageList({ last, children }: { last?: string; children: React.ReactN
           }}
         >
           <Glyph name="down" />
-        </button>
+        </Action>
       )}
     </div>
   )
@@ -202,7 +209,7 @@ function Binding({ adapter, row }: { adapter: Props['adapter']; row: Row }) {
   }
   return (
     <>
-      <button
+      <Action
         className="sat-icon"
         aria-label="绑定与指令"
         title="绑定与指令"
@@ -211,12 +218,12 @@ function Binding({ adapter, row }: { adapter: Props['adapter']; row: Row }) {
         onClick={inspect}
       >
         <Glyph name={reading ? 'running' : 'terminal'} />
-      </button>
+      </Action>
       {detail && <pre style={{ width: '100%' }}>{detail}</pre>}
     </>
   )
 }
-export function Panel({ sid, remote, open, adapter, start }: Props) {
+export function Panel({ sid, remote, open, adapter, start, decisionHost, catalog }: Props) {
   const [s, set] = useState<Snapshot>()
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
@@ -225,7 +232,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
   const [tab, page] = useState<Flyout>('')
   const [focus, expand] = useState('')
   const [left, place] = useState(false)
-  const [all, showAll] = useState(false)
+  const [all, showAll] = useState(true)
 
   const [wide, setWide] = useState(false)
   const [options, setOptions] = useState(false)
@@ -249,10 +256,29 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
   useEffect(() => {
     if (tab && !modal)
       root.current?.querySelector<HTMLButtonElement>('.sat-fly .sat-close')?.focus({ preventScroll: true })
-  }, [tab, tab === '执行会话' || tab === '任务详情' ? focus : ''])
+  }, [tab, tab === '执行会话' || tab === '任务详情' || tab === '会话请求' ? focus : ''])
 
   const [modal, edit] = useState<Modal>()
 
+  const [groups, remember] = useState<readonly ModelProviderGroup[]>([])
+  const wantCatalog = tab === '设置' || modal?.type === 'spawn' || modal?.type === 'handoff'
+  useEffect(() => {
+    if (!wantCatalog) return
+    let live = true
+    void catalog()
+      .then((list) => {
+        if (live) remember(list)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [wantCatalog, catalog])
+  const { pending } = decisionHost
+  const interactions = useSyncExternalStore(
+    (fn) => pending.subscribe(fn),
+    () => pending.getSnapshot(),
+  )
   const [target, address] = useState('')
   const seq = useRef(0)
   const sending = useRef(false)
@@ -341,6 +367,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
           approve: '已批准',
           plan: '计划已批准',
           limits: '限制已保存',
+          memberProvider: '新成员默认内核已更新',
           message: '消息已发送',
           member: '成员已更新',
           pause: q.flag ? '已暂停派发' : '已恢复派发',
@@ -366,7 +393,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
     teams.find((t) => t.id === picked.get(wid)) ??
     teams.find((t) => t.leader === sid) ??
     teams[0]
-  useEffect(() => showAll(false), [t?.id, t?.chatAt])
+  useEffect(() => showAll(true), [t?.id, t?.chatAt])
   useEffect(() => {
     address('')
     compose('')
@@ -380,10 +407,12 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
     return (
       <div className="sat" role="status">
         {readError || '正在读取工作区…'}
-        {readError && <button onClick={() => void refresh()}>重试</button>}
+        {readError && <Action onClick={() => void refresh()}>重试</Action>}
       </div>
     )
-  const { data, sessions, workspaces } = s
+  const { data, workspaces } = s
+  const waiting = new Set<string>(interactions.keys())
+  const sessions = s.sessions.map((r) => (!r.pending && waiting.has(r.id) ? { ...r, pending: 1 } : r))
   const row = (id: string) => sessions.find((r) => r.id === id)
   const dir = (id: string) => workspaces.find((w) => w.id === id)?.title ?? '不可用'
   const select = (id: string) => {
@@ -445,15 +474,15 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
     const expanded = expandedMember === r.id
     return (
       <div className="sat-item sat-member" key={'member:' + r.id}>
-        <button
+        <Action
           className="link sat-name"
-          title={r.title + ' · ' + info}
+          title={'打开会话 · ' + r.title + ' · ' + info}
           disabled={r.archived}
           onClick={() => open(r.id)}
         >
           <AgentIcon agent={e} />
           <span>{r.title}</span>
-        </button>
+        </Action>
         {role && <small title={role}>{role}</small>}
         <span
           className="sat-indicator"
@@ -468,7 +497,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             }
           />
         </span>
-        <button
+        <Action
           className="sat-icon sat-options"
           aria-expanded={expanded}
           title="管理会话"
@@ -476,48 +505,48 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
           onClick={() => more(expanded ? '' : r.id)}
         >
           <Glyph name="down" />
-        </button>
+        </Action>
         {expanded && (
           <div className="sat-actions">
             <small>{info}</small>
             {m && (
               <>
-                <button
+                <Action
                   className="sat-icon"
                   title={paused ? '恢复队列' : '暂停队列'}
                   aria-label={paused ? '恢复队列' : '暂停队列'}
                   onClick={() => cmd({ action: 'queue', sid: r.id, flag: !paused })}
                 >
                   <Glyph name={paused ? 'play' : 'pause'} />
-                </button>
-                <button
+                </Action>
+                <Action
                   className="sat-icon"
                   title="编辑成员"
                   aria-label="编辑成员"
                   onClick={() => form('member', r.id)}
                 >
                   <Glyph name="edit" />
-                </button>
-                <button
+                </Action>
+                <Action
                   className="sat-icon danger"
                   title="移除成员"
                   aria-label="移除成员"
                   onClick={() => form('remove', r.id)}
                 >
                   <Glyph name="remove" />
-                </button>
+                </Action>
               </>
             )}
             {!r.archived && <Binding adapter={adapter} row={r} />}
             {!r.archived && (
-              <button
+              <Action
                 className="sat-icon"
                 title="交接"
                 aria-label="交接"
                 onClick={() => form('handoff', r.id)}
               >
                 <Glyph name="handoff" />
-              </button>
+              </Action>
             )}
           </div>
         )}
@@ -540,37 +569,38 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             aria-label={state.label}
             data-icon={state.icon}
           >
-            <Glyph name={state.icon} />
+            <Glyph name={state.icon} solid />
           </span>
-          <button
+          <Action
             className="link sat-grow sat-title"
+            title={(a.id === focus ? '收起' : '展开') + '任务详情 · ' + a.title}
             aria-expanded={a.id === focus}
             onClick={() => (tab === '任务详情' ? dismiss() : expand(a.id === focus ? '' : a.id))}
           >
             <span>{a.title}</span>
             <Glyph name="down" />
-          </button>
-          <button
+          </Action>
+          <Action
             className="link sat-assignee"
-            title={who(a.sid)}
+            title={'打开执行会话 · ' + who(a.sid)}
             disabled={!row(a.sid)}
             onClick={() => open(a.sid)}
           >
             <AgentIcon agent={engine(row(a.sid)?.provider ?? '')} />
             <span>{a.vacancy?.role ?? who(a.sid)}</span>
-          </button>
+          </Action>
           <div className="sat-decide">
             {!vacancy && needsPlan(a) && (
-              <button disabled={busy} onClick={() => action('approve')}>
+              <Action disabled={busy} onClick={() => action('approve')}>
                 批准
-              </button>
+              </Action>
             )}
             {a.phase === 'review' && (
               <>
-                <button onClick={() => form('reject', a.id)}>退回</button>
-                <button className="main" disabled={busy} onClick={() => action('approve')}>
+                <Action onClick={() => form('reject', a.id)}>退回</Action>
+                <Action className="main" disabled={busy} onClick={() => action('approve')}>
                   通过
-                </button>
+                </Action>
               </>
             )}
             {['failed', 'unknown', 'cancelled'].includes(a.phase) && (
@@ -583,19 +613,21 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             <strong>缺少「{vacancy.role}」会话</strong>
             <p>建议使用 {names[vacancy.engine]}。只阻塞本任务及其后续依赖。</p>
             <div className="sat-line">
-              <button className="main" onClick={() => form('spawn', a.id)}>
+              <Action className="main" onClick={() => form('spawn', a.id)}>
                 创建并分配
-              </button>
-              <button onClick={() => form('member', a.id)}>引用已有会话</button>
-              <button onClick={() => form('assign', a.id)}>改派给成员</button>
+              </Action>
+              <Action onClick={() => form('member', a.id)}>引用已有会话</Action>
+              <Action onClick={() => form('assign', a.id)}>改派给成员</Action>
             </div>
           </div>
         )}
-        {a.phase === 'waiting' && <button onClick={() => open(a.sid)}>前往原生审批</button>}
+        {(a.phase === 'waiting' || (a.phase === 'running' && !!row(a.sid)?.pending)) &&
+          tab === '任务详情' &&
+          a.sid && <PendingCard key={a.sid} id={a.sid} host={decisionHost} open={() => open(a.sid)} />}
         {(focus === a.id || tab === '任务详情') && (
           <div className="sat-details">
             <details className="sat-meta">
-              <summary>执行信息</summary>
+              <Disclosure title="执行信息">执行信息</Disclosure>
               <small>
                 {reviewNames[a.review]} · 优先级 {a.priority} · 尝试 {a.attempt} 次 · 写入{' '}
                 {a.files.join('，') || '未声明'}
@@ -609,7 +641,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             {a.result && <pre>{a.result}</pre>}
             {a.proof && (
               <details>
-                <summary>工具输出摘录</summary>
+                <Disclosure title="工具输出摘录">工具输出摘录</Disclosure>
                 <pre>{a.proof}</pre>
               </details>
             )}
@@ -618,17 +650,17 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                 <IconAction label="修改分工与依赖" name="关系" onClick={() => form('assign', a.id)} />
               )}
               {ready && (
-                <button
+                <Action
                   disabled={a.priority >= 999}
                   onClick={() => cmd({ action: 'priority', priority: a.priority + 1, task: a.id })}
                 >
                   提高优先级
-                </button>
+                </Action>
               )}
               {!['done', 'failed', 'cancelled'].includes(a.phase) && (
-                <button onClick={() => action('interrupt')}>
+                <Action onClick={() => action('interrupt')}>
                   {a.phase === 'running' ? '中断' : '取消任务'}
-                </button>
+                </Action>
               )}
             </div>
           </div>
@@ -653,7 +685,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
   }
   const waitingPlan =
     !!t && data.jobs.some((j) => j.tid === t.id && j.plan && ['queued', 'sent'].includes(j.phase))
-  const tools: Flyout[] = ['成员', '消息', '审批', '设置']
+  const tools: Flyout[] = ['成员', '任务', '消息', '审批', '设置']
   return (
     <div
       className="sat sat-map"
@@ -737,19 +769,19 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             <div className="sat-tools">
               {t &&
                 tools.map((label) => (
-                  <button
+                  <Action
                     key={label}
                     aria-label={label}
-                    title={label}
+                    title={(label === tab ? '收起' : '打开') + label + (label === '任务' ? '列表' : '')}
                     aria-expanded={label === tab}
                     onClick={() => (label === tab ? dismiss() : show(label))}
                   >
-                    <Glyph name={label as '成员' | '消息' | '审批' | '设置'} />
+                    <Glyph name={label as '成员' | '任务' | '消息' | '审批' | '设置'} />
 
                     {label === '审批' && count > 0 && <b>{count}</b>}
-                  </button>
+                  </Action>
                 ))}
-              <button
+              <Action
                 className="main"
                 aria-label={t && t.leader !== sid ? '发起新编排' : '对话编排'}
                 title={
@@ -762,27 +794,27 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
               >
                 <Glyph name="chat" />
                 <span>{t && t.leader !== sid ? '发起新编排' : '对话编排'}</span>
-              </button>
+              </Action>
             </div>
           )}
         </header>
         {readError && (
           <div className="sat-error" role="alert" tabIndex={-1}>
             {readError}
-            <button onClick={() => void refresh()}>重试</button>
+            <Action onClick={() => void refresh()}>重试</Action>
           </div>
         )}
         {error && (
           <div className="sat-error" role="alert" tabIndex={-1}>
             {error}
-            <button onClick={() => warn('')}>关闭</button>
+            <Action onClick={() => warn('')}>关闭</Action>
           </div>
         )}
         {!wid && <p>请从工作区的主会话打开编排。</p>}
         {modal ? (
           <Editor
             key={modal.type}
-            {...{ modal, s, t, sid, wid, run, query, open, select, busy }}
+            {...{ modal, s, t, sid, wid, run, query, open, select, busy, groups }}
             close={(saved) => {
               if (!saved) warn('')
               edit(undefined)
@@ -793,10 +825,10 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             <Glyph name="关系" />
             <h3>想让团队一起完成什么？</h3>
             <p>在下方发送「编排：前后端一起完成登录联调，再独立验收」。</p>
-            <button className="main" onClick={begin}>
+            <Action className="main" onClick={begin}>
               从对话开始
-            </button>
-            <button onClick={() => form('team')}>手动建队</button>
+            </Action>
+            <Action onClick={() => form('team')}>手动建队</Action>
           </div>
         ) : (
           <div
@@ -813,16 +845,20 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
               dir={dir}
               who={who}
               inspectingMember={tab === '执行会话'}
+              approve={(a, side) => {
+                expand(a.id)
+                show(row(a.sid)?.pending || a.phase === 'waiting' ? '会话请求' : '任务详情', side)
+              }}
               active={tab === '任务详情' || tab === '执行会话' ? focus : ''}
               toggle={
                 recent.length === tasks.length ? undefined : (
-                  <button
+                  <Action
                     title={all ? '聚焦最新一轮和未结束任务' : '展开所有历史任务'}
                     onClick={() => showAll(!all)}
                   >
                     <Glyph name={all ? 'focus' : 'history'} />
                     <span>{all ? '聚焦本轮' : '全部 ' + tasks.length + ' 项'}</span>
-                  </button>
+                  </Action>
                 )
               }
               inspect={(a, person, side) => {
@@ -837,14 +873,14 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                   <Glyph name="关系" />
                   <h3>{waitingPlan ? '正在规划…' : '从对话生成任务图'}</h3>
                   <p>{t.goal || '描述目标，AI 会匹配执行者和前置任务。'}</p>
-                  <button onClick={begin}>输入要求</button>
+                  <Action onClick={begin}>输入要求</Action>
                   {t.goal && t.leader && t.mode !== 'manual' && (
-                    <button
+                    <Action
                       disabled={busy || waitingPlan || t.paused}
                       onClick={() => cmd({ action: 'propose' })}
                     >
                       按团队目标规划
-                    </button>
+                    </Action>
                   )}
                 </div>
               }
@@ -852,29 +888,46 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
             {tab && (
               <div
                 className={'sat-dock' + (left ? ' sat-left' : '') + (wide ? ' sat-wide' : '')}
-                key={tab + (tab === '执行会话' || tab === '任务详情' ? focus : '')}
+                key={tab + (tab === '执行会话' || tab === '任务详情' || tab === '会话请求' ? focus : '')}
               >
                 <aside className="sat-fly sat-page" role="dialog" aria-label={tab}>
                   <div className="sat-fly-head">
                     <strong>{tab}</strong>
                     {tab === '消息' && <small>{t.messages.length}</small>}
-                    <button
+                    <Action
                       className="sat-icon"
                       aria-label={wide ? '还原面板' : '放大面板'}
                       title={wide ? '还原面板' : '放大面板'}
                       onClick={() => setWide(!wide)}
                     >
                       <Glyph name={wide ? 'restore' : 'fit'} />
-                    </button>
-                    <button
+                    </Action>
+                    <Action
                       className="sat-close sat-icon"
                       title="关闭面板"
                       aria-label="关闭面板"
                       onClick={dismiss}
                     >
                       <Glyph name="close" />
-                    </button>
+                    </Action>
                   </div>
+                  {tab === '会话请求' && current && (
+                    <>
+                      <strong>
+                        {who(current.sid)} · {person && dir(person.wid)}
+                      </strong>
+                      {person?.pending || current.phase === 'waiting' ? (
+                        <PendingCard
+                          key={current.sid}
+                          id={current.sid}
+                          host={decisionHost}
+                          open={() => open(current.sid)}
+                        />
+                      ) : (
+                        <p>此会话已没有待处理的请求。</p>
+                      )}
+                    </>
+                  )}
                   {tab === '任务详情' && current && (
                     <>
                       {task(current)}
@@ -917,7 +970,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                       {tasks
                         .filter((a) => a.sid === person.id)
                         .map((a) => (
-                          <button
+                          <Action
                             key={a.id}
                             className="link sat-owned"
                             title={a.title + ' · ' + taskState(a).label}
@@ -927,9 +980,9 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                               show('任务详情', left)
                             }}
                           >
-                            <Glyph name={taskState(a).icon} />
+                            <Glyph name={taskState(a).icon} solid />
                             <span>{a.title}</span>
-                          </button>
+                          </Action>
                         ))}
                     </>
                   )}
@@ -945,30 +998,31 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                           )}
                         </div>
                         {t.leader && t.mode !== 'manual' && (
-                          <button disabled={busy || t.paused} onClick={() => cmd({ action: 'propose' })}>
+                          <Action disabled={busy || t.paused} onClick={() => cmd({ action: 'propose' })}>
                             请主代理规划
-                          </button>
+                          </Action>
                         )}
                         {tasks.some(needsPlan) && (
-                          <button onClick={() => cmd({ action: 'plan', revision: data.revision })}>
+                          <Action onClick={() => cmd({ action: 'plan', revision: data.revision })}>
                             批准当前计划
-                          </button>
+                          </Action>
                         )}
-                        {!!tasks.length && <button onClick={() => form('wait')}>等待通知</button>}
-                        <button
+                        {!!tasks.length && <Action onClick={() => form('wait')}>等待通知</Action>}
+                        <Action
                           className="main"
+                          title="手动添加任务"
                           disabled={!members.some((m) => m.level === 'work' || m.level === 'manage')}
                           onClick={() => form('task')}
                         >
                           <Glyph name="plus" />
                           添加任务
-                        </button>
+                        </Action>
                       </div>
                       {!tasks.length && (
                         <div className="sat-empty">
                           <h3>{members.length ? '准备分工' : '先选择协作会话'}</h3>
                           <p>为每项任务指定执行者与验收方式。没有前置依赖的成员可以并行工作。</p>
-                          <button onClick={() => page('成员')}>管理成员</button>
+                          <Action onClick={() => page('成员')}>管理成员</Action>
                         </div>
                       )}
                       {[...tasks].sort((a, b) => b.priority - a.priority || a.created - b.created).map(task)}
@@ -993,7 +1047,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                           session(r)
                         ) : (
                           <div className="sat-item" key={m.sid}>
-                            {m.role} · 不可用<button onClick={() => form('remove', m.sid)}>移除</button>
+                            {m.role} · 不可用<Action onClick={() => form('remove', m.sid)}>移除</Action>
                           </div>
                         )
                       })}
@@ -1008,7 +1062,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                       <MessageList last={t.messages.at(-1)?.id}>
                         {pendingJobs.length > 0 && (
                           <details className="sat-fold">
-                            <summary>投递记录 {pendingJobs.length}</summary>
+                            <Disclosure title="投递记录">投递记录 {pendingJobs.length}</Disclosure>
                             {pendingJobs.map((j) => {
                               const state = {
                                 queued: ['blocked', '排队'],
@@ -1020,9 +1074,9 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                               const [icon, label] = state[j.phase]
                               return (
                                 <details key={j.id}>
-                                  <summary title={label}>
+                                  <Disclosure title={label}>
                                     <Glyph name={icon} /> {who(j.sid)} · {label}
-                                  </summary>
+                                  </Disclosure>
                                   <p>{j.body}</p>
                                 </details>
                               )
@@ -1087,7 +1141,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                         }}
                       >
                         <div className="sat-write">
-                          <button
+                          <Action
                             className="sat-icon"
                             type="button"
                             aria-label={target || linked ? '清除收件人与关联任务' : '收件人与关联任务'}
@@ -1102,7 +1156,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                             }}
                           >
                             <Glyph name={target || linked ? 'close' : options ? 'down' : 'plus'} />
-                          </button>
+                          </Action>
                           <textarea
                             name="body"
                             disabled={busy}
@@ -1118,7 +1172,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                             placeholder={target ? '发送并唤醒…' : '给团队留言…'}
                             required
                           />
-                          <button
+                          <Action
                             type="submit"
                             className="main sat-send"
                             disabled={busy || !draft.trim()}
@@ -1126,7 +1180,7 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                             aria-label={target ? '发送并唤醒' : '发送'}
                           >
                             <Glyph key={target ? 'wake' : 'send'} name={target ? 'wake' : 'send'} />
-                          </button>
+                          </Action>
                         </div>
                         {(options || target || linked) && (
                           <div className="sat-recipients">
@@ -1141,7 +1195,11 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                                 { id: '*', label: '@全员' },
                                 ...members
                                   .filter((m) => m.level !== 'read')
-                                  .map((m) => ({ id: m.sid, label: '@' + who(m.sid) })),
+                                  .map((m) => ({
+                                    id: m.sid,
+                                    label: '@' + who(m.sid),
+                                    provider: row(m.sid)?.provider,
+                                  })),
                               ]}
                             />
                             <Choice
@@ -1165,18 +1223,18 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                     <>
                       <p>{count ? '逐项检查分配或交付内容。' : '暂无待处理事项。'}</p>
                       {tasks.some(needsPlan) && (
-                        <button
+                        <Action
                           className="main"
                           disabled={busy}
                           onClick={() => cmd({ action: 'plan', revision: data.revision })}
                         >
                           批准当前计划
-                        </button>
+                        </Action>
                       )}
                       {approvals.map((r) => (
                         <div key={r.id} className="sat-item">
                           {r.title} · {r.pending} 项待处理
-                          <button onClick={() => open(r.id)}>前往原生审批</button>
+                          <PendingCard id={r.id} host={decisionHost} open={() => open(r.id)} />
                         </div>
                       ))}
                       {decisions.map(task)}
@@ -1187,7 +1245,6 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                       <div className="sat-line">
                         <strong className="sat-grow">团队</strong>
                         <IconAction name="plus" label="新建团队" onClick={() => form('team')} />
-                        <IconAction name="任务" label="全部任务与手动操作" onClick={() => show('任务')} />
                         <IconAction name="edit" label="编辑目标" onClick={() => form('rename')} />
                         <IconAction name="bookmark" label="保存模板" onClick={() => form('template')} />
                         <IconAction
@@ -1219,35 +1276,55 @@ export function Panel({ sid, remote, open, adapter, start }: Props) {
                               { id: '', label: '无' },
                               ...members
                                 .filter((m) => ['manage', 'work'].includes(m.level))
-                                .map((m) => ({ id: m.sid, label: who(m.sid) })),
+                                .map((m) => ({
+                                  id: m.sid,
+                                  label: who(m.sid),
+                                  provider: row(m.sid)?.provider,
+                                })),
                             ]}
                           />
                         </label>
                       </div>
+                      <label>
+                        新成员默认内核
+                        <Choice
+                          label="新成员默认内核"
+                          disabled={busy}
+                          value={t.memberProvider ?? ''}
+                          placeholder="当前内核不可用，请重新选择"
+                          items={[
+                            { id: '', label: '自动 · 按建议或当前会话' },
+                            ...s.providers.map((p) => providerOption(p, groups)),
+                          ]}
+                          onChange={(provider) =>
+                            cmd({ action: 'memberProvider', provider: provider || undefined })
+                          }
+                        />
+                      </label>
                       <p>自主模式允许管理成员直接派发。变更主代理会授予管理权限，原成员保留已有授权。</p>
                       {data.templates.map((x) => (
                         <div key={x.id} className="sat-line">
                           {x.name} · {x.roles.length} 个角色
-                          <button onClick={() => form('forget', x.id)}>删除模板</button>
+                          <Action onClick={() => form('forget', x.id)}>删除模板</Action>
                         </div>
                       ))}
                       <details className="sat-fold">
-                        <summary>团队限制</summary>
+                        <Disclosure title="团队限制">团队限制</Disclosure>
                         <p>已报告 {t.used} token。0 表示不限，未上报的用量无法计入。</p>
                         <LimitsForm limits={t.limits} team={t.id} run={run} />
                       </details>
                       <details className="sat-fold">
-                        <summary>全局限制</summary>
+                        <Disclosure title="全局限制">全局限制</Disclosure>
                         <LimitsForm limits={data.limits} run={run} />
                       </details>
                       <details className="sat-fold">
-                        <summary>停止与解散</summary>
-                        <button className="danger" onClick={() => form('stop')}>
+                        <Disclosure title="停止与解散">停止与解散</Disclosure>
+                        <Action className="danger" onClick={() => form('stop')}>
                           停止团队
-                        </button>
-                        <button className="danger" onClick={() => form('disband')}>
+                        </Action>
+                        <Action className="danger" onClick={() => form('disband')}>
                           解散团队
-                        </button>
+                        </Action>
                       </details>
                     </>
                   )}

@@ -1,3 +1,5 @@
+import { DecisionContext, NativeRequest, usePendingOutlets } from './approval.tsx'
+import { Action } from './action.tsx'
 import type {
   ConversationSessionSlotProps,
   DraftSnapshot,
@@ -52,6 +54,7 @@ function NativeTranscript({
     </TranscriptOnly.Provider>
   )
 }
+const decisionSlots = { widthControls: NativeRequest }
 const slots = { widthControls: NativeTranscript }
 const embedded = {
   variant: 'embedded' as const,
@@ -93,14 +96,32 @@ export function SessionTranscript({
     inputActions.persistDraft()
     return release
   }, [target, bindDraftPersistence, actions, inputActions])
-  return target
-    ? createPortal(
-        <TranscriptOnly.Provider value={true}>
-          {renderFactorySlot('conversation.content', embedded, { slots })}
-        </TranscriptOnly.Provider>,
-        target,
-      )
-    : null
+  const requests = usePendingOutlets()
+  return (
+    <>
+      {requests
+        .filter((r) => r.host.owner === sessionId)
+        .map((r) =>
+          createPortal(
+            <TranscriptOnly.Provider value={true}>
+              <DecisionContext.Provider value={r}>
+                {renderFactorySlot('conversation.content', embedded, { slots: decisionSlots })}
+              </DecisionContext.Provider>
+            </TranscriptOnly.Provider>,
+            r.target,
+            r.sessionRef.sessionId,
+          ),
+        )}
+      {target
+        ? createPortal(
+            <TranscriptOnly.Provider value={true}>
+              {renderFactorySlot('conversation.content', embedded, { slots })}
+            </TranscriptOnly.Provider>,
+            target,
+          )
+        : null}
+    </>
+  )
 }
 
 type Props = { sessionId: string; running: boolean; failed: boolean; children: ReactNode }
@@ -150,7 +171,7 @@ export function SplitView({ sessionId, running, failed, children }: Props) {
   return (
     <div ref={frame} className="sat-split">
       {children}
-      <button
+      <Action
         type="button"
         className="sat-handle"
         aria-label={open ? '收起原生对话' : '展开原生对话'}
@@ -202,7 +223,7 @@ export function SplitView({ sessionId, running, failed, children }: Props) {
           {label}
           <Glyph name="down" />
         </span>
-      </button>
+      </Action>
       {mounted && (
         <section
           ref={outlet}
