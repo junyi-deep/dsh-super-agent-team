@@ -1,0 +1,19 @@
+diff --git a/lib/domain/subagent/external-delegation.js b/lib/domain/subagent/external-delegation.js
+--- a/lib/domain/subagent/external-delegation.js
++++ b/lib/domain/subagent/external-delegation.js
+@@ -120,4 +120,15 @@
+             const chunk = nativeChildResultChunk(update.content);
+             if (pending !== undefined && chunk !== undefined && update.sessionUpdate === 'agent_message_chunk') {
++                // Claude Agent ACP can replay the complete streamed reply as a tool handback.
++                // Only suppress a byte-for-byte replay of this child's own Claude text.
++                if (update.content?.type === 'text') {
++                    if (record(update._meta?.claudeCode))
++                        pending.hasClaudeText = true;
++                    else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
++                        typeof update.messageId === 'string' &&
++                        (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
++                        pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
++                        return undefined;
++                }
+                 // Keep the existing presentation budget before redaction. Once the
+                 // limit is exceeded, discard the whole preview: slicing raw text here
