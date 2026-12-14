@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-适配基线为 **DSH 0.2.3-alpha.4**。首版使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter/tree/v0.2.3-alpha.4.5) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.3.0 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
 
 ## 使用编排
 
@@ -10,34 +10,44 @@
 
 「关系」显示任务依赖和原生子代理。点击依赖节点展开任务，点击会话名称进入原生对话。「消息」默认仅留言，指定接收者才会唤醒对方。按 ⌘ / Ctrl + Enter 提交，Escape 退出编辑。界面使用 yi-ui 的 ChatGPT 风格，随系统偏好减弱动效。
 
-## Tauri 安装
+## 选择版本
 
-Tauri 在启动时会清理部分本地 file: 和 link: 依赖。使用包含已编译产物的 [dist 分支](https://github.com/junyi-deep/dsh-super-agent-team/tree/dist)，将依赖锁定到解析出的 Git 提交。以下命令需要使用与 Tauri 内置核心同版本、指向同一 DSH_HOME 的 CLI。
+先核对宿主内置的 DSH 版本。若已安装 ACP Adapter，升级宿主时请在同一次 `plugin add` 中更新两个插件，以免旧依赖触发兼容性检查。无需使用 `allow-version`。
+
+| DSH 核心 | Super Agent Team | ACP Adapter（可选） |
+| --- | --- | --- |
+| 0.3.0-rc.1 | [v0.3.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.3.0) | 0.3.0-rc.1.4 |
+| 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
+
+旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
+
+## Tauri 与官方 Desktop 安装
+
+Tauri 在启动时会清理部分本地 file: 和 link: 依赖。使用包含已编译产物的 [dist 分支](https://github.com/junyi-deep/dsh-super-agent-team/tree/dist)，将依赖锁定到解析出的 Git 提交。使用与内置核心同版本、指向同一 DSH_HOME 的 CLI。以下示例用于已有的 `tauri` 配置。官方 Desktop 使用 `desktop` 配置，请先启动一次并完全退出应用，再把下方的 `--profile tauri` 换为 `--profile desktop`。仅使用 DSH 原生内核时可省略适配器参数。
 
 ```sh
-dsh plugin --profile tauri add '@zaimokuza/dsh-acp-adapter@0.2.3-alpha.4.5' --save-exact
-dsh plugin --profile tauri add 'github:junyi-deep/dsh-super-agent-team#dist' --save-exact
+dsh plugin --profile tauri add 'github:junyi-deep/dsh-super-agent-team#dist' '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.4' --save-exact
 ```
 
 按下面的 Agent 配置说明合并配置，选「运行与管理 → 重启 Harness」。打开已有会话检查「编排」。如果某个 CLI 在终端可用、在桌面无法启动，检查桌面进程的 PATH、Node 路径和 CLI 的可执行权限。Pi 同时需要能找到 pi 和 pi-acp。
 
 ## Web 安装
 
-使用 Node.js 24.22.3 或同一主版本更新的补丁版本、pnpm 12.6.0 和上述版本的 DSH。先核对目标宿主版本。官方 Desktop 0.2.2-rc.5 与本包不兼容。以下命令以 Web 为例，安装到其他宿主前请确认其实际使用的 DSH_HOME 和配置名称。
+从源码构建需使用 Node.js `^24.22.3 || >=26.13.1` 和 pnpm 12.6.0。也可从 GitHub Release 直接下载插件压缩包，跳到最后一行安装。以下命令以 Web 为例，安装到其他宿主前请确认其实际使用的 DSH_HOME 和配置名称。
 
 ```sh
-git clone https://github.com/junyi-deep/dsh-super-agent-team.git
+git clone --branch v0.3.0 https://github.com/junyi-deep/dsh-super-agent-team.git
 cd dsh-super-agent-team
 pnpm install --frozen-lockfile
 pnpm check
 pnpm pack
-dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.2.1.tgz"
+dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.3.0.tgz"
 ```
 
 只使用 DSH 时，到这里即可启动宿主。要连接外部内核，请在同一个宿主配置安装适配器。
 
 ```sh
-dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.2.3-alpha.4.5' --save-exact
+dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.4' --save-exact
 ```
 
 ## Agent 配置
