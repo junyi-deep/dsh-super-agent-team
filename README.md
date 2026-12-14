@@ -28,34 +28,39 @@
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
 
-## Tauri 与官方 Desktop 安装
+## 从 GitHub 安装和更新
 
-Tauri 在启动时会清理部分本地 file: 和 link: 依赖。使用包含已编译产物的 [dist 分支](https://github.com/junyi-deep/dsh-super-agent-team/tree/dist)，将依赖锁定到解析出的 Git 提交。使用与内置核心同版本、指向同一 DSH_HOME 的 CLI。以下示例用于已有的 `tauri` 配置。官方 Desktop 使用 `desktop` 配置，请先启动一次并完全退出应用，再把下方的 `--profile tauri` 换为 `--profile desktop`。仅使用 DSH 原生内核时可省略适配器参数。
+**无需发布到 npm，也无需下载压缩包。** 在 DSH 0.3.0-rc.1 中，将仓库地址添加为插件索引源。DSH 会读取默认分支根目录的 [index.json](index.json)，安装与宿主兼容的已编译 Git 提交。
 
-```sh
-dsh plugin --profile tauri add 'github:junyi-deep/dsh-super-agent-team#dist' '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.4' --save-exact
+1. 打开「插件」，在「实验性插件」中启用「自定义插件索引」。
+2. 进入「发现 → 添加索引源」。已有其他源时用索引菜单中的「管理索引源」。粘贴下方地址，**索引文件路径和 Git 引用均留空**，点击「添加」。
+3. 选中该索引，在 Super Agent Team 卡片上点「安装」或「更新」。以后在**「发现」页的索引工具栏**点「刷新」，确认目标版本后更新。按宿主提示重启。
+
+```text
+https://github.com/junyi-deep/dsh-super-agent-team
 ```
 
-按下面的 Agent 配置说明合并配置，选「运行与管理 → 重启 Harness」。打开已有会话检查「编排」。如果某个 CLI 在终端可用、在桌面无法启动，检查桌面进程的 PATH、Node 路径和 CLI 的可执行权限。Pi 同时需要能找到 pi 和 pi-acp。
+「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。上面的地址用于「添加索引源」，直接安装源码分支缺少编译产物。
 
-## Web 安装
+### 旧安装迁移或命令行安装
 
-从源码构建需使用 Node.js `^24.22.3 || >=26.13.1` 和 pnpm 12.6.0。也可从 GitHub Release 直接下载插件压缩包，跳到最后一行安装。以下命令以 Web 为例，安装到其他宿主前请确认其实际使用的 DSH_HOME 和配置名称。
+已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
+
+以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.3.1。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-git clone --branch v0.3.1 https://github.com/junyi-deep/dsh-super-agent-team.git
-cd dsh-super-agent-team
-pnpm install --frozen-lockfile
-pnpm check
-pnpm pack
-dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.3.1.tgz"
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#eacafbf8b52e3fc2446f78b908bd0cec47e36d23' --save-exact
 ```
 
-只使用 DSH 时，到这里即可启动宿主。要连接外部内核，请在同一个宿主配置安装适配器。
+重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
+
+使用外部内核还需安装匹配的 ACP Adapter。若同时升级两个插件，请将适配器参数追加到同一条安装命令中。
 
 ```sh
 dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.4' --save-exact
 ```
+
+[维护者发布步骤与更新机制](docs/releases.md) · [验证记录](docs/verification.md)
 
 ## Agent 配置
 
