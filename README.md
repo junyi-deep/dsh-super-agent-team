@@ -2,13 +2,20 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.3.0 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.3.1 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+
+## 选择内核
+
+- 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，切换时采用目标提供商的首个模型，可再用原生模型菜单调整。
+- 空白会话通过 ACP Adapter 切换时只更改当前会话。已绑定的会话跨内核时，按适配器提示选择新建空白会话或交接。子代理不显示此入口。
+- 打开 **设置 → Super Agent Team**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
+- 「刷新状态」会请求 ACP Adapter 重新检查已配置的 Agent。版本优先显示握手结果，其次显示命令版本。未安装适配器时仍可使用 DSH 原生提供商。
 
 ## 使用编排
 
 打开工作区主会话的「编排」，创建团队后在「成员」中选择已有会话或新建成员。展开「管理」可查阅绑定与指令、交接或暂停队列。在「任务」中指定执行者、前置依赖和验收方式。协作模式下批准当前计划后开始执行，人工验收可在「审批」中处理。
 
-「关系」显示任务依赖和原生子代理。点击依赖节点展开任务，点击会话名称进入原生对话。「消息」默认仅留言，指定接收者才会唤醒对方。按 ⌘ / Ctrl + Enter 提交，Escape 退出编辑。界面使用 yi-ui 的 ChatGPT 风格，随系统偏好减弱动效。
+「关系」显示任务依赖和原生子代理。点击依赖节点展开任务，点击会话名称进入原生对话。「消息」默认仅留言，指定接收者才会唤醒对方。按 ⌘ / Ctrl + Enter 提交，Escape 退出编辑。界面跟随 DSH 主题和系统减弱动效偏好。
 
 ## 选择版本
 
@@ -16,7 +23,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter（可选） |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.3.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.3.0) | 0.3.0-rc.1.4 |
+| 0.3.0-rc.1 | [v0.3.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.3.1) | 0.3.0-rc.1.4 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -36,12 +43,12 @@ dsh plugin --profile tauri add 'github:junyi-deep/dsh-super-agent-team#dist' '@z
 从源码构建需使用 Node.js `^24.22.3 || >=26.13.1` 和 pnpm 12.6.0。也可从 GitHub Release 直接下载插件压缩包，跳到最后一行安装。以下命令以 Web 为例，安装到其他宿主前请确认其实际使用的 DSH_HOME 和配置名称。
 
 ```sh
-git clone --branch v0.3.0 https://github.com/junyi-deep/dsh-super-agent-team.git
+git clone --branch v0.3.1 https://github.com/junyi-deep/dsh-super-agent-team.git
 cd dsh-super-agent-team
 pnpm install --frozen-lockfile
 pnpm check
 pnpm pack
-dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.3.0.tgz"
+dsh plugin --profile web add "$PWD/dsh-super-agent-team-0.3.1.tgz"
 ```
 
 只使用 DSH 时，到这里即可启动宿主。要连接外部内核，请在同一个宿主配置安装适配器。
@@ -52,7 +59,7 @@ dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.4' --save-ex
 
 ## Agent 配置
 
-可通过适配器设置添加 Agent，或把 [示例](examples/cordis.patch.yml) 的 agents 条目合并到对应配置的 cordis.patch.yml。保留原有设置。只配置需要使用的内核。示例中的键决定侧栏图标。GUI 宿主找不到命令时可使用可执行文件的绝对路径。重启宿主并在新会话的原生模型选择器中选择内核。
+可通过适配器设置添加 Agent，或把 [示例](examples/cordis.patch.yml) 的 agents 条目合并到对应配置的 cordis.patch.yml。保留原有设置。只配置需要使用的内核。示例中的键决定侧栏图标。GUI 宿主找不到命令时可使用可执行文件的绝对路径。重启宿主后在新会话的模式右侧选择内核。
 
 | 内核 | 示例键与启动命令 | 依赖 |
 | --- | --- | --- |

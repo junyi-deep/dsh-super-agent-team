@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol';
+import { type DefaultModel } from '../shared/remote.ts';
 import { type Command, type Result } from '../shared/schema.ts';
 import { Engine } from './engine.ts';
 export declare const name = "super-agent-team";
@@ -8,6 +9,8 @@ declare class TeamService extends TypertRemoteService {
     private engine;
     constructor(ctx: Context, engine: Engine);
     private owner;
+    hostVersion(): Promise<string>;
+    setDefault(request: DefaultModel): Promise<Result>;
     snapshot(): Promise<{
         sessions: {
             id: string;
