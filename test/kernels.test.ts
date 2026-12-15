@@ -187,3 +187,76 @@ test('retry decisions respect login, compatibility, in-flight checks and failure
   assert.equal(result.agents[0]?.state, 'saved-unverified')
   assert.match(result.note!, /无法完成/)
 })
+
+test('explicit batch scan retries detected agents with two workers, retains failures and skips unusable rows', async () => {
+  const base: Health = {
+    id: 'pi',
+    name: 'Pi',
+    version: null,
+    executable: true,
+    state: 'saved-unverified',
+    probe: {},
+  }
+  const providers: Health[] = [
+    base,
+    { ...base, id: 'codex', state: 'unavailable' },
+    { ...base, id: 'opencode', command: 'opencode' },
+    { ...base, id: 'auth', state: 'auth-required' },
+    { ...base, id: 'missing' },
+    { ...base, id: 'busy', checking: true },
+    { ...base, id: 'retired', unavailableReason: 'agent-retired' },
+    { ...base, id: 'custom', command: 'third-party' },
+    { ...base, id: 'bad', state: 'incompatible' },
+  ]
+  const calls: string[] = []
+  let running = 0,
+    peak = 0
+  const result = await scanHealth(
+    {
+      async health(request) {
+        if (!request.recheck) return { ok: true, value: { providers } }
+        calls.push(request.agentId)
+        peak = Math.max(++running, peak)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        running--
+        if (request.agentId === 'codex') throw Error('disconnect')
+        return { ok: true, value: { providers: [{ ...base, id: request.agentId, state: 'ready' }] } }
+      },
+    },
+    async () =>
+      providers.filter((a) => a.id !== 'custom').map(({ id }) => ({ id, cli: id, found: id !== 'missing' })),
+    true,
+  )
+  assert.deepEqual(calls, ['pi', 'codex', 'opencode', 'auth'])
+  assert.equal(peak, 2)
+  assert.equal(result.agents.length, providers.length)
+  assert.equal(result.agents[1]?.state, 'unavailable')
+  assert.equal(result.agents[2]?.state, 'ready')
+  assert.match(result.note!, /3 个可用/)
+})
+
+test('a detached adapter cannot launch queued checks', async () => {
+  const row: Health = {
+    id: 'pi',
+    name: 'Pi',
+    state: 'saved-unverified',
+    executable: true,
+    command: 'pi-acp',
+    probe: {},
+    version: null,
+  }
+  let calls = 0
+  await scanHealth(
+    {
+      async health() {
+        calls++
+        return { ok: true, value: { providers: [row] } }
+      },
+    },
+    async () => [],
+    true,
+    undefined,
+    () => false,
+  )
+  assert.equal(calls, 1)
+})

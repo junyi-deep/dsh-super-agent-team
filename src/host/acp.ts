@@ -3,6 +3,7 @@
 // explicitly while our entry owns the adapter.
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import { probeQueue } from '../shared/probes.ts'
 import { scanAgents } from './local-agents.ts'
 import { launchAgent, seedAgents } from './acp-defaults.ts'
 import { Context } from '@deepseek-ai/cordis'
@@ -32,20 +33,45 @@ export async function apply(ctx: Context, config: Parameters<typeof adapter.appl
   })
 
   const entry = ctx.fiber.entry
-  if (!entry || Object.hasOwn(entry.options.config ?? {}, 'agents')) return
-  ctx.inject(['configEditor'], (scope) => {
-    let active = true
-    scope.effect(() => () => {
-      active = false
-    })
-    // Loader must finish boot before an edit can reconcile the same entry.
-    void scope[Context.root].loader
-      .await()
-      .then(async () => {
-        if (active) await scope.configEditor.edit(entry, seedAgents)
-      })
-      .catch(() => {
-        if (active) scope.logger.warn('无法初始化外部内核。请检查 DSH 配置是否可写。')
-      })
+  let active = true
+  ctx.effect(() => () => {
+    active = false
   })
+  // The first profile edit is volatile. Wait for it before reading the live
+  // entries. DSH and Settings share the adapter's keyed, time-limited probes.
+  async function warmup() {
+    if (!active) return
+    const local = await scanAgents(config.agents.get())
+    await probeQueue(
+      local.filter((row) => row.found),
+      async ({ id }) => {
+        const provider = 'acp-' + id
+        if (!ctx.llm.listProviders().some((item) => item.id === provider)) return
+        await ctx.llm.listModels(provider).catch(() => undefined)
+      },
+      () => active,
+    )
+  }
+  const ready = ctx[Context.root].loader.await()
+  if (entry && !Object.hasOwn(entry.options.config ?? {}, 'agents')) {
+    ctx.inject(['configEditor'], (scope) => {
+      let editing = true
+      scope.effect(() => () => {
+        editing = false
+      })
+      void ready
+        .then(async () => {
+          if (!editing) return
+          await scope.configEditor.edit(entry, seedAgents)
+          await warmup()
+        })
+        .catch(() => {
+          if (editing) scope.logger.warn('无法初始化外部内核。请检查 DSH 配置是否可写。')
+        })
+    })
+  } else {
+    void ready.then(warmup).catch(() => {
+      if (active) ctx.logger.warn('外部内核自动检查失败，可在设置中重新扫描。')
+    })
+  }
 }

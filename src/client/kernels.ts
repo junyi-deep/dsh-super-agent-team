@@ -2,6 +2,7 @@ import type {
   ModelCatalogSelection,
   ModelProviderGroup,
 } from '@deepseek-ai/dsh-api-settings-controller/types'
+import { probeQueue } from '../shared/probes.ts'
 import type { LocalAgent } from '../shared/remote.ts'
 import { engines, names, engine } from '../shared/schema.ts'
 
@@ -15,7 +16,12 @@ export interface Health {
   unavailableReason?: string
   local?: LocalAgent
   state: 'saved-unverified' | 'ready' | 'auth-required' | 'unavailable' | 'incompatible'
-  probe: { agentInfo?: { version: string } | null }
+  probe: {
+    message?: string
+    phase?: string | null
+    failureKind?: string
+    agentInfo?: { version: string } | null
+  }
 }
 
 export interface HealthAdapter {
@@ -77,28 +83,86 @@ function healthStatus(agent: Health) {
   return states[agent.state]
 }
 
-// The upstream health API returns only one row on a targeted check.
-// Check eligibility again before launching, then retain all other rows.
-export async function scanHealth(acp: HealthAdapter, scan: () => Promise<LocalAgent[]>, target?: string) {
+// A mount reads the startup probes. Only a user rescan or a per-row retry
+// invalidates the upstream cache. Never launch arbitrary custom profiles in bulk.
+export async function scanHealth(
+  acp: HealthAdapter,
+  scan: () => Promise<LocalAgent[]>,
+  target?: string | true,
+  progress?: (rows: Health[]) => void,
+  active = () => true,
+) {
   const [health, local] = await Promise.all([acp.health({ recheck: false }), scan()])
   if (!health.ok) throw new Error('无法读取 ACP 状态')
-  const agents = health.value.providers.map((agent) => ({
+  const agents: Health[] = health.value.providers.map((agent) => ({
     ...agent,
     local: local.find((row) => row.id === agent.id),
   }))
   if (!target) return { agents }
-  const current = agents.find((row) => row.id === target)
-  if (!current || !connectionAction(current))
-    return { agents, note: '状态已变化，未启动连接。请查看最新检测结果。' }
-  const checked = await acp.health({ recheck: true, agentId: target }).catch(() => undefined)
-  const row = checked?.ok && checked.value.providers.find((provider) => provider.id === target)
-  if (!row) return { agents, note: '无法完成连接检查，请确认适配器和设置权限后重试。' }
-  const result = { ...row, local: current.local }
-  return {
-    agents: agents.map((agent) => (agent.id === target ? result : agent)),
-    note: result.name + ' · ' + healthStatus(result),
-    connected: result.state === 'ready',
+  const selected = agents.filter((agent) => {
+    if (!connectionAction(agent)) return false
+    if (target !== true) return agent.id === target
+    // A standalone adapter owns its own config and has no satLocalAgents service.
+    return (
+      agent.local?.found ||
+      ['codex-acp', 'claude-agent-acp', 'pi-acp', 'opencode'].includes(agent.command ?? '')
+    )
+  })
+  if (!selected.length && target === true && agents.some((a) => a.checking))
+    return { agents, note: '正在进行 ACP 检查，结果将自动更新。' }
+  if (!selected.length)
+    return {
+      agents,
+      note:
+        target === true
+          ? '扫描完成。没有可检查的内核，请查看命令路径和适配器状态。'
+          : '状态已变化，未启动连接。请查看最新检测结果。',
+    }
+  let failed = 0
+  let connected = 0
+  await probeQueue(
+    selected,
+    async (current) => {
+      const i = agents.indexOf(current)
+      agents[i] = { ...current, checking: true }
+      progress?.([...agents])
+      const checked = await acp.health({ recheck: true, agentId: current.id }).catch(() => undefined)
+      const row = checked?.ok && checked.value.providers.find((p) => p.id === current.id)
+      if (!row) failed++
+      if (row && row.state === 'ready') connected++
+      agents[i] = row ? { ...row, local: current.local } : current
+      progress?.([...agents])
+    },
+    active,
+  )
+  const result = agents.find((agent) => agent.id === target)
+  const note =
+    target === true
+      ? '已检查 ' +
+        selected.length +
+        ' 个内核，' +
+        connected +
+        ' 个可用。' +
+        (failed ? failed + ' 个未能获取结果。' : '')
+      : failed || !result
+        ? '无法完成连接检查，请确认适配器和设置权限后重试。'
+        : result.name + ' · ' + healthStatus(result)
+  return { agents, note, connected: connected > 0 }
+}
+
+export function diagnostics(agent: Health) {
+  const lines = []
+  if (agent.local?.path) lines.push(agent.local.path)
+  if (agent.local?.found === false) {
+    lines.push('未找到可执行文件，请确认宿主已安装 ' + agent.local.cli + ' CLI 或配置绝对路径。')
+  } else if (agent.state === 'auth-required') {
+    lines.push('请先在宿主终端登录，再点击「登录后重试」。')
+  } else if (agent.state === 'unavailable' || agent.state === 'incompatible') {
+    const failure = [agent.probe.phase, agent.probe.failureKind, agent.probe.message].filter(Boolean)
+    if (failure.length) lines.push(failure.join(' · '))
+    else if (agent.executable === false) lines.push('请检查 ACP 启动命令和宿主 PATH。')
   }
+  return lines
 }
 
 export function agentRows(

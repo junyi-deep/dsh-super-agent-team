@@ -2495,3 +2495,18 @@
     display: none;
   }
 }
+
+.sat-settings .sat-health details {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.sat-settings .sat-health summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.sat-settings .sat-health details div {
+  margin-top: 4px;
+  user-select: text;
+}

@@ -2,14 +2,14 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.6.2 适配 DSH 0.3.0-rc.1。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+**v0.7.0 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，已验证 rc.1 和 rc.2。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
 
 ## 选择内核
 
 - 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，可直接选择内核与模型。图标表示内核，模型说明、徽标和推理档位来自宿主目录，未声明的能力不做推断。
 - 空白会话通过 ACP Adapter 切换时只更改当前会话。已绑定的会话跨内核时，按适配器提示选择新建空白会话或交接。子代理不显示此入口。
 - 打开 **设置 → Super Agent Team**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
-- 「重新扫描」检查本地命令和 ACP 状态。按需点击单个 Agent 的「尝试连接」「尝试重连」或「登录后重试」。版本优先显示 ACP 握手结果，可能是桥接版本。个别外部内核不可用时仍可使用已配置的 DSH 原生提供商。
+- 启动时后台检测本地 CLI 并通过 ACP 获取模型。「重新扫描」会重新检查已发现的内核，也可单独重试或展开「连接详情」。版本优先显示 ACP 握手结果，可能是桥接版本。个别外部内核不可用时仍可使用已配置的 DSH 原生提供商。
 
 ## 使用编排
 
@@ -48,14 +48,15 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
+| 0.3.0-rc.1 至 0.3.x | [v0.7.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.7.0) | 内置 0.3.0-rc.2.2 |
 | 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
-旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
+旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1 和 rc.2。
 
 ## 从 GitHub 安装和更新
 
-**无需发布到 npm，也无需下载压缩包。** 在 DSH 0.3.0-rc.1 中，将仓库地址添加为插件索引源。DSH 会读取默认分支根目录的 [index.json](index.json)，安装与宿主兼容的已编译 Git 提交。
+**无需发布到 npm，也无需下载压缩包。** 在 DSH 0.3.0-rc.1 和 rc.2 中，将仓库地址添加为插件索引源。DSH 会读取默认分支根目录的 [index.json](index.json)，安装与宿主兼容的已编译 Git 提交。
 
 1. 打开「插件」，在「实验性插件」中启用「自定义插件索引」。
 2. 进入「发现 → 添加索引源」。已有其他源时用索引菜单中的「管理索引源」。粘贴下方地址，**索引文件路径和 Git 引用均留空**，点击「添加」。
@@ -71,21 +72,21 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.6.2。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+下方命令固定安装 v0.7.0。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#58de026f71607ba640b816334cbb2e93d3db79f3' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#823555c3f6bf8eaada90830bc65fb0a822fad3b7' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
 
 [维护者发布步骤与更新机制](docs/releases.md) · [验证记录](docs/verification.md)
 
-## Claude 子代理重复显示的可选修复
+## 旧版 ACP Adapter 的 Claude 子代理重复显示问题
 
 在 ACP Adapter 0.3.0-rc.1.5 中，有时原生子代理页面会把已流式显示的完整答复再显示一次。[补丁](examples/patches/claude-handback.patch) 仅处理带 Claude 标志的流式文本和完全相同的工具回传，不改历史会话。本插件不会自动改写适配器。
 
-只在该版本遇到此问题时使用。备份对应 profile 的 pnpm 配置和锁文件，复制补丁到该 profile 的 `patches/`，将以下条目合并到 `pnpm-workspace.yaml`。已有 `patchedDependencies` 时只添加子项。
+v0.7.0 内置适配器不适用该补丁。只在旧版本遇到此问题时使用。备份对应 profile 的 pnpm 配置和锁文件，复制补丁到该 profile 的 `patches/`，将以下条目合并到 `pnpm-workspace.yaml`。已有 `patchedDependencies` 时只添加子项。
 
 ```yaml
 patchedDependencies:
@@ -108,8 +109,9 @@ ACP 是 DSH 与 Agent 交换消息的协议。OpenCode 原生支持 ACP。其他
 | Pi | 随插件安装的 `pi-acp` 调用 Pi RPC | `pi` 并配置提供商 | `PI_ACP_PI_COMMAND` |
 
 1. 在 DSH 宿主上安装并登录所需的 CLI。Windows 下可在 PowerShell 运行 `where.exe codex` 确认路径。
-2. 进入「设置 → Super Agent Team → Agent 状态与版本」，点击「重新扫描」。扫描只检查命令和缓存。若提示未找到命令，完全退出并重启 DSH 以继承新的 PATH，或在「Agent 配置」的环境变量中填写上表对应的可执行文件绝对路径。桥接程序的命令名请保持不变。
-3. 检测到命令后，可单独检查 ACP 连接。提示需要登录时先在 CLI 登录再重试。检查不会自动重发消息，也不会接管已有终端会话。设置页首次加载和连接成功后会向 DSH 读取模型目录，宿主可能自行探测已配置的提供商。
+2. 启动后，内置适配器自动探测已发现的内核，最多并行检查两个。进入「设置 → Super Agent Team → Agent 状态与版本」，展开「连接详情」查看路径或失败原因。路径只通过宿主所有者接口返回。检查会启动本地进程并读取模型目录，不发送对话消息。
+3. 安装或登录 CLI 后点「重新扫描」，即可为已检测到的内核重新握手。已在检查、缺少命令、已停用或版本不兼容的内核会跳过。也可以逐个重试。第三方自定义启动命令保留单独验证入口。
+4. Windows 优先使用宿主继承的 PATH，再检查用户的 .local、npm、pnpm、Scoop、WinGet、Bun 和 Volta 等目录。若仍未找到，完全退出并重启 DSH，或填写上表对应的绝对路径。显式设置的 PATH 会覆盖自动搜索目录。只有 PowerShell 别名或单独的 .ps1 脚本时，请安装对应 CLI 的受支持启动程序。
 
 自定义桥接程序请填写其绝对路径。独立 ACP Adapter 仍按自己的配置查找桥接程序。[示例](examples/cordis.patch.yml) 供手动管理当前配置时参考。DSH 同一条目的配置覆盖会替换整个配置，请保留已有字段。
 

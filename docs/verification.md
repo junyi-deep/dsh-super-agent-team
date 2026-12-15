@@ -1,5 +1,13 @@
 # 兼容性与验证
 
+## 0.7.0 兼容范围与自动连接
+
+- 在隔离的 DSH 0.3.0-rc.1 Web 配置中从 v0.6.2 升级，保留了手动改名的 Pi。0.3.0-rc.2 使用全新配置。两组启动均自动发现 Claude Code、Codex、OpenCode 和 Pi。延迟 18 秒读取模型目录，分别得到 5、2、15、6 项，已命中后台探测缓存。数量取决于本机账号。没有发送付费对话。
+- 另用 rc.2 和独立 ACP Adapter 0.3.0-rc.2.2 验证只注册已有 OpenCode，配置文件逐字节不变。内置服务不与独立服务争用。
+- macOS 上运行 `pnpm probe` 验证四个本地 CLI 的 ACP 初始化。运行 `pnpm test:codex` 通过回环模型验证会话恢复及未知 ID 拒绝。运行 `node scripts/check-acp-decisions.mjs node_modules/@zaimokuza/dsh-acp-adapter` 验证选择、自填、拒绝和取消。
+- [GitHub Actions Windows 测试](https://github.com/junyi-deep/dsh-super-agent-team/actions/runs/49523230055) 在临时目录放置模拟文件，覆盖 PATH 缺失、中文和空格路径、显式覆盖及移除。未在 Windows 测试真实账号或完整对话。
+- 安装范围为 `>=0.3.0-rc.1 <0.4.0-0`。测试采用 DSH 的 `includePrerelease: true`，覆盖 0.4.0 预发布版边界。未来版本仍需单独做运行验证。
+
 ## 0.6.2 本地 CLI 桥接
 
 - `pnpm install --frozen-lockfile` 后执行 `pnpm check`。检查运行清单和锁文件，确认排除了 Codex CLI 和 Claude 平台包。单元测试覆盖 Windows 路径候选、CLI 增删后的扫描、单行连接与失败保留。

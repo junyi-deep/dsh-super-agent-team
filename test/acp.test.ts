@@ -111,3 +111,13 @@ test('Windows supports npm launchers and absolute overrides without searching a 
   ])
   assert.deepEqual(cliCandidates('pi', '.\\pi.cmd', path, true), [])
 })
+
+test('native OpenCode uses the exact configured path even outside PATH', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sat opencode '))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, process.platform === 'win32' ? 'opencode.exe' : 'opencode')
+  await writeFile(path, 'not a runnable program', { mode: 0o755 })
+  assert.deepEqual(await scanAgents({ custom: { command: path, env: { PATH: '' } } }), [
+    { id: 'custom', cli: 'opencode', found: true, path },
+  ])
+})

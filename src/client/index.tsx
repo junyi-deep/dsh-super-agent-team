@@ -46,10 +46,22 @@ export async function apply(ctx: Context) {
   ctx.inject(['remote.superAgentTeam'], (scope) => {
     const remote = scope.remote.superAgentTeam
     let acp: Adapter | undefined
+    const listeners = new Set<() => void>()
+    const subscribe = (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    }
+    const publish = (next?: Adapter) => {
+      acp = next
+      for (const listener of listeners) listener()
+    }
     scope.inject(['remote.dshAcp'], (child) => {
-      acp = (child.remote as unknown as { dshAcp: Adapter }).dshAcp
+      const service = (child.remote as unknown as { dshAcp: Adapter }).dshAcp
+      publish(service)
       child.effect(() => () => {
-        acp = undefined
+        if (acp === service) publish()
       })
     })
     const adapter = () => acp
@@ -72,7 +84,14 @@ export async function apply(ctx: Context) {
             order: 75,
             label: () => 'Super Agent Team',
           },
-          () => <Settings adapter={adapter} remote={remote} catalog={() => child.remote.models.catalog()} />,
+          () => (
+            <Settings
+              subscribe={subscribe}
+              adapter={adapter}
+              remote={remote}
+              catalog={() => child.remote.models.catalog()}
+            />
+          ),
         ),
       ),
     )

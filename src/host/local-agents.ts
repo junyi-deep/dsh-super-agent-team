@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { access, stat } from 'node:fs/promises'
-import { posix, win32 } from 'node:path'
+import { basename, isAbsolute, posix, win32 } from 'node:path'
 
 export const bridges = new Map<string, { cli: string; variable: string }>([
   ['claude-agent-acp', { cli: 'claude', variable: 'CLAUDE_CODE_EXECUTABLE' }],
@@ -77,13 +77,13 @@ export function cliCandidates(
 }
 
 export async function findCli(
-  { cli, variable }: { cli: string; variable?: string },
+  { cli, variable, executable }: { cli: string; variable?: string; executable?: string },
   env: Environment,
   host: Environment = process.env,
 ) {
   const command = variable && (value(env, variable) ?? value(host, variable))
   const path = value(env, 'PATH') ?? (process.platform === 'win32' ? windowsPath(host) : (host.PATH ?? ''))
-  for (const file of cliCandidates(cli, command || cli, path)) {
+  for (const file of cliCandidates(cli, executable || command || cli, path)) {
     try {
       if (!(await stat(file)).isFile()) continue
       await access(file, constants.X_OK)
@@ -96,7 +96,10 @@ export async function findCli(
 
 export async function scanAgents(agents: Record<string, { command: string; env: Environment }>) {
   const checks = Object.entries(agents).flatMap(([id, agent]) => {
-    const bridge = agent.command === 'opencode' ? { cli: 'opencode' } : bridges.get(agent.command)
+    const native =
+      agent.command === 'opencode' ||
+      (isAbsolute(agent.command) && /^opencode(?:\.exe|\.cmd)?$/i.test(basename(agent.command)))
+    const bridge = native ? { cli: 'opencode', executable: agent.command } : bridges.get(agent.command)
     return bridge
       ? [findCli(bridge, agent.env).then((path) => ({ id, cli: bridge.cli, found: !!path, path }))]
       : []
