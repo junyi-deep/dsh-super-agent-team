@@ -1,3 +1,4 @@
+import { ThreadPicker, type Route, type ThreadActions } from './threads.tsx'
 import { Choice } from './choice.tsx'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { ModelDirectory, ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
@@ -5,6 +6,7 @@ import type { Adapter } from './panel.tsx'
 import { agentModelLabel, kernelName, modelChoices, modelGroup, routeFor } from './kernels.ts'
 
 type Props = {
+  actions: ThreadActions
   directory: ModelDirectory
   adapter: () => Adapter | undefined
   sid: string
@@ -12,11 +14,12 @@ type Props = {
   locked: boolean
 }
 
-export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) {
+export function KernelPicker({ directory, sid, blank, locked, adapter, actions }: Props) {
   const state = useSyncExternalStore<ModelDirectoryState>(
     (fn) => directory.store.subscribe(fn),
     () => directory.store.getSnapshot(),
   )
+  const [destination, setDestination] = useState<Route>()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const current = state.current?.provider ?? ''
@@ -37,6 +40,11 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
       reasoningEffort: model?.reasoning?.defaultEffort,
     })
     if (!target || pending || locked) return
+    const kernel = (id: string) => (id.startsWith('acp-') ? id : 'dsh')
+    if (!blank && current && kernel(current) !== kernel(choice.provider)) {
+      setDestination({ provider: choice.provider, model: choice.model })
+      return
+    }
     setPending(true)
     setError('')
     try {
@@ -99,6 +107,15 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
             label: kernelName(g.id, g.name) + '（不可用）',
           })),
         ]}
+      />
+      <ThreadPicker
+        sid={sid}
+        blank={blank}
+        locked={locked}
+        actions={actions}
+        current={{ provider: current, model: state.current?.model ?? '' }}
+        destination={destination}
+        reset={() => setDestination(undefined)}
       />
       {error && (
         <span role="alert" title={error}>

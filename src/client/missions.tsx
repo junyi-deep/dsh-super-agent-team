@@ -137,7 +137,12 @@ export function MissionItem({
       )}
       {expanded && (
         <>
-          {r.hold && <p>超过 8 个独立交付物，已暂停新步骤。请核对下方分组和验收条件。</p>}
+          {r.hold && (
+            <p>
+              {r.holdReason === 'approval-timeout' ? '工作流计划审批超时' : '超过 8 个独立交付物'}
+              ，已暂停新步骤。请核对下方分组和验收条件。
+            </p>
+          )}
           {!legacy && r.request !== r.title && (
             <details>
               <Disclosure title="原始要求">原始要求</Disclosure>

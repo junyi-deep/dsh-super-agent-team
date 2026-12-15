@@ -9,7 +9,15 @@ import {
   slotKey,
   type Slot,
 } from './formation.ts'
-import { command, engine, type State, type Engine, type Catalog, type Team } from '../shared/schema.ts'
+import {
+  command,
+  engine,
+  sessionPaused,
+  type State,
+  type Engine,
+  type Catalog,
+  type Team,
+} from '../shared/schema.ts'
 
 // Only a direct owner prompt may request a plan. Never scan transcripts,
 // assistant replies, ACP events, tool results, deferred messages or retries.
@@ -51,7 +59,7 @@ export function prepareChat(
   if ((target || led.length > 1) && !team) throw Error('未找到唯一的目标团队')
   if (team) need(!team.paused && team.mode !== 'manual', '请先恢复团队并启用自动或协作模式')
   need(request && request.length <= 6000, '要求为空或超过 6000 字')
-  need(!s.paused.includes(sid), '请先恢复当前会话的队列')
+  need(!sessionPaused(s, sid), '请先恢复当前会话的队列')
   const { selected, allowed } = sessionAccess(s, c, team, r, policy)
   const routes = policy.create ? allowedProviders(r, team, policy, fallback) : []
   const candidates = [
@@ -65,7 +73,7 @@ export function prepareChat(
     })),
   ].flatMap((m) => {
     const row = c.sessions.find((x) => x.id === m.sid && x.wid === m.wid && !x.archived && !x.child)
-    if (!row || !allowed(row) || !['work', 'manage'].includes(m.level) || s.paused.includes(m.sid)) return []
+    if (!row || !allowed(row) || !['work', 'manage'].includes(m.level) || sessionPaused(s, m.sid)) return []
     return [
       {
         sid: m.sid,
@@ -287,7 +295,7 @@ export function commitChat(
   filled: Filled = new Map(),
 ) {
   const lead = live(c, p.sid)
-  need(lead.wid === p.wid && !s.paused.includes(p.sid), '主会话目录或状态已改变')
+  need(lead.wid === p.wid && !sessionPaused(s, p.sid), '主会话目录或状态已改变')
   const parsed = typeof reply === 'string' ? parseRows(p, reply) : reply
   const t = openChat(s, c, p, parsed)
   const start = t.tasks.length
@@ -311,7 +319,7 @@ export function commitChat(
         row.provider === worker.provider &&
           row.model === worker.model &&
           row.wid === worker.wid &&
-          !s.paused.includes(worker.sid),
+          !sessionPaused(s, worker.sid),
         '执行会话已变化',
       )
       if (worker.invite) {
@@ -327,7 +335,7 @@ export function commitChat(
     if (created) {
       const row = live(c, created.sid)
       need(
-        row.provider === created.provider && row.wid === p.wid && !s.paused.includes(row.id),
+        row.provider === created.provider && row.wid === p.wid && !sessionPaused(s, row.id),
         '新会话状态已变化',
       )
     }

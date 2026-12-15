@@ -1,0 +1,258 @@
+/* Native controls, semantic theme tokens and one reading column on narrow hosts. */
+.sat-parallel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 4px;
+  container-type: inline-size;
+}
+.sat-parallel :is(section, details, form) {
+  min-width: 0;
+}
+.sat-parallel strong {
+  font-weight: 560;
+}
+.sat-parallel :is(p, small, summary),
+.sat-parallel-info {
+  color: var(--sub);
+  font-size: 12px;
+}
+.sat-parallel :is(p, summary, code, strong) {
+  overflow-wrap: anywhere;
+}
+.sat-parallel details > summary {
+  width: fit-content;
+  padding: 3px 0;
+  line-height: 1.6;
+  border-radius: 4px;
+}
+.sat-parallel details > summary:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.sat-parallel :is(.sat-parallel-error, [data-status='failed']) {
+  color: var(--danger);
+}
+.sat-parallel :is(.sat-parallel-info, .sat-parallel-error):empty {
+  display: none;
+}
+.sat-parallel button:not(.sat-icon) {
+  font-size: 13px;
+  min-height: 30px;
+  border-radius: 8px;
+  padding: 5px 9px;
+}
+.sat-parallel button.sat-trigger {
+  gap: 6px;
+  height: 32px;
+}
+.sat-parallel button[aria-pressed='true'] {
+  border-color: var(--control);
+  background: var(--soft);
+}
+.sat-parallel-row {
+  display: flex;
+  min-width: 0;
+  gap: 7px;
+  align-items: center;
+}
+.sat-parallel-grow {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.sat-parallel-fold {
+  flex-wrap: wrap;
+}
+.sat-parallel-launch {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.sat-parallel-launch textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 72px;
+  max-height: 40vh;
+  padding: 10px 12px;
+}
+.sat-parallel-split {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  align-items: start;
+}
+.sat-parallel-launch section {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.sat-parallel-launch section > .sat-parallel-row:first-child {
+  min-height: 30px;
+}
+.sat-parallel-launch .sat-parallel-row > small {
+  font-variant-numeric: tabular-nums;
+}
+.sat-parallel-checkpoint {
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--hover);
+}
+.sat-parallel-option {
+  display: grid;
+  gap: 2px 12px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 8px 0;
+  border-top: 1px solid var(--edge);
+}
+.sat-parallel-option > :is(details, p) {
+  grid-column: 1/-1;
+}
+.sat-parallel-option .sat-parallel-grow strong {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sat-parallel-option code {
+  font-size: 12px;
+  color: var(--sub);
+}
+.sat-parallel .sat-parallel-note {
+  font-size: 13px;
+  color: var(--ink);
+  white-space: pre-wrap;
+  padding-block: 4px;
+}
+.sat-parallel-state {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--sub);
+  font-size: 12px;
+}
+.sat-parallel-state[data-status='completed'] .sat-glyph {
+  color: var(--dsw-alias-state-success-label, var(--ink));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-parallel-state[data-status='running'] .sat-glyph {
+    animation: sat-spin 1.2s linear infinite;
+  }
+}
+.sat-parallel-diff {
+  border-top: 1px solid var(--control);
+  padding-top: 7px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+.sat-parallel-file {
+  padding-top: 4px;
+  border-top: 1px solid var(--edge);
+}
+.sat-parallel-file code {
+  color: var(--ink);
+}
+.sat-parallel-file pre {
+  padding: 8px 0;
+  font:
+    12px/1.55 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  max-height: min(52vh, 400px);
+  overscroll-behavior: contain;
+  border-radius: 7px;
+  background: var(--canvas);
+}
+.sat-parallel-file pre span {
+  display: block;
+  padding-inline: 8px;
+}
+.sat-parallel-file [data-sign='+'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-label, var(--accent)) 10%, transparent);
+}
+.sat-parallel-file [data-sign='-'] {
+  background: color-mix(in srgb, var(--danger) 9%, transparent);
+}
+.sat-parallel-dialog {
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  padding: 18px;
+  max-width: min(90vw, 420px);
+  max-height: 85vh;
+  margin: auto;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.sat-parallel-dialog::backdrop {
+  background: color-mix(in srgb, CanvasText 24%, transparent);
+}
+.sat-parallel-dialog h3 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.sat-parallel-dialog p {
+  color: var(--sub);
+  margin-block: 8px;
+}
+.sat-parallel-dialog ul {
+  max-height: 36vh;
+  overflow: auto;
+  padding-inline-start: 22px;
+}
+.sat-parallel-dialog .sat-parallel-row {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+@container (max-width:460px) {
+  .sat-parallel-option {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sat-parallel-option > .sat-parallel-row:nth-child(2) {
+    justify-content: end;
+    grid-row: 3;
+  }
+  .sat-parallel-launch > .sat-parallel-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+.sat-parallel-summary {
+  overflow: auto;
+}
+.sat-parallel-summary table {
+  width: 100%;
+  font-size: 12px;
+  border-collapse: collapse;
+}
+.sat-parallel-summary caption {
+  text-align: start;
+  color: var(--sub);
+  margin-bottom: 3px;
+}
+.sat-parallel-summary :is(th, td) {
+  text-align: start;
+  padding: 5px 7px;
+  border-bottom: 1px solid var(--edge);
+  min-width: 84px;
+}
+.sat-parallel-summary th {
+  font-weight: 540;
+}
+.sat-parallel-dialog ul:has(.sat-check) {
+  padding: 4px;
+  list-style: none;
+}
+.sat-parallel .sat-parallel-grow > .sat-choice {
+  width: 100%;
+}
+.sat-parallel .sat-trigger > span {
+  flex: 1 1 auto;
+}
+.sat-parallel .sat-check input {
+  transition: none;
+}

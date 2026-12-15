@@ -1,4 +1,5 @@
 import { record } from './missions.ts'
+import { pauseQuota, quotaUntil, tickWorkflows, workflowDue } from './workflow.ts'
 import { incomingMessage, memberDirectory } from './communication.ts'
 import {
   commitChat,
@@ -34,6 +35,7 @@ import {
 import type { Host, Handle, Output } from './runtime.ts'
 import {
   state,
+  sessionPaused,
   type State,
   type Command,
   type Result,
@@ -99,6 +101,17 @@ export class Engine {
     this.writes = result.catch(() => {})
     return result
   }
+  async observeQuota(sid: string, error: Parameters<typeof quotaUntil>[0], time: number) {
+    // Team-owned turns are accounted for atomically in finish or receipt recovery.
+    if (this.leases.has(sid) || this.stopped) return
+    const until = quotaUntil(error, time)
+    if (until !== undefined && (!until || until > Date.now()))
+      await this.write((s) => pauseQuota(s, sid, until))
+  }
+  async workflowWrite<T>(fn: (s: State, c: Catalog) => T): Promise<T> {
+    const catalog = await this.catalog(true)
+    return this.write((s) => fn(s, catalog))
+  }
   async start() {
     const prior = this.current
     const receipts = new Map<string, Output>()
@@ -117,6 +130,7 @@ export class Engine {
         for (const a of t.tasks.filter(active)) {
           const out = receipts.get(a.run)
           if (!out) continue
+          pauseQuota(s, a.sid, out.quotaUntil)
           t.used += out.tokens
           a.result = out.status === 'completed' ? a.result || out.text : out.text
           a.proof = out.proof
@@ -139,6 +153,7 @@ export class Engine {
         if (j.phase !== 'sent') continue
         const out = receipts.get(j.run)
         const t = s.teams.find((t) => t.id === j.tid)
+        if (t) pauseQuota(s, j.sid, out?.quotaUntil)
         if (!t || out?.status !== 'completed') continue
         t.used += out.tokens
         acceptReply(s, t, j, out.text)
@@ -238,7 +253,7 @@ export class Engine {
     }
   }
   async memberContext(actor: string) {
-    if (this.leases.has(actor) || this.current.paused.includes(actor)) return
+    if (this.leases.has(actor) || sessionPaused(this.current, actor)) return
     const joined = (t: State['teams'][number]) =>
       !t.paused && t.members.length > 1 && t.members.some((m) => m.sid === actor && m.level !== 'read')
     if (!this.current.teams.some(joined)) return
@@ -513,7 +528,7 @@ export class Engine {
         // A revision that changed the selected work must not send the old prompt.
         const fresh = findTeam(s, t.id)
         need(
-          !fresh.paused && !s.paused.includes(sid) && JSON.stringify(fresh) === JSON.stringify(t),
+          !fresh.paused && !sessionPaused(s, sid) && JSON.stringify(fresh) === JSON.stringify(t),
           '派发前任务已改变',
         )
         if (a) {
@@ -534,7 +549,7 @@ export class Engine {
           !!team &&
           !team.paused &&
           !this.stopped &&
-          !this.current.paused.includes(sid) &&
+          !sessionPaused(this.current, sid) &&
           (a
             ? team.members.some((v) => v.sid === sid && v.level !== 'read') &&
               team.tasks.some((v) => v.run === run && active(v))
@@ -635,6 +650,7 @@ export class Engine {
         const a = t.tasks.find((a) => a.run === lease.run)
         const j = s.jobs.find((j) => j.run === lease.run)
         if (!a && !j) return
+        pauseQuota(s, sid, out.quotaUntil)
         t.used += out.tokens
         if (j) {
           if (out.status === 'completed') acceptReply(s, t, j, out.text)
@@ -688,6 +704,7 @@ export class Engine {
     if (this.stopped || this.ticking) return
     this.ticking = true
     try {
+      if (workflowDue(this.current)) await this.workflowWrite(tickWorkflows)
       if (this.current.teams.some((t) => !t.paused && t.waits.some((w) => w.until <= Date.now())))
         await this.write((s) => refresh(s))
       const occupied = new Set([

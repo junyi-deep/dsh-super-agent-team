@@ -1,3 +1,4 @@
+import { installThreads } from './threads.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MainPanelId, UsePanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -6,8 +7,11 @@ import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
 import { IconAction } from './glyph.tsx'
 import { BlankLaunch } from './team-start.tsx'
 import { PlanNotice } from './plan-notice.tsx'
-import { Home, SidebarMark, boardView, homeId } from './home.tsx'
+import { Home, SidebarAgent, SidebarMark, boardView, homeId } from './home.tsx'
 import { KernelPicker } from './kernel-picker.tsx'
+import { installAcpLocale } from './acp-locale.tsx'
+import { installEffortLocale } from './effort-locale.tsx'
+import { installNativeCommands } from './native-commands.tsx'
 import type {
   ISessions,
   SessionListState,
@@ -28,7 +32,6 @@ import type {
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { contribution } from '../shared/remote.ts'
 import { names, engine } from '../shared/schema.ts'
-import { AgentIcon } from './icons.tsx'
 import { ComposerFrame, SplitView, SessionTranscript } from './transcript.tsx'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Panel, type Adapter } from './panel.tsx'
@@ -41,6 +44,8 @@ export const name = 'super-agent-team-client'
 export const inject = ['slots', 'remote', 'uiWorkspace', 'sessions', 'uiSession']
 export async function apply(ctx: Context) {
   await ctx.remote.$mount(contribution)
+  installAcpLocale(ctx)
+  installEffortLocale(ctx)
   ctx.inject(['configForms'], (scope) => {
     scope.effect(() =>
       scope.configForms.whileServed(['sat-acp'], () => {
@@ -53,6 +58,8 @@ export async function apply(ctx: Context) {
   })
   ctx.inject(['remote.superAgentTeam'], (scope) => {
     const remote = scope.remote.superAgentTeam
+    installNativeCommands(scope, remote)
+    installThreads(scope, remote)
     let acp: Adapter | undefined
     const listeners = new Set<() => void>()
     const subscribe = (listener: () => void) => {
@@ -226,6 +233,24 @@ export async function apply(ctx: Context) {
                   sid={sessionId}
                   blank={blank}
                   locked={locked}
+                  actions={{
+                    remote,
+                    open,
+                    quote(text) {
+                      const local = (scope.sessions as unknown as ISessions).scope(sessionId)
+                      const input = local?.get('conversation')?.input.for(local)
+                      if (!input?.insertQuote(text)) return false
+                      input.focus()
+                      return true
+                    },
+                    insert(ref) {
+                      const local = (scope.sessions as unknown as ISessions).scope(sessionId)
+                      const input = local?.get('conversation')?.input.for(local)
+                      if (!input?.addReferences([ref])) return false
+                      input.focus()
+                      return true
+                    },
+                  }}
                   adapter={adapter}
                   directory={child.modelDirectories.directoryFor(sessionId)}
                 />
@@ -327,19 +352,14 @@ export async function apply(ctx: Context) {
         },
       ),
     )
-    scope.slots.inject('sidebar.session.row.leading', () =>
+    scope.slots.inject('sidebar.session.row.trailing', () =>
       scope.slots.register(
-        { name: 'sidebar.session.row.leading', id: 'super-agent-logo', order: 10 },
-        function Logo({ sessionId, useSessions }: PropsRuntime<'sidebar.session.row.leading'>) {
+        { name: 'sidebar.session.row.trailing', id: 'super-agent-logo', order: 10 },
+        function Logo({ sessionId, useSessions }: PropsRuntime<'sidebar.session.row.trailing'>) {
           const provider = useSessions(
             (s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection?.next?.provider,
           )
-          const e = engine(provider ?? '')
-          return (
-            <span title={names[e]} style={{ display: 'flex', width: 16, height: 16 }}>
-              <AgentIcon agent={e} />
-            </span>
-          )
+          return <SidebarAgent sessionId={sessionId} agent={engine(provider ?? '')} />
         },
       ),
     )

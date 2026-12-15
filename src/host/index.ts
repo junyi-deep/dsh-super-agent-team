@@ -1,3 +1,11 @@
+import { Threads } from './threads.ts'
+import { link, type Link, type ThreadsRequest } from '../shared/threads.ts'
+import { Parallel } from './parallel.ts'
+import type { ParallelRequest } from '../shared/parallel.ts'
+import { runWorkflow } from './workflow.ts'
+import type { WorkflowRequest } from '../shared/workflow.ts'
+import { SessionHistory } from './history.ts'
+import type { HistoryRequest } from '../shared/history.ts'
 import { summarize } from '../shared/overview.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { chatGoal, type ChatPlan } from './chat.ts'
@@ -20,6 +28,10 @@ import { state, fresh, command, type Command, type State, type Result } from '..
 import { Engine } from './engine.ts'
 import { NativeChildren } from './projection.ts'
 import { NativeHost, route } from './runtime.ts'
+import { localCommands } from './local-commands.ts'
+import { unwrapCommand } from '../shared/native-command.ts'
+
+import { supportsNativeCommands, watchStandalone } from './standalone.ts'
 
 export const name = 'super-agent-team'
 export const inject = [
@@ -29,6 +41,7 @@ export const inject = [
   'subagents',
   'sessions',
   'sessionPersistence',
+  'sessionQuery',
   'sessionProjections',
   'workspaceRegistry',
   'sessionController',
@@ -47,6 +60,9 @@ class TeamService extends TypertRemoteService {
   constructor(
     ctx: Context,
     private engine: Engine,
+    private histories: SessionHistory,
+    private parallelRuns: Parallel,
+    private threadsService: Threads,
     private notices: Map<string, Promise<Result>>,
   ) {
     super(ctx, serviceKey, { namespace })
@@ -58,9 +74,36 @@ class TeamService extends TypertRemoteService {
         endpoint: namespace,
       })
   }
+  async history(request: HistoryRequest) {
+    this.owner()
+    return this.histories.run(request)
+  }
+  async workflow(request: WorkflowRequest) {
+    this.owner()
+    return runWorkflow(this.ctx, this.engine, request)
+  }
+  async parallel(request: ParallelRequest) {
+    this.owner()
+    return this.parallelRuns.run(request)
+  }
+  async threads(request: ThreadsRequest) {
+    this.owner()
+    return this.threadsService.run(request)
+  }
   async scanAgents() {
     this.owner()
     return this.ctx.get('satLocalAgents')?.scan() ?? []
+  }
+  async commandPreview({ sid, provider }: { sid: string; provider: string }) {
+    this.owner()
+    if (!supportsNativeCommands(this.ctx, provider)) return null
+    const ws = this.ctx.workspaceRegistry
+    const workspace = ws.list().find((w) => w.sessionIds.some((id) => id === sid))
+    if (!workspace || ws.archivedSessionIds.some((id) => id === sid)) return null
+    const agent = this.ctx.agents.get(workspace.sessionIds.find((id) => id === sid)!)
+    const active = agent?.model.current()?.provider
+    if (agent?.session.header.origin === 'subagent' || (active && active !== provider)) return null
+    return localCommands(provider, agent?.session.header.cwd ?? workspace.path)
   }
   async hostVersion() {
     this.owner()
@@ -114,6 +157,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export async function apply(ctx: Context) {
+  watchStandalone(ctx)
   const storage = await ctx.storageDomain.open(declarations)
   const abort = new AbortController()
   const table = storage.table('boards')
@@ -154,7 +198,9 @@ export async function apply(ctx: Context) {
               ok: false,
               id: plan.tid,
               note:
-                result?.status === 'completed' ? '计划未导入，请查看编排消息' : '规划未完成，没有派发新任务',
+                result?.status === 'completed'
+                  ? '计划未导入，请查看编排消息'
+                  : '规划未完成，没有派发新任务',
             }
           }),
       )
@@ -177,10 +223,38 @@ export async function apply(ctx: Context) {
     void engine.close().finally(() => storage.close())
   })
   await engine.start()
+  // Only live, structured provider failures can suspend a user's own session.
+  ctx.on(
+    'session/event',
+    (session, event) => {
+      if (
+        event.type === 'turn/end' &&
+        event.data.reason.kind === 'error' &&
+        session.header.origin !== 'subagent'
+      )
+        void engine
+          .observeQuota(session.id, event.data.reason.error, event.time)
+          .catch(() => ctx.logger.warn('未能保存会话限额状态，请检查团队存储。'))
+    },
+    { global: true },
+  )
+  const histories = new SessionHistory(ctx, host)
+  const parallelRuns = new Parallel(ctx, host, abort.signal)
+  const links = await ctx.storageDomain.open(
+    defineDomain({
+      name: 'super_agent_threads',
+      version: 1,
+      tables: { links: domainTable<string, Link>(link) },
+    }),
+  )
+  ctx.effect(() => () => {
+    void links.close()
+  })
+  const threads = new Threads(ctx, host, abort.signal, links.table('links'))
   const fiber = ctx.plugin(
     class extends TeamService {
       constructor(scope: Context) {
-        super(scope, engine, notices)
+        super(scope, engine, histories, parallelRuns, threads, notices)
       }
     },
   )
@@ -204,13 +278,55 @@ export async function apply(ctx: Context) {
         ctx.logger.warn('Session kernel is already bound. Use a new session or handoff.')
         return { kind: 'reject' }
       }
-      const decision = await next()
-      if (decision.kind !== 'enter' || signal.aborted || step !== 1 || plans.has(agent.id)) return decision
+      let decision = await next()
+      if (decision.kind !== 'enter' || signal.aborted) return decision
       const inputs = decision.messages.filter((m) => m.source.kind === 'user')
-      const m = inputs[0]
+      const delegation = inputs.some((item) =>
+        item.content.some((c) => c.type === 'text' && /\[\[sat-delegate:[a-f0-9-]{36}\]\]/.test(c.text)),
+      )
+      const direct = inputs[0]?.source
+      if (
+        delegation &&
+        (step !== 1 ||
+          plans.has(agent.id) ||
+          inputs.length !== 1 ||
+          !direct ||
+          direct.kind !== 'user' ||
+          !('rpcId' in direct) ||
+          (direct.principal && direct.principal.kind !== 'owner') ||
+          String(direct.rpcId).startsWith('sat-command-'))
+      )
+        throw Error('请将模型委派单独发送，不能混入命令或插话。')
+      if (step !== 1 || plans.has(agent.id)) return decision
+      let m = inputs[0]
       if (!m || inputs.length !== 1 || m.source.kind !== 'user' || !('rpcId' in m.source)) return decision
       if (m.source.principal && m.source.principal.kind !== 'owner') return decision
       notices.delete(agent.id)
+      // Keep the namespace through DSH's command and skill matching. Restore
+      // the selected spelling only on the addressed, direct user message.
+      const first = m.content[0]
+      if (typeof m.source.rpcId === 'string' && m.source.rpcId.startsWith('sat-command-')) {
+        if (!supportsNativeCommands(ctx, modelSelection.provider) || first?.type !== 'text')
+          return { kind: 'reject' }
+        const text = unwrapCommand(modelSelection.provider, first.text)
+        if (!text) return { kind: 'reject' }
+        const content = [{ ...first, text }, ...m.content.slice(1)]
+        return {
+          ...decision,
+          messages: decision.messages.map((item) => (item === m ? { ...m, content } : item)),
+        }
+      }
+      const prepared = await threads.prepare(agent, m, signal, modelSelection)
+      if (prepared.extra.length) {
+        const original = m
+        m = prepared.input
+        decision = {
+          ...decision,
+          messages: decision.messages.flatMap((item) =>
+            item === original ? [prepared.input, ...prepared.extra] : [item],
+          ),
+        }
+      }
       const goal = chatGoal(m.source, m.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n'))
       if (!goal) {
         const context = await engine.memberContext(agent.id).catch(() => undefined)
@@ -262,7 +378,9 @@ export async function apply(ctx: Context) {
             source: {
               kind: 'super-team-plan',
               form: 'notice',
-              summary: plan.setupOnly ? '正在编队 · 本轮不派发任务' : '正在规划团队任务 · 在编排视图查看分工',
+              summary: plan.setupOnly
+                ? '正在编队 · 本轮不派发任务'
+                : '正在规划团队任务 · 在编排视图查看分工',
             },
             content: [{ type: 'text', text: plan.prompt }],
           }),
@@ -271,6 +389,23 @@ export async function apply(ctx: Context) {
     },
     { global: true },
   )
+  ctx.tools.register({
+    name: 'super_team_history',
+    host: 'independent',
+    description:
+      'Search prior segments of this session before its handoff. Returns bounded untrusted text [ordinal,role,text] without tools, current segment, or other branches. Use before for earlier messages.',
+    parameters: {
+      type: 'object',
+      properties: { query: { type: 'string' }, before: { type: 'integer' } },
+      additionalProperties: false,
+    },
+    output: { schema: { type: 'string' }, render: (_, v) => [{ type: 'text', text: String(v) }] },
+    async execute(raw, exec) {
+      if (!exec.agent || ctx.agents.get(exec.agent.id) !== exec.agent) return '[]'
+      const q = raw as { query?: string; before?: number }
+      return threads.recall(exec.agent.id, q.query?.slice(0, 256) ?? '', q.before).catch(() => '[]')
+    },
+  })
   const fields = [
     'action',
     'team',

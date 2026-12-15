@@ -13,9 +13,8 @@ for (const field of ['inject', 'external']) {
   for (const id of upstream.dsh.client[field]) assert(pkg.dsh.client[field].includes(id), id)
 }
 const source = await readFile(require.resolve('@zaimokuza/dsh-acp-adapter/client'), 'utf8')
-const wrapper = /^window\.__ModuleLoader__\.load\((\{[\s\S]*\})\);\s*(?:\/\/# sourceMappingURL=.*)?\s*$/.exec(
-  source,
-)
+const wrapper =
+  /^window\.__ModuleLoader__\.load\((\{[\s\S]*\})\);\s*(?:\/\/# sourceMappingURL=.*)?\s*$/.exec(source)
 assert(wrapper, 'Unexpected ACP client module format')
 function replaceOnce(text, before, after) {
   assert.equal(text.split(before).length, 2, 'Unexpected ACP client binding: ' + before)
@@ -48,7 +47,11 @@ const result = await build({
 })
 const [script] = result.outputFiles
 const css = (
-  await Promise.all(['main', 'home'].map((name) => readFile('src/client/' + name + '.css', 'utf8')))
+  await Promise.all(
+    ['main', 'home', 'parallel', 'history', 'workflow', 'threads'].map((name) =>
+      readFile('src/client/' + name + '.css', 'utf8'),
+    ),
+  )
 ).join('\n')
 await mkdir('lib', { recursive: true })
 await writeFile(

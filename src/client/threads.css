@@ -1,0 +1,123 @@
+.sat-link-trigger {
+  display: inline-flex;
+  flex: none;
+  margin-inline-start: 2px;
+}
+.sat-link-trigger > button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  color: inherit;
+  cursor: pointer;
+}
+.sat-link-trigger > button:is(:hover, [aria-expanded='true']) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sat.sat-threads {
+  position: fixed;
+  z-index: 1100;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: auto;
+  width: min(420px, 100vw - 16px);
+  padding: 10px 12px;
+  box-shadow: 0 6px 30px color-mix(in srgb, var(--ink) 11%, transparent);
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  font-size: 13px;
+  scroll-padding: 0;
+  overflow-wrap: anywhere;
+}
+.sat-threads :is(header, footer, .sat-thread-row, article > div) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sat-threads :is(header, footer, p) {
+  flex: none;
+  margin: 0;
+}
+.sat-threads header strong,
+.sat-threads .sat-thread-row span {
+  flex: 1;
+  min-width: 0;
+}
+.sat-threads :is(strong, b, small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sat-threads small,
+.sat-threads time {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 400;
+}
+.sat-threads > small,
+.sat-threads footer small {
+  margin-right: auto;
+  white-space: normal;
+  flex: none;
+}
+.sat-threads input {
+  padding: 7px 10px;
+}
+.sat-threads footer {
+  justify-content: flex-end;
+}
+.sat-threads .sat-thread-body {
+  min-height: 44px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sat-threads .sat-thread-row > button:first-child {
+  flex: 1;
+  justify-content: flex-start;
+  text-align: start;
+  border: 0;
+  padding: 6px;
+  gap: 10px;
+}
+.sat-threads .sat-thread-row svg {
+  flex: none;
+}
+.sat-threads article {
+  padding: 8px 3px;
+  white-space: pre-wrap;
+}
+.sat-threads article + article {
+  border-top: 1px solid var(--edge);
+}
+.sat-threads article time {
+  margin-inline-end: auto;
+}
+.sat-threads [role='alert'] {
+  color: var(--danger);
+}
+.sat-threads .sat-thread-segment {
+  border-inline-start: 2px solid var(--accent);
+  padding: 2px 8px;
+  background: var(--hover);
+  margin-block: 3px 8px;
+}
+.sat.sat-threads .sat-icon {
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sub);
+}
+.sat.sat-threads .sat-icon:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.sat-threads article > div {
+  margin-block-end: 3px;
+}

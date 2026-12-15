@@ -68,19 +68,17 @@ export function PlanApproval({
         </p>
         {providers.has('claude') && (
           <p>
-            <AgentIcon agent="claude" /> Claude Code 的 Auto 自动判断权限，Manual 先询问，Accept edits
-            自动接受文件编辑，Plan 先规划。Bypass permissions 会跳过权限询问。
+            <AgentIcon agent="claude" /> Claude Code 可手动确认、自动接受编辑、先规划或自动判断权限。选择「跳过权限确认」会直接允许操作。
           </p>
         )}
         {providers.has('opencode') && (
           <p>
-            <AgentIcon agent="opencode" /> OpenCode 的 build 遵循配置执行工具，plan 仅做规划。
+            <AgentIcon agent="opencode" /> OpenCode 的「执行」遵循配置使用工具，「规划」仅做规划。
           </p>
         )}
         {[...providers].some((p) => p !== 'dsh') && (
           <p>
-            在成员会话输入框下方点击当前模式，选择「Agent 命令」可查阅该内核公布的命令。输入 / 显示 DSH
-            的命令和技能。
+            在输入框开头输入 / 搜索命令和技能。同名时按来源选择当前内核或 DSH，补充参数后发送。
           </p>
         )}
       </details>

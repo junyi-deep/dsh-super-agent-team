@@ -63,6 +63,7 @@ export function control(s: State, t: Team, q: Command) {
   const delivered = steps.length > 0 && steps.every((a) => a.phase === 'done')
   if (q.action === 'confirmScope') {
     root.hold = false
+    delete root.holdReason
     return
   }
   if (q.action === 'acceptMission') {

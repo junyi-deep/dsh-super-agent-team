@@ -10,6 +10,25 @@
   width: 100%;
   font-size: 13px;
 }
+/* Only grow the leading cell that owns our icon. DSH keeps the native
+   status in the same cell and already lets the title ellipsize. */
+[role='treeitem'][data-row-key^='session:'] > span:first-child:has(> .sat-session-agent) {
+  width: max-content;
+  min-width: 16px;
+  column-gap: 2px;
+}
+.sat-session-agent {
+  display: inline-flex;
+  order: -1;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+/* Archived rows reserve a blank cell and explain their state on hover. */
+[role='treeitem'][data-row-key^='session:'][aria-description] > span:first-child > .sat-session-agent {
+  display: none;
+}
 .sat-sidebar-tip {
   position: fixed;
   pointer-events: none;
@@ -476,4 +495,21 @@
   display: block;
   text-align: center;
   color: var(--pending);
+}
+.sat-utility .sat-home-actions h2 {
+  font-size: 14px;
+  margin: 0;
+  font-weight: 600;
+}
+.sat-utility .sat-home-actions h2:focus {
+  outline: 0;
+}
+@container (max-width: 480px) {
+  .sat-home .sat-home-actions {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+  .sat-home-actions .sat-home-search {
+    flex-basis: 100%;
+  }
 }

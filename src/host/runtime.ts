@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Catalog, Command, Child } from '../shared/schema.ts'
 import { cleanReport } from './delegations.ts'
 import { need } from './board.ts'
+import { quotaUntil } from './workflow.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -17,6 +18,7 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 export interface Output {
+  quotaUntil?: number
   status: 'completed' | 'failed' | 'unknown' | 'cancelled'
   text: string
   tokens: number
@@ -123,6 +125,10 @@ export function readTurn(events: readonly SessionEvent[], messageId: string): Ou
     }
     if (e.type === 'turn/end') {
       if (denied) return withheld(out, denied)
+      if (e.data.reason.kind === 'error') {
+        const until = quotaUntil(e.data.reason.error, e.time)
+        if (until !== undefined) out.quotaUntil = until
+      }
       out.status =
         e.data.reason.kind === 'completed'
           ? 'completed'
@@ -236,7 +242,7 @@ export class NativeHost implements Host {
   defaultModel() {
     return this.ctx.agentDefaultModel.currentSelection()
   }
-  async catalog(): Promise<Catalog> {
+  async catalog(includePending = true): Promise<Catalog> {
     const { workspaceRegistry: ws, sessionController: ctrl } = this.ctx
     const { items } = await ctrl.list({}, this.signal)
     const dirs = ws.list()
@@ -263,14 +269,15 @@ export class NativeHost implements Host {
         child: r.origin === 'subagent',
       }
     })
-    await Promise.all(
-      sessions
-        .filter((r) => r.running)
-        .map(async (r) => {
-          const st = await ctrl.state({ sessionId: r.id }, this.signal).catch(() => null)
-          r.pending = st?.pendingInput.length ?? 0
-        }),
-    )
+    if (includePending)
+      await Promise.all(
+        sessions
+          .filter((r) => r.running)
+          .map(async (r) => {
+            const st = await ctrl.state({ sessionId: r.id }, this.signal).catch(() => null)
+            r.pending = st?.pendingInput.length ?? 0
+          }),
+      )
     return {
       sessions,
       workspaces: dirs.map((w) => ({ id: w.id, path: w.path, title: w.title || w.path })),
@@ -349,7 +356,11 @@ export class NativeHost implements Host {
     const agent = await this.agent(id)
     const events = agent.session.snapshotEvents()
     for (const e of events)
-      if (e.type === 'user/message' && e.data.source.kind === 'super-agent-team' && e.data.source.run === run)
+      if (
+        e.type === 'user/message' &&
+        e.data.source.kind === 'super-agent-team' &&
+        e.data.source.run === run
+      )
         return this.result(
           id,
           events,

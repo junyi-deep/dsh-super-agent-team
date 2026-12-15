@@ -1,4 +1,4 @@
-// Run against an installed 0.3.0-rc.1.5 adapter, without launching a model.
+// Check the shipped ACP projector without launching a model.
 import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'

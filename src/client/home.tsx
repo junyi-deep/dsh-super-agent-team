@@ -1,13 +1,22 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { HistoryImport } from './history.tsx'
+import { ParallelPanel } from './parallel.tsx'
+import { Workflows } from './workflow.tsx'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import type { PanelInfo, UsePanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { createPortal } from 'react-dom'
 import { filterOverview, type Overview } from '../shared/overview.ts'
-import { engine, names } from '../shared/schema.ts'
+import { engine, names, type Engine } from '../shared/schema.ts'
 import { Settings, type SettingsProps } from './settings.tsx'
 import { agentModelLabel } from './kernels.ts'
 import { Action } from './action.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 import { AgentIcon } from './icons.tsx'
+
+const tools = [
+  { label: '导入历史会话', icon: 'history' },
+  { label: '并行方案', icon: 'horizontal' },
+  { label: '工作流与队列', icon: '关系' },
+] as const
 
 export const homeId = 'dsh-super-agent-team'
 export const boardView = 'super-agent-team'
@@ -33,6 +42,33 @@ export function TeamMark({ size }: { size: number }) {
       <circle cx="5" cy="17" r="3.25" />
       <circle cx="19" cy="17" r="3.25" />
     </svg>
+  )
+}
+
+// DSH unmounts row.leading whenever the row has a status. The trailing slot
+// stays mounted even on hover, so use it only as a row-local anchor. Keep
+// the original status, its accessible labels and other decorations intact.
+export function SidebarAgent({ sessionId, agent }: { sessionId: string; agent: Engine }) {
+  const [cell, setCell] = useState<HTMLSpanElement | null>(null)
+  const locate = useCallback(
+    (anchor: HTMLSpanElement | null) => {
+      if (!anchor) return
+      const row = anchor.closest('[role="treeitem"][data-row-key]')
+      const head = row?.getAttribute('data-row-key') === 'session:' + sessionId && row.firstElementChild
+      setCell(head instanceof HTMLSpanElement && !head.contains(anchor) ? head : null)
+    },
+    [sessionId],
+  )
+  const mark = (
+    <span className="sat-session-agent" role="img" aria-label={names[agent]}>
+      <AgentIcon agent={agent} />
+    </span>
+  )
+  return (
+    <>
+      <span ref={locate} hidden />
+      {cell && createPortal(mark, cell)}
+    </>
   )
 }
 
@@ -98,6 +134,13 @@ export function SidebarMark({ size }: { size: number }) {
 
 export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePanelInfo }) {
   const active = usePanelInfo((s: PanelInfo) => s.activePanelId === homeId)
+  const [tool, setTool] = useState<number>()
+  const heading = useRef<HTMLHeadingElement>(null)
+  const launcher = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (tool !== undefined) heading.current?.focus()
+    else launcher.current?.focus()
+  }, [tool])
   const [tab, setTab] = useState(0)
   const [visited, setVisited] = useState(false)
   const tabs = useRef<HTMLDivElement>(null)
@@ -141,7 +184,31 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
         </div>
       </header>
       <div role="tabpanel" tabIndex={0} hidden={tab !== 0} id={id + 0} aria-labelledby={id + 'tab0'}>
-        <Dashboard {...props} active={active && tab === 0} />
+        <div hidden={tool !== undefined}>
+          <Dashboard
+            {...props}
+            active={active && tab === 0 && tool === undefined}
+            launch={(index, target) => {
+              launcher.current = target
+              setTool(index)
+            }}
+          />
+        </div>
+        {tool !== undefined && (
+          <div className="sat-dashboard sat-utility">
+            <div className="sat-home-actions">
+              <IconAction name="back" label="返回团队总览" onClick={() => setTool(undefined)} />
+              <h2 ref={heading} tabIndex={-1}>
+                {tools[tool]?.label}
+              </h2>
+            </div>
+            {tool === 0 && <HistoryImport remote={props.remote} open={props.open} />}
+            {tool === 1 && (
+              <ParallelPanel remote={props.remote} open={props.open} catalog={props.catalog} />
+            )}
+            {tool === 2 && <Workflows remote={props.remote} open={props.open} />}
+          </div>
+        )}
       </div>
       <div role="tabpanel" tabIndex={0} hidden={tab !== 1} id={id + 1} aria-labelledby={id + 'tab1'}>
         {visited && <Settings {...props} />}
@@ -150,7 +217,13 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
   )
 }
 
-function Dashboard({ remote, active, open, startSession }: Props & { active: boolean }) {
+function Dashboard({
+  remote,
+  active,
+  open,
+  startSession,
+  launch,
+}: Props & { active: boolean; launch: (i: number, button: HTMLElement) => void }) {
   const [board, setBoard] = useState<Overview>()
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -235,6 +308,14 @@ function Dashboard({ remote, active, open, startSession }: Props & { active: boo
             />
           )}
         </div>
+        {tools.map(({ label, icon }, index) => (
+          <IconAction
+            key={label}
+            name={icon}
+            label={label}
+            onClick={(event) => launch(index, event.currentTarget)}
+          />
+        ))}
         <IconAction
           name={busy ? 'running' : 'refresh'}
           label={busy ? '正在刷新' : '刷新团队与会话'}
@@ -360,7 +441,11 @@ function Dashboard({ remote, active, open, startSession }: Props & { active: boo
           </div>
           {sessions.slice(0, limit).map((r) => (
             <div className="sat-home-row" key={r.id}>
-              <Action className="sat-row-content" title={'继续对话 · ' + r.title} onClick={() => open(r.id)}>
+              <Action
+                className="sat-row-content"
+                title={'继续对话 · ' + r.title}
+                onClick={() => open(r.id)}
+              >
                 <AgentIcon agent={engine(r.provider)} />
                 <span className="sat-home-copy">
                   <strong>{r.title}</strong>

@@ -395,6 +395,7 @@ export function applyCommand(
         '请先停止正在执行的任务',
       )
       s.teams = s.teams.filter((x) => x.id !== t.id)
+      if (s.workflows) s.workflows.flows = s.workflows.flows.filter((f) => f.team !== t.id)
       s.jobs = s.jobs.filter((j) => j.tid !== t.id)
       break
     case 'leader':
@@ -683,7 +684,13 @@ export function next(s: State, occupied: Set<string>): Dispatch | undefined {
   const busy = s.teams.flatMap((t) => t.tasks.filter(active).map((a) => ({ t, a })))
   const sent = s.jobs.filter((j) => j.phase === 'sent')
   if (busy.length + sent.length >= s.limits.parallel) return
-  const locked = new Set([...occupied, ...s.paused, ...busy.map((x) => x.a.sid), ...sent.map((j) => j.sid)])
+  const locked = new Set([
+    ...occupied,
+    ...s.paused,
+    ...(s.workflows?.holds.map((h) => h.sid) ?? []),
+    ...busy.map((x) => x.a.sid),
+    ...sent.map((j) => j.sid),
+  ])
   const queue: Dispatch[] = []
   for (const t of s.teams) {
     if (

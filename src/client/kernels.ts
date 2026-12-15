@@ -3,6 +3,7 @@ import type {
   ModelProviderGroup,
 } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { probeQueue } from '../shared/probes.ts'
+import { chineseEffortName } from './effort-labels.ts'
 import type { LocalAgent } from '../shared/remote.ts'
 import { engines, names, engine } from '../shared/schema.ts'
 
@@ -231,7 +232,7 @@ export function providerOption(
 export function modelDetail(model: ModelProviderGroup['models'][number]) {
   const text = model.badge?.text
   const badge = typeof text === 'string' ? text : text?.zh || text?.en
-  const levels = model.reasoning?.efforts.map((e) => e.name || e.id).join(' / ')
+  const levels = model.reasoning?.efforts.map((e) => chineseEffortName(e.id, e.name || e.id)).join(' / ')
   return (
     [
       badge,
@@ -251,7 +252,9 @@ export function modelChoices(groups: readonly ModelProviderGroup[]) {
       // model first so a long service name cannot hide every option on mobile.
       const separator = model.name.lastIndexOf('/')
       const split = model.id.includes('/') && separator > 0 && separator < model.name.length - 1
-      const caption = split ? model.name.slice(separator + 1) : model.name
+      const caption = split
+        ? model.name.slice(separator + 1)
+        : model.name.replace(/^Default \(recommended\)$/i, '默认（推荐）')
       const service = split
         ? model.name.slice(0, separator)
         : model.id.includes('/')

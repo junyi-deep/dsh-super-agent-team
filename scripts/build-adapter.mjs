@@ -27,3 +27,8 @@ await cp(join(root, 'lib'), join(dest, 'lib'), {
     !file.endsWith('.map') &&
     !['client.js', 'types', 'typert.remote-client.js'].some((entry) => file === join(root, 'lib', entry)),
 })
+
+const { buildCommandBridge } = await import('./acp-command-bridge.mjs')
+await buildCommandBridge(root, dest)
+const { buildStandalone } = await import('./build-standalone.mjs')
+await buildStandalone(root, dest)

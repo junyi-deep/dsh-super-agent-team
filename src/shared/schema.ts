@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { workflows } from './workflow.ts'
 
 export const engines = ['dsh', 'claude', 'codex', 'opencode', 'pi'] as const
 export const names = { dsh: 'DSH', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'Pi' }
@@ -95,6 +96,7 @@ const team = z.object({
         request: z.string(),
         created: z.number(),
         hold: z.boolean().optional(),
+        holdReason: z.literal('approval-timeout').optional(),
         accepted: z.boolean().optional(),
         archived: z.boolean().optional(),
       }),
@@ -147,6 +149,7 @@ const job = z.object({
   run: z.string(),
 })
 export const state = z.object({
+  workflows: workflows.optional(),
   revision: z.int(),
   teams: z.array(team),
   limits,
@@ -155,6 +158,9 @@ export const state = z.object({
   paused: z.array(id),
 })
 export type State = z.infer<typeof state>
+export function sessionPaused(s: State, sid: string) {
+  return s.paused.includes(sid) || !!s.workflows?.holds.some((h) => h.sid === sid)
+}
 export type Team = State['teams'][number]
 export function autoApproves(team: Team): boolean {
   return team.mode !== 'manual' && (team.autoApprovePlans ?? team.mode === 'auto')

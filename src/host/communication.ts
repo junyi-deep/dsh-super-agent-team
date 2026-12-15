@@ -1,4 +1,4 @@
-import type { Catalog, Job, State, Team } from '../shared/schema.ts'
+import { sessionPaused, type Catalog, type Job, type State, type Team } from '../shared/schema.ts'
 import { cleanReport } from './delegations.ts'
 
 // The directory is built from current grants and the live workspace catalog.
@@ -17,7 +17,7 @@ export function memberDirectory(
   for (const t of teams) {
     if (t.paused) continue
     const grants = t.members.filter(
-      (m) => m.level !== 'read' && rows.get(m.sid)?.wid === m.wid && !s.paused.includes(m.sid),
+      (m) => m.level !== 'read' && rows.get(m.sid)?.wid === m.wid && !sessionPaused(s, m.sid),
     )
     const self = grants.find((m) => m.sid === actor)
     if (!self || grants.length < 2) continue

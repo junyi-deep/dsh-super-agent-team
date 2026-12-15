@@ -420,6 +420,17 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
     }
     edit({ type, id, reference })
   }
+  async function wakeSession(id: string) {
+    try {
+      const r = await remote.workflow({ action: 'wake', sid: id, revision: data.revision })
+      if (!r.ok) throw r.error
+      if (r.value.ok) notify(r.value.note)
+      else warn(r.value.note)
+      await refresh()
+    } catch {
+      warn('未能唤醒会话，请刷新后重试')
+    }
+  }
   const members = t?.members ?? []
   const roots = t ? missionsOf(t) : []
   const currentRoots = roots.filter((r) => !r.archived)
@@ -445,16 +456,21 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
   function session(r: Row, suffix?: string) {
     const m = member(r.id),
       e = engine(r.provider),
-      paused = data.paused.includes(r.id)
+      paused = data.paused.includes(r.id),
+      hold = data.workflows?.holds.find((h) => h.sid === r.id)
     const health = r.archived
       ? '已归档'
       : r.pending
         ? '待审批'
         : r.running
           ? '运行中'
-          : paused
-            ? '队列暂停'
-            : '空闲'
+          : hold
+            ? hold.reason === 'quota'
+              ? '额度暂停'
+              : '队列暂缓'
+            : paused
+              ? '队列暂停'
+              : '空闲'
     const info = [names[e], r.model || '默认', dir(r.wid), m && roleNames[m.level], health, suffix]
       .filter(Boolean)
       .join(' · ')
@@ -473,7 +489,15 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
         >
           <Glyph
             name={
-              r.archived ? 'lock' : r.pending ? '审批' : r.running ? 'running' : paused ? 'pause' : 'idle'
+              r.archived
+                ? 'lock'
+                : r.pending
+                  ? '审批'
+                  : r.running
+                    ? 'running'
+                    : paused || hold
+                      ? 'pause'
+                      : 'idle'
             }
           />
         </span>
@@ -510,6 +534,13 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
         {expanded && (
           <div className="sat-actions">
             <small>{info}</small>
+            {hold && (
+              <IconAction
+                name="wake"
+                label={'提前唤醒 ' + r.title + '，解除限额和定时暂缓'}
+                onClick={() => void wakeSession(r.id)}
+              />
+            )}
             {m && (
               <>
                 <Action
@@ -703,6 +734,8 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
       }
     if (t && (t.name.includes('】') || led.filter((x) => x.name === t.name).length > 1))
       return { label: '团队名称无法唯一识别，请修改', action: () => form('rename') }
+    if (data.workflows?.holds.some((h) => h.sid === sid))
+      return { label: '提前唤醒当前会话', action: () => void wakeSession(sid) }
     if (data.paused.includes(sid))
       return { label: '恢复当前会话队列', action: () => void cmd({ action: 'queue', sid, flag: false }) }
   }
@@ -1405,7 +1438,9 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
                       {planApproval}
                       {!count && <p>暂无待处理事项。</p>}
                       {currentRoots
-                        .filter((r) => !r.hold && r.steps.filter((a) => !a.vacancy && needsPlan(a)).length > 1)
+                        .filter(
+                          (r) => !r.hold && r.steps.filter((a) => !a.vacancy && needsPlan(a)).length > 1,
+                        )
                         .map((r) => (
                           <Action
                             key={r.id}

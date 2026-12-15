@@ -1,5 +1,6 @@
 import {
   engine,
+  sessionPaused,
   type Catalog,
   type Command,
   type Engine,
@@ -152,7 +153,7 @@ export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead
   const roots = visible.filter((x) => x.wid === lead.wid)
   const denied = new Set<string>()
   const allowed = (r: Row) => !denied.has(r.id) && !policy.forbidden.includes(engine(r.provider))
-  const eligible = (r: Row) => r.id !== lead.id && !joined.has(r.id) && !s.paused.includes(r.id)
+  const eligible = (r: Row) => r.id !== lead.id && !joined.has(r.id) && !sessionPaused(s, r.id)
   const selected = new Set<Row>()
   for (const mention of policy.commands.matchAll(/@/g)) {
     const before = policy.commands.slice(0, mention.index)

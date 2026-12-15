@@ -1,3 +1,7 @@
+import { threadsRequest, threadsResult, type ThreadsRequest, type ThreadsResult } from './threads.ts'
+import { parallelRequest, parallelResult, type ParallelRequest, type ParallelResult } from './parallel.ts'
+import { workflowRequest, workflowResult, type WorkflowRequest, type WorkflowResult } from './workflow.ts'
+import { historyRequest, historyResult, type HistoryRequest, type HistoryResult } from './history.ts'
 import type {
   InvocationDescriptor,
   RemoteResult,
@@ -15,7 +19,23 @@ const localAgents = z.array(
   z.strictObject({ id: z.string(), cli: z.string(), found: z.boolean(), path: z.string().optional() }),
 )
 export type LocalAgent = z.infer<typeof localAgents>[number]
+const commandPreview = z.array(
+  z.strictObject({
+    name: z.string(),
+    description: z.string(),
+    kind: z.enum(['command', 'skill']),
+  }),
+)
+export type LocalCommand = z.infer<typeof commandPreview>[number]
 export interface TeamRemote {
+  threads(input: ThreadsRequest, signal?: AbortSignal): Promise<RemoteResult<ThreadsResult>>
+  parallel(input: ParallelRequest, signal?: AbortSignal): Promise<RemoteResult<ParallelResult>>
+  workflow(input: WorkflowRequest, signal?: AbortSignal): Promise<RemoteResult<WorkflowResult>>
+  history(input: HistoryRequest, signal?: AbortSignal): Promise<RemoteResult<HistoryResult>>
+  commandPreview(
+    input: { sid: string; provider: string },
+    signal?: AbortSignal,
+  ): Promise<RemoteResult<LocalCommand[] | null>>
   scanAgents(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<LocalAgent[]>>
   setDefault(input: DefaultModel, signal?: AbortSignal): Promise<RemoteResult<Result>>
   hostVersion(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<string>>
@@ -29,6 +49,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     superAgentTeam: TeamRemote
   }
   interface TypertRemoteMap {
+    'superAgentTeam/threads': TeamRemote['threads']
+    'superAgentTeam/parallel': TeamRemote['parallel']
+    'superAgentTeam/workflow': TeamRemote['workflow']
+    'superAgentTeam/history': TeamRemote['history']
+    'superAgentTeam/commandPreview': TeamRemote['commandPreview']
     'superAgentTeam/setDefault': TeamRemote['setDefault']
     'superAgentTeam/scanAgents': TeamRemote['scanAgents']
     'superAgentTeam/hostVersion': TeamRemote['hostVersion']
@@ -61,6 +86,18 @@ function method(name: keyof TeamRemote, input: z.ZodType, output: z.ZodType): In
 export const contribution: TypertRemoteContribution = {
   package: bundleName,
   descriptors: [
+    method('threads', threadsRequest, threadsResult),
+    method('parallel', parallelRequest, parallelResult),
+    method('workflow', workflowRequest, workflowResult),
+    method('history', historyRequest, historyResult),
+    method(
+      'commandPreview',
+      z.strictObject({
+        sid: z.string().min(1).max(256),
+        provider: z.string().regex(/^acp-[a-z0-9_.-]{1,80}$/i),
+      }),
+      commandPreview.nullable(),
+    ),
     method('setDefault', defaultModel, result),
     method('scanAgents', z.strictObject({}), localAgents),
     method('hostVersion', z.strictObject({}), z.string()),

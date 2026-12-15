@@ -1,0 +1,116 @@
+.sat-import {
+  container: sat-import / inline-size;
+  padding-top: 4px;
+  min-width: 0;
+}
+.sat-import :is(.sat-import-bar, .sat-import-log strong) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.sat-import .sat-import-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 8px;
+}
+.sat-import :is(.sat-trigger, button.main) {
+  min-height: 32px;
+  padding: 5px 9px;
+  gap: 6px;
+}
+.sat-import .sat-trigger > span {
+  flex: 1;
+}
+.sat-import .sat-import-meta {
+  padding-block: 6px;
+  min-height: 38px;
+  color: var(--sub);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sat-import .sat-import-meta > span:first-child {
+  margin-right: auto;
+}
+.sat-import .sat-import-empty {
+  text-align: center;
+  color: var(--sub);
+  padding-block: 36px;
+}
+.sat-import .sat-import-stamp {
+  flex-shrink: 0;
+  color: var(--sub);
+  text-align: end;
+  font-size: 12px;
+}
+.sat-import .sat-import-stamp small {
+  display: block;
+  font-size: inherit;
+}
+.sat-import [aria-busy='true'] {
+  opacity: 0.6;
+}
+.sat-import [role='alert'] {
+  padding: 6px 0;
+  color: var(--danger);
+}
+.sat-import .sat-import-next {
+  padding: 10px;
+  background: var(--hover);
+  border-radius: 10px;
+  margin: 6px 0;
+}
+.sat-import .sat-import-next .sat-import-bar {
+  justify-content: flex-end;
+  margin-top: 8px;
+}
+.sat-import .sat-import-next .sat-choice {
+  flex: 1;
+}
+.sat-import .sat-import-next .main {
+  flex-shrink: 0;
+}
+.sat-import .sat-import-log > div {
+  padding: 12px 4px;
+}
+.sat-import .sat-import-log > div + div {
+  border-top: 1px solid var(--edge);
+}
+.sat-import .sat-import-log strong {
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--sub);
+  margin-bottom: 4px;
+}
+.sat-import .sat-import-log p {
+  white-space: pre-wrap;
+  user-select: text;
+  line-height: 1.65;
+}
+@container sat-import (max-width: 430px) {
+  .sat-import .sat-import-filters {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+  .sat-import .sat-import-filters > :nth-child(2) {
+    grid-area: 2 / 1 / 3 / -1;
+  }
+}
+@container sat-import (max-width: 310px) {
+  .sat-import .sat-import-next .sat-import-bar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.sat-import .sat-row-content {
+  width: 100%;
+  margin-block: 1px;
+}
+.sat-import .sat-home-copy {
+  grid-template-columns: minmax(0, 1fr);
+}
+.sat-import .sat-home-copy strong {
+  color: var(--ink);
+}
+.sat-import .sat-row-content[aria-disabled='true'] {
+  cursor: progress;
+}
