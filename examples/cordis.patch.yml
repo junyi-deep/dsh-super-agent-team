@@ -1,4 +1,6 @@
-- id: dsh-acp-adapter
+# Super Agent Team v0.6.0 seeds this configuration automatically.
+# Standalone ACP Adapter users keep their original dsh-acp-adapter id.
+- id: sat-acp
   config:
     agents:
       claude: { name: Claude Code, command: claude-agent-acp, runtime: claude }
