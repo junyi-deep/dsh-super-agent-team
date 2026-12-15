@@ -3,6 +3,7 @@
 // explicitly while our entry owns the adapter.
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
+import { scanAgents } from './local-agents.ts'
 import { launchAgent, seedAgents } from './acp-defaults.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-typert-registry'
@@ -10,9 +11,15 @@ import * as adapter from '@zaimokuza/dsh-acp-adapter'
 import { TYPERT } from '@zaimokuza/dsh-acp-adapter/typert'
 
 export { Config } from '@zaimokuza/dsh-acp-adapter'
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    satLocalAgents: { scan: () => ReturnType<typeof scanAgents> }
+  }
+}
 export const name = 'sat-acp'
 export const inject = [...adapter.inject, 'typert']
 export async function apply(ctx: Context, config: Parameters<typeof adapter.apply>[1]) {
+  ctx.provide('satLocalAgents', { scan: () => scanAgents(config.agents.get()) })
   ctx.effect(() => ctx.typert.register(TYPERT as Parameters<typeof ctx.typert.register>[0]))
   await adapter.apply(ctx, {
     ...config,

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { cliCandidates, scanAgents } from '../src/host/local-agents.ts'
+import { isAbsolute, join } from 'node:path'
 import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 import { test } from 'node:test'
 import { launchAgent, seedAgents } from '../src/host/acp-defaults.ts'
@@ -27,16 +30,15 @@ test('preserve edited profiles and intentional removal of all agents', () => {
   }
 })
 
-test('resolve each bundled bridge from its pinned dependency without shell expansion', () => {
+test('route preset commands through the local CLI launcher without shell expansion', () => {
   for (const command of ['claude-agent-acp', 'codex-acp', 'pi-acp']) {
     const args = Object.freeze(['a b', '--opt', 'c&d'])
     const original = Object.freeze({ command, args, name: 'custom', env: { LANG: 'zh_CN' } })
     const resolved = launchAgent(original)
     assert.equal(resolved.command, process.execPath)
     assert.ok(isAbsolute(resolved.args[0]!))
-    assert.ok(existsSync(resolved.args[0]!))
-    assert.ok(resolved.args[0]!.includes(command))
-    assert.deepEqual(resolved.args.slice(1), args)
+    assert.ok(resolved.args[0]!.endsWith('acp-run.js'))
+    assert.deepEqual(resolved.args.slice(1), [command, ...args])
     assert.equal(resolved.env.LANG, 'zh_CN')
     assert.equal(resolved.name, original.name)
   }
@@ -67,9 +69,45 @@ test('built-in and legacy entries defer to the standalone bundle in either order
   }
 })
 
-test('DSH profiles with autoInstallPeers off still receive Claude SDK peers', () => {
+test('runtime manifest and lock exclude Codex and Claude platform packages', () => {
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
-  for (const name of ['@anthropic-ai/sdk', '@modelcontextprotocol/sdk', 'zod']) {
-    assert.match(manifest.dependencies[name], /^\d+\.\d+\.\d+$/)
+  for (const name of ['@agentclientprotocol/codex-acp', '@agentclientprotocol/claude-agent-acp']) {
+    assert.ok(manifest.devDependencies[name])
+    assert.equal(manifest.dependencies[name], undefined)
   }
+  const lock = readFileSync(new URL('../pnpm-lock.yaml', import.meta.url), 'utf8')
+  assert.doesNotMatch(lock, /@openai\/codex@|@anthropic-ai\/claude-agent-sdk-(win32|darwin|linux)/)
+})
+
+test('scan detects CLI installation and removal without running it or disclosing paths', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'sat cli '))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const path = join(dir, process.platform === 'win32' ? 'codex.cmd' : 'codex')
+  const profiles = {
+    work: { command: 'codex-acp', env: { PATH: dir, CODEX_PATH: 'codex' } },
+    private: { command: 'codex-acp', env: { PATH: '', CODEX_PATH: process.execPath } },
+    other: { command: '/custom/path', env: {} },
+  }
+  const missing = [
+    { id: 'work', cli: 'codex', found: false },
+    { id: 'private', cli: 'codex', found: true },
+  ]
+  assert.deepEqual(await scanAgents(profiles), missing)
+  await writeFile(path, 'not a runnable program', { mode: 0o755 })
+  assert.deepEqual(await scanAgents(profiles), [{ id: 'work', cli: 'codex', found: true }, missing[1]])
+  await rm(path)
+  assert.deepEqual(await scanAgents(profiles), missing)
+})
+
+test('Windows supports npm launchers and absolute overrides without searching a project directory', () => {
+  const path = ';"C:\\Program Files\\tools";.;relative'
+  const candidates = cliCandidates('codex', 'codex', path, true)
+  assert.equal(candidates.length, 4)
+  assert.equal(candidates[1], 'C:\\Program Files\\tools\\codex.cmd')
+  assert.deepEqual(cliCandidates('pi', 'D:\\pi.cmd', path, true), ['D:\\pi.cmd'])
+  assert.deepEqual(cliCandidates('claude', 'claude', path, true), [
+    'C:\\Program Files\\tools\\claude.exe',
+    'C:\\Program Files\\tools\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe',
+  ])
+  assert.deepEqual(cliCandidates('pi', '.\\pi.cmd', path, true), [])
 })

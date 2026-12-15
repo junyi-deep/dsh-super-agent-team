@@ -1,5 +1,11 @@
 # 兼容性与验证
 
+## 0.6.2 本地 CLI 桥接
+
+- `pnpm install --frozen-lockfile` 后执行 `pnpm check`。检查运行清单和锁文件，确认排除了 Codex CLI 和 Claude 平台包。单元测试覆盖 Windows 路径候选、CLI 增删后的扫描、单行连接与失败保留。
+- 在 Linux 使用 `node scripts/export-dist.mjs <空目录>` 导出运行文件。在导出目录安装生产依赖后，复制 `scripts/check-codex.mjs` 到对应位置并运行。使用本机 Codex CLI 和回环测试模型验证了两条会话的独立创建、逆序恢复和未知 ID 拒绝。完整插件入口还需要 DSH 宿主提供适配器的 peer 依赖。
+- Claude Code 和 Pi 使用替身命令验证 ACP 初始化，未接入真实账号。Windows 真机验收时，先检查 `where.exe codex`，核对 DSH 继承的 PATH 或设置 CODEX_PATH，再验证「重新扫描」和单个内核重连。
+
 ## 0.6.1 运行依赖
 
 DSH 的默认配置使用 `autoInstallPeers: false`。显式提供 Claude Agent SDK 需要的 Anthropic SDK、MCP SDK 和 Zod。发布前在全新 Web 配置中检查从 Claude Agent SDK 所在目录解析三项依赖，再通过实际 DSH 读取四个模型目录。

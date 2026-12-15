@@ -1,3 +1,4 @@
+import { launchAgent } from '../lib/host/acp-defaults.js'
 import { createServer } from 'node:http'
 // Exercise native Codex identity across two independent adapter processes.
 import { spawn } from 'node:child_process'
@@ -77,7 +78,8 @@ const env = {
 const seen = new Map()
 const opts = { cwd, mcpServers: [] }
 async function connect(run) {
-  const p = spawn('codex-acp', [], { cwd, env, stdio: ['pipe', 'pipe', 'ignore'] })
+  const agent = launchAgent({ command: 'codex-acp', args: [], env })
+  const p = spawn(agent.command, agent.args, { cwd, env: agent.env, stdio: ['pipe', 'pipe', 'ignore'] })
   const lines = createInterface({ input: p.stdout })
   let id = 0,
     done

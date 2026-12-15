@@ -94,3 +94,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+JavaScript ACP bridges in lib/bridges:
+@agentclientprotocol/codex-acp 2.14.1 (https://github.com/agentclientprotocol/codex-acp)
+@agentclientprotocol/claude-agent-acp 0.117.1 (https://github.com/agentclientprotocol/claude-agent-acp)
+Apache License 2.0. See the corresponding .LICENSE files in lib/bridges.
+The Claude bridge is bundled with the JavaScript portion of @anthropic-ai/claude-agent-sdk.
+See lib/bridges/claude-agent-sdk.LICENSE.md for Anthropic's terms.

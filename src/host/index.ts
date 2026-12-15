@@ -56,6 +56,10 @@ class TeamService extends TypertRemoteService {
         endpoint: namespace,
       })
   }
+  async scanAgents() {
+    this.owner()
+    return this.ctx.get('satLocalAgents')?.scan() ?? []
+  }
   async hostVersion() {
     this.owner()
     return createRequire(import.meta.url)('@deepseek-ai/dsh-typert-protocol/package.json').version as string

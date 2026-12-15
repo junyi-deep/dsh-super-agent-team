@@ -4,7 +4,7 @@ import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/type
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { TeamRemote, DefaultModel } from '../shared/remote.ts'
 import type { Adapter } from './panel.tsx'
-import { agentRows, modelDetail, providerOption, routeFor, type Health } from './kernels.ts'
+import { scanHealth, agentRows, modelDetail, providerOption, routeFor, type Health } from './kernels.ts'
 
 type Props = {
   remote: TeamRemote
@@ -22,33 +22,57 @@ export function Settings({ remote, adapter, catalog }: Props) {
   const [note, setNote] = useState('')
   const generation = useRef(0)
   const dirty = draft?.provider !== data?.default.provider || draft?.model !== data?.default.model
-  async function load(recheck: boolean) {
+  const [target, setTarget] = useState<string>()
+  async function load(id?: string) {
     const token = ++generation.current
     setActivity('loading')
+    setTarget(id)
     setNote('')
     const acp = adapter()
     try {
+      // The host catalog may discover providers. A rescan by itself must
+      // only inspect PATH and the adapter cache, never enumerate all models.
+      const readCatalog = async () => {
+        const models = await catalog().catch(() => undefined)
+        if (generation.current !== token || !models?.ok) return false
+        setData(models.value)
+        if (!dirty) setDraft(models.value.default)
+        return true
+      }
+      let catalogOk = !!data || (await readCatalog())
+      if (generation.current !== token) return
       const [health, host] = await Promise.all([
-        acp?.health({ recheck }).catch(() => undefined),
+        acp &&
+          scanHealth(
+            acp,
+            async () => {
+              const local = await remote.scanAgents({})
+              if (!local.ok || generation.current !== token) throw new Error('无法扫描本机命令')
+              return local.value
+            },
+            id,
+          ).catch(() => undefined),
         remote.hostVersion({}).catch(() => undefined),
       ])
-      const models = await catalog()
       if (generation.current !== token) return
       setVersion(host?.ok ? host.value : '—')
-      setAgents(health?.ok ? health.value.providers : undefined)
-      if (models.ok) {
-        setData(models.value)
-        if (!recheck || !dirty) setDraft(models.value.default)
-        if (acp && !health?.ok) setNote('无法读取 Agent 状态，请检查适配器和设置权限')
-      } else setNote('无法读取模型目录，请刷新重试')
+      setAgents(health?.agents)
+      if (health?.connected) catalogOk = await readCatalog()
+      if (generation.current !== token) return
+      if (acp && !health) setNote('无法读取 Agent 状态，请检查适配器和设置权限。')
+      else if (!catalogOk) setNote('无法读取模型目录，请重新扫描。')
+      else setNote(health?.note ?? (data && acp ? '扫描完成。可按需检查单个 Agent 的连接。' : ''))
     } catch {
-      if (generation.current === token) setNote('无法连接宿主，请刷新重试')
+      if (generation.current === token) setNote('无法连接宿主，请重新扫描。')
     } finally {
-      if (generation.current === token) setActivity(null)
+      if (generation.current === token) {
+        setActivity(null)
+        setTarget(undefined)
+      }
     }
   }
   useEffect(() => {
-    void load(false)
+    void load()
     return () => {
       generation.current++
     }
@@ -111,20 +135,32 @@ export function Settings({ remote, adapter, catalog }: Props) {
       <p>写入 DSH 当前配置。原生模型菜单也会更新默认值，已绑定的会话保持原内核。</p>
       <div className="sat-health-heading">
         <h3>Agent 状态与版本</h3>
-        <button disabled={busy} onClick={() => void load(true)}>
-          {activity === 'loading' ? '检查中…' : '刷新状态'}
+        <button disabled={busy} onClick={() => void load()}>
+          {activity === 'loading' && !target ? '扫描中…' : '重新扫描'}
         </button>
       </div>
       <div role="status">{note}</div>
-      {data &&
-        agentRows(data.groups, agents, !!adapter(), version).map((row) => (
-          <div className="sat-health" key={row.id}>
-            <strong>{row.name}</strong>
-            <span>{row.status}</span>
-            <span>{row.version}</span>
-          </div>
-        ))}
-      <p>已集成 ACP。请在对应内核登录，OpenCode 和 Pi 还需本机有可用的命令。</p>
+      {agentRows(data?.groups ?? [], agents, !!adapter(), version).map((row) => (
+        <div className="sat-health" key={row.id}>
+          <strong>{row.name}</strong>
+          <span>{row.status}</span>
+          <span className="sat-version">{row.version}</span>
+          {row.action && (
+            <button
+              disabled={busy}
+              aria-label={row.name + ' ' + row.action}
+              onClick={() => void load(row.id.slice(4))}
+            >
+              {row.id === 'acp-' + target ? '检查中…' : row.action}
+            </button>
+          )}
+        </div>
+      ))}
+      <p>
+        内置 ACP 桥接。请在运行 DSH 的电脑上安装并登录所需的 CLI，再点「重新扫描」。若仍找不到命令，请检查
+        PATH 或重启 DSH。
+      </p>
+      <p>版本来自 ACP 握手，可能是桥接程序版本。检查连接不会恢复或重发聊天消息。</p>
     </section>
   )
 }

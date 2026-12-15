@@ -1,4 +1,5 @@
 // Probe without prompting a model. --sessions creates an empty session per peer.
+import { launchAgent } from '../lib/host/acp-defaults.js'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -7,7 +8,9 @@ import { join } from 'node:path'
 const cwd = await mkdtemp(join(tmpdir(), 'sat-'))
 const withSessions = process.argv.includes('--sessions')
 async function probe(command, ...args) {
-  const p = spawn(command, args, {
+  const agent = launchAgent({ command, args, env: {} })
+  const p = spawn(agent.command, agent.args, {
+    env: { ...process.env, ...agent.env },
     cwd,
     stdio: ['pipe', 'pipe', 'ignore'],
     detached: process.platform !== 'win32',

@@ -736,14 +736,27 @@
 }
 .sat-settings .sat-health {
   display: grid;
-  grid-template-columns: 1fr 1fr 1.2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) 7em;
+  align-items: center;
   gap: 10px;
   padding-block: 13px;
   border-bottom: 1px solid var(--edge);
 }
-.sat-settings .sat-health span:last-child {
+.sat-settings .sat-health button {
+  justify-self: end;
+}
+.sat-settings .sat-version {
   text-align: right;
   color: var(--sub);
+}
+
+@media (max-width: 640px) {
+  .sat-settings .sat-health {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sat-settings .sat-version {
+    text-align: left;
+  }
 }
 
 /* The conversation owns the composer and sidebar. Keep the graph mounted under overlays. */

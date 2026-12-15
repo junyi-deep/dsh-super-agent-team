@@ -1,12 +1,5 @@
-import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
-
-const require = createRequire(import.meta.url)
-const bridges = new Map([
-  ['claude-agent-acp', '@agentclientprotocol/claude-agent-acp'],
-  ['codex-acp', '@agentclientprotocol/codex-acp'],
-  ['pi-acp', 'pi-acp'],
-])
+import { fileURLToPath } from 'node:url'
+import { bridges } from './local-agents.ts'
 
 // Persist ordinary editable data. DSH's unset operation restores inherited
 // defaults, so seed the user layer once and respect even an explicit empty map.
@@ -28,16 +21,12 @@ export function seedAgents(current: Record<string, unknown>) {
 export function launchAgent<
   T extends { command: string; args: readonly string[]; env: Readonly<Record<string, string>> },
 >(agent: T) {
-  const pkg = bridges.get(agent.command)
-  if (!pkg) return agent
-  const manifest = require.resolve(pkg + '/package.json')
-  const { bin } = require(manifest) as { bin: Record<string, string> }
-  const entry = bin[agent.command]
-  if (!entry) throw new Error('Missing ACP executable in ' + pkg)
+  if (!bridges.has(agent.command)) return agent
+  const entry = fileURLToPath(new URL('./acp-run.js', import.meta.url))
   return {
     ...agent,
     command: process.execPath,
-    args: [resolve(dirname(manifest), entry), ...agent.args],
+    args: [entry, agent.command, ...agent.args],
     env: process.versions.electron ? { ...agent.env, ELECTRON_RUN_AS_NODE: '1' } : agent.env,
   }
 }

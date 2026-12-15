@@ -1,3 +1,9 @@
 allowBuilds:
   esbuild: true
   '@tailwindcss/oxide': true
+
+# Only JavaScript bridges are built here. Agent binaries belong to the host.
+overrides:
+  '@agentclientprotocol/codex-acp>@openai/codex': '-'
+ignoredOptionalDependencies:
+  - '@anthropic-ai/claude-agent-sdk-*'

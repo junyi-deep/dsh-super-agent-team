@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { agentRows, kernelName, routeFor, modelChoices, providerOption } from '../src/client/kernels.ts'
+import {
+  scanHealth,
+  connectionAction,
+  type Health,
+  type HealthAdapter,
+  agentRows,
+  kernelName,
+  routeFor,
+  modelChoices,
+  providerOption,
+} from '../src/client/kernels.ts'
 
 const groups = [
   { id: 'account', name: 'Account', models: [{ id: 'native', name: 'Native' }] },
@@ -78,4 +88,102 @@ test('model menu preserves exact provider/model pairs, provider badges and reaso
   assert.equal(rows[2]?.detail, 'new · 推理 · High · vision')
   assert.equal(rows[0]?.detail, '未声明额外能力')
   assert.equal(providerOption({ id: 'acp-pi', name: 'Pi' }).caption, '')
+})
+
+test('re-scan never launches a process and prevents a retry after CLI removal', async () => {
+  const row: Health = {
+    id: 'codex',
+    name: 'Codex',
+    state: 'ready',
+    executable: true,
+    version: 'node',
+    probe: { agentInfo: { version: 'old' } },
+  }
+  const acp: HealthAdapter = {
+    async health(request) {
+      assert.deepEqual(request, { recheck: false })
+      return { ok: true, value: { providers: [row] } }
+    },
+  }
+  for (const target of [undefined, 'codex']) {
+    const { agents } = await scanHealth(
+      acp,
+      async () => [{ id: 'codex', cli: 'codex', found: false }],
+      target,
+    )
+    const missing = agentRows([], agents, true, '—').find((a) => a.id === 'acp-codex')
+    assert.equal(missing?.status, '未找到 codex')
+    assert.equal(missing?.action, undefined)
+    assert.equal(missing?.version, '—')
+  }
+})
+
+test('only the selected agent gets a fresh handshake and other rows survive', async () => {
+  const codex: Health = {
+    id: 'work',
+    name: 'Work',
+    state: 'unavailable',
+    executable: true,
+    version: 'node',
+    probe: {},
+  }
+  const pi: Health = { ...codex, id: 'pi', name: 'Pi', state: 'ready' }
+  const calls: unknown[] = []
+  const acp: HealthAdapter = {
+    async health(request) {
+      calls.push(request)
+      return {
+        ok: true,
+        value: {
+          providers: request.recheck
+            ? [{ ...codex, state: 'ready', probe: { agentInfo: { version: '2' } } }]
+            : [pi, codex],
+        },
+      }
+    },
+  }
+  const scan = async () => [{ id: 'work', cli: 'codex', found: true }]
+  const before = await scanHealth(acp, scan)
+  assert.equal(connectionAction(before.agents[1]!), '尝试重连')
+  assert.equal(agentRows([], before.agents, true, '—').find((r) => r.id === 'acp-work')?.version, '—')
+  const after = await scanHealth(acp, scan, 'work')
+  assert.deepEqual(calls, [{ recheck: false }, { recheck: false }, { recheck: true, agentId: 'work' }])
+  assert.deepEqual(
+    after.agents.map((a) => a.id),
+    ['pi', 'work'],
+  )
+  assert.equal(after.connected, true)
+  assert.equal(after.agents[1]?.probe.agentInfo?.version, '2')
+})
+
+test('retry decisions respect login, compatibility, in-flight checks and failures', async () => {
+  const agent: Health = {
+    id: 'a',
+    name: 'A',
+    state: 'saved-unverified',
+    executable: true,
+    version: null,
+    probe: {},
+  }
+  assert.equal(connectionAction(agent), '尝试连接')
+  assert.equal(connectionAction({ ...agent, state: 'auth-required' }), '登录后重试')
+  for (const blocked of [
+    { checking: true },
+    { executable: false },
+    { unavailableReason: 'agent-retired' },
+    { state: 'incompatible' },
+  ] as const)
+    assert.equal(connectionAction({ ...agent, ...blocked }), undefined)
+  const result = await scanHealth(
+    {
+      async health(request) {
+        if (request.recheck) throw new Error('Disconnected')
+        return { ok: true, value: { providers: [agent] } }
+      },
+    },
+    async () => [],
+    'a',
+  )
+  assert.equal(result.agents[0]?.state, 'saved-unverified')
+  assert.match(result.note!, /无法完成/)
 })
