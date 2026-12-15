@@ -9,21 +9,49 @@ export const bridges = new Map<string, { cli: string; variable: string }>([
 ])
 
 type Environment = Readonly<Record<string, string | undefined>>
-function value(env: Environment, name: string) {
-  if (process.platform !== 'win32') return env[name]
+function value(env: Environment, name: string, windows = process.platform === 'win32') {
+  if (!windows) return env[name]
   const key = Object.keys(env).find((k) => k.toUpperCase() === name)
   return key ? env[key] : undefined
 }
 
-// Search absolute PATH entries only. Never resolve a bare agent name against
-// the project working directory, even when running a bridge on Windows.
+// A desktop process may have inherited PATH before a package manager was installed.
+// Only use absolute, drive-qualified roots. Never add the workspace or a relative bin.
+function absoluteWindows(path: string) {
+  return /^[a-z]:[\\/]/i.test(path) || /^\\\\[^\\]+\\[^\\]+/.test(path)
+}
+export function windowsPath(host: Environment) {
+  const get = (key: string) => value(host, key, true)
+  const paths = (get('PATH') ?? '').split(';').map((s) => s.replace(/^"(.*)"$/, '$1'))
+  function add(key: string, ...parts: string[]) {
+    const root = get(key)
+    if (root && absoluteWindows(root)) paths.push(win32.join(root, ...parts))
+  }
+  add('USERPROFILE', '.local', 'bin')
+  add('APPDATA', 'npm')
+  add('NPM_CONFIG_PREFIX')
+  add('PNPM_HOME')
+  add('LOCALAPPDATA', 'pnpm')
+  add('SCOOP', 'shims')
+  add('USERPROFILE', 'scoop', 'shims')
+  add('LOCALAPPDATA', 'Microsoft', 'WinGet', 'Links')
+  add('LOCALAPPDATA', 'Microsoft', 'WindowsApps')
+  add('USERPROFILE', '.bun', 'bin')
+  add('USERPROFILE', '.opencode', 'bin')
+  add('VOLTA_HOME', 'bin')
+  add('LOCALAPPDATA', 'Volta', 'bin')
+  add('PROGRAMFILES', 'nodejs')
+  return [...new Set(paths.filter(absoluteWindows))].join(';')
+}
+
 export function cliCandidates(
   cli: string,
   command: string,
   path: string,
   windows = process.platform === 'win32',
 ) {
-  const { delimiter, dirname, isAbsolute, join } = windows ? win32 : posix
+  const { delimiter, dirname, join } = windows ? win32 : posix
+  const isAbsolute = windows ? absoluteWindows : posix.isAbsolute
   if (!isAbsolute(command) && /[\/\\]/.test(command)) return []
   const paths = isAbsolute(command)
     ? [command]
@@ -34,7 +62,6 @@ export function cliCandidates(
         .map((dir) => join(dir, command))
   if (!windows) return paths
   return paths.flatMap((file) => {
-    // Claude's SDK spawns a native executable, including for the global npm installation.
     if (cli === 'claude') {
       const native = /\.exe$/i.test(file) ? file : file + '.exe'
       if (command !== cli) return [native]
@@ -44,17 +71,19 @@ export function cliCandidates(
       ]
     }
     if (/\.(exe|cmd|bat|com)$/i.test(file)) return [file]
-    return ['.exe', '.cmd', '.bat', '.com'].map((ext) => file + ext)
+    // The upstream OpenCode launcher validates its npm shim before using it.
+    return (cli === 'opencode' ? ['.exe', '.cmd'] : ['.exe', '.cmd', '.bat', '.com']).map((ext) => file + ext)
   })
 }
 
 export async function findCli(
-  { cli, variable }: { cli: string; variable: string },
+  { cli, variable }: { cli: string; variable?: string },
   env: Environment,
   host: Environment = process.env,
 ) {
-  const read = (name: string) => value(env, name) ?? value(host, name)
-  for (const file of cliCandidates(cli, read(variable) || cli, read('PATH') ?? '')) {
+  const command = variable && (value(env, variable) ?? value(host, variable))
+  const path = value(env, 'PATH') ?? (process.platform === 'win32' ? windowsPath(host) : (host.PATH ?? ''))
+  for (const file of cliCandidates(cli, command || cli, path)) {
     try {
       if (!(await stat(file)).isFile()) continue
       await access(file, constants.X_OK)
@@ -67,8 +96,10 @@ export async function findCli(
 
 export async function scanAgents(agents: Record<string, { command: string; env: Environment }>) {
   const checks = Object.entries(agents).flatMap(([id, agent]) => {
-    const bridge = bridges.get(agent.command)
-    return bridge ? [findCli(bridge, agent.env).then((path) => ({ id, cli: bridge.cli, found: !!path }))] : []
+    const bridge = agent.command === 'opencode' ? { cli: 'opencode' } : bridges.get(agent.command)
+    return bridge
+      ? [findCli(bridge, agent.env).then((path) => ({ id, cli: bridge.cli, found: !!path, path }))]
+      : []
   })
   return Promise.all(checks)
 }

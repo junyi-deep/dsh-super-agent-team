@@ -10,7 +10,9 @@ export const namespace = 'superAgentTeam'
 export const serviceKey = 'superAgentTeamRemote'
 export const defaultModel = z.strictObject({ provider: z.string().min(1), model: z.string().min(1) })
 export type DefaultModel = z.infer<typeof defaultModel>
-const localAgents = z.array(z.strictObject({ id: z.string(), cli: z.string(), found: z.boolean() }))
+const localAgents = z.array(
+  z.strictObject({ id: z.string(), cli: z.string(), found: z.boolean(), path: z.string().optional() }),
+)
 export type LocalAgent = z.infer<typeof localAgents>[number]
 export interface TeamRemote {
   scanAgents(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<LocalAgent[]>>

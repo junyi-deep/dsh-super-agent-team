@@ -45,7 +45,7 @@ test('route preset commands through the local CLI launcher without shell expansi
 })
 
 test('explicit executable paths and native ACP commands pass through untouched', () => {
-  for (const command of ['/opt/custom path/pi-acp', 'opencode', 'custom-acp', 'toString']) {
+  for (const command of ['/opt/custom path/pi-acp', 'custom-acp', 'toString']) {
     const original = { command, args: ['acp'], env: {} }
     assert.equal(launchAgent(original), original)
   }
@@ -79,7 +79,7 @@ test('runtime manifest and lock exclude Codex and Claude platform packages', () 
   assert.doesNotMatch(lock, /@openai\/codex@|@anthropic-ai\/claude-agent-sdk-(win32|darwin|linux)/)
 })
 
-test('scan detects CLI installation and removal without running it or disclosing paths', async (t) => {
+test('scan detects CLI installation and removal and returns resolved paths to the owner without executing CLI code', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'sat cli '))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const path = join(dir, process.platform === 'win32' ? 'codex.cmd' : 'codex')
@@ -89,12 +89,12 @@ test('scan detects CLI installation and removal without running it or disclosing
     other: { command: '/custom/path', env: {} },
   }
   const missing = [
-    { id: 'work', cli: 'codex', found: false },
-    { id: 'private', cli: 'codex', found: true },
+    { id: 'work', cli: 'codex', found: false, path: undefined },
+    { id: 'private', cli: 'codex', found: true, path: process.execPath },
   ]
   assert.deepEqual(await scanAgents(profiles), missing)
   await writeFile(path, 'not a runnable program', { mode: 0o755 })
-  assert.deepEqual(await scanAgents(profiles), [{ id: 'work', cli: 'codex', found: true }, missing[1]])
+  assert.deepEqual(await scanAgents(profiles), [{ id: 'work', cli: 'codex', found: true, path }, missing[1]])
   await rm(path)
   assert.deepEqual(await scanAgents(profiles), missing)
 })

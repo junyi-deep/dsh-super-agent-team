@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url'
-import { bridges } from './local-agents.ts'
+import { bridges, windowsPath } from './local-agents.ts'
 
 // Persist ordinary editable data. DSH's unset operation restores inherited
 // defaults, so seed the user layer once and respect even an explicit empty map.
@@ -21,7 +21,11 @@ export function seedAgents(current: Record<string, unknown>) {
 export function launchAgent<
   T extends { command: string; args: readonly string[]; env: Readonly<Record<string, string>> },
 >(agent: T) {
-  if (!bridges.has(agent.command)) return agent
+  if (!bridges.has(agent.command) && agent.command !== 'opencode') return agent
+  if (process.platform === 'win32' && !Object.keys(agent.env).some((key) => key.toUpperCase() === 'PATH')) {
+    agent = { ...agent, env: { ...agent.env, PATH: windowsPath(process.env) } }
+  }
+  if (agent.command === 'opencode') return agent
   const entry = fileURLToPath(new URL('./acp-run.js', import.meta.url))
   return {
     ...agent,
