@@ -1,6 +1,7 @@
+import { quotaUntil } from './workflow.ts';
 import { type ChatPlan } from './chat.ts';
 import type { Host, Output } from './runtime.ts';
-import { type State, type Command, type Result, type Snapshot } from '../shared/schema.ts';
+import { type State, type Command, type Result, type Catalog, type Snapshot } from '../shared/schema.ts';
 type Save = (s: State) => Promise<void>;
 export declare function recover(s: State): void;
 export declare class Engine {
@@ -19,6 +20,8 @@ export declare class Engine {
     private catalog;
     snapshot(): Promise<Snapshot>;
     private write;
+    observeQuota(sid: string, error: Parameters<typeof quotaUntil>[0], time: number): Promise<void>;
+    workflowWrite<T>(fn: (s: State, c: Catalog) => T): Promise<T>;
     start(): Promise<void>;
     close(): Promise<unknown>;
     prepare(sid: string, goal: string): Promise<{
@@ -83,6 +86,7 @@ export declare class Engine {
                 request: string;
                 created: number;
                 hold?: boolean | undefined;
+                holdReason?: "approval-timeout" | undefined;
                 accepted?: boolean | undefined;
                 archived?: boolean | undefined;
             }[] | undefined;

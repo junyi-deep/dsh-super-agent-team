@@ -24,6 +24,69 @@ declare const limits: z.ZodObject<{
 export type Limits = z.infer<typeof limits>;
 export declare const defaults: Limits;
 export declare const state: z.ZodObject<{
+    workflows: z.ZodOptional<z.ZodObject<{
+        groups: z.ZodArray<z.ZodObject<{
+            sid: z.ZodString;
+            name: z.ZodString;
+        }, z.core.$strict>>;
+        holds: z.ZodArray<z.ZodObject<{
+            sid: z.ZodString;
+            reason: z.ZodEnum<{
+                quota: "quota";
+                snooze: "snooze";
+            }>;
+            until: z.ZodInt;
+        }, z.core.$strict>>;
+        flows: z.ZodArray<z.ZodObject<{
+            name: z.ZodString;
+            team: z.ZodString;
+            trigger: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                kind: z.ZodLiteral<"timer">;
+                at: z.ZodInt;
+                interval: z.ZodInt;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"task">;
+                task: z.ZodString;
+                phase: z.ZodEnum<{
+                    done: "done";
+                    failed: "failed";
+                }>;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"message">;
+                match: z.ZodString;
+            }, z.core.$strict>, z.ZodObject<{
+                kind: z.ZodLiteral<"manual">;
+            }, z.core.$strict>], "kind">;
+            approvalMinutes: z.ZodInt;
+            id: z.ZodString;
+            steps: z.ZodArray<z.ZodObject<{
+                sid: z.ZodString;
+                text: z.ZodString;
+                review: z.ZodEnum<{
+                    human: "human";
+                    self: "self";
+                }>;
+                wid: z.ZodString;
+                provider: z.ZodString;
+            }, z.core.$strict>>;
+            approvalVersion: z.ZodOptional<z.ZodInt>;
+            cursor: z.ZodOptional<z.ZodString>;
+            sequence: z.ZodOptional<z.ZodInt>;
+            paused: z.ZodBoolean;
+            history: z.ZodArray<z.ZodObject<{
+                mission: z.ZodString;
+                at: z.ZodInt;
+            }, z.core.$strict>>;
+            phase: z.ZodEnum<{
+                active: "active";
+                armed: "armed";
+                blocked: "blocked";
+                done: "done";
+            }>;
+            note: z.ZodString;
+            expired: z.ZodBoolean;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
     revision: z.ZodInt;
     teams: z.ZodArray<z.ZodObject<{
         missions: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -32,6 +95,7 @@ export declare const state: z.ZodObject<{
             request: z.ZodString;
             created: z.ZodNumber;
             hold: z.ZodOptional<z.ZodBoolean>;
+            holdReason: z.ZodOptional<z.ZodLiteral<"approval-timeout">>;
             accepted: z.ZodOptional<z.ZodBoolean>;
             archived: z.ZodOptional<z.ZodBoolean>;
         }, z.core.$strip>>>;
@@ -220,6 +284,7 @@ export declare const state: z.ZodObject<{
     paused: z.ZodArray<z.ZodString>;
 }, z.core.$strip>;
 export type State = z.infer<typeof state>;
+export declare function sessionPaused(s: State, sid: string): boolean;
 export type Team = State['teams'][number];
 export declare function autoApproves(team: Team): boolean;
 export type Member = Team['members'][number];
@@ -409,6 +474,69 @@ export declare const snapshot: z.ZodObject<{
         name: z.ZodString;
     }, z.core.$strip>>;
     data: z.ZodObject<{
+        workflows: z.ZodOptional<z.ZodObject<{
+            groups: z.ZodArray<z.ZodObject<{
+                sid: z.ZodString;
+                name: z.ZodString;
+            }, z.core.$strict>>;
+            holds: z.ZodArray<z.ZodObject<{
+                sid: z.ZodString;
+                reason: z.ZodEnum<{
+                    quota: "quota";
+                    snooze: "snooze";
+                }>;
+                until: z.ZodInt;
+            }, z.core.$strict>>;
+            flows: z.ZodArray<z.ZodObject<{
+                name: z.ZodString;
+                team: z.ZodString;
+                trigger: z.ZodDiscriminatedUnion<[z.ZodObject<{
+                    kind: z.ZodLiteral<"timer">;
+                    at: z.ZodInt;
+                    interval: z.ZodInt;
+                }, z.core.$strict>, z.ZodObject<{
+                    kind: z.ZodLiteral<"task">;
+                    task: z.ZodString;
+                    phase: z.ZodEnum<{
+                        done: "done";
+                        failed: "failed";
+                    }>;
+                }, z.core.$strict>, z.ZodObject<{
+                    kind: z.ZodLiteral<"message">;
+                    match: z.ZodString;
+                }, z.core.$strict>, z.ZodObject<{
+                    kind: z.ZodLiteral<"manual">;
+                }, z.core.$strict>], "kind">;
+                approvalMinutes: z.ZodInt;
+                id: z.ZodString;
+                steps: z.ZodArray<z.ZodObject<{
+                    sid: z.ZodString;
+                    text: z.ZodString;
+                    review: z.ZodEnum<{
+                        human: "human";
+                        self: "self";
+                    }>;
+                    wid: z.ZodString;
+                    provider: z.ZodString;
+                }, z.core.$strict>>;
+                approvalVersion: z.ZodOptional<z.ZodInt>;
+                cursor: z.ZodOptional<z.ZodString>;
+                sequence: z.ZodOptional<z.ZodInt>;
+                paused: z.ZodBoolean;
+                history: z.ZodArray<z.ZodObject<{
+                    mission: z.ZodString;
+                    at: z.ZodInt;
+                }, z.core.$strict>>;
+                phase: z.ZodEnum<{
+                    active: "active";
+                    armed: "armed";
+                    blocked: "blocked";
+                    done: "done";
+                }>;
+                note: z.ZodString;
+                expired: z.ZodBoolean;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
         revision: z.ZodInt;
         teams: z.ZodArray<z.ZodObject<{
             missions: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -417,6 +545,7 @@ export declare const snapshot: z.ZodObject<{
                 request: z.ZodString;
                 created: z.ZodNumber;
                 hold: z.ZodOptional<z.ZodBoolean>;
+                holdReason: z.ZodOptional<z.ZodLiteral<"approval-timeout">>;
                 accepted: z.ZodOptional<z.ZodBoolean>;
                 archived: z.ZodOptional<z.ZodBoolean>;
             }, z.core.$strip>>>;

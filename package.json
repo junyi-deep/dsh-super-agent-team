@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Workspace teams, task dependencies and cross-session coordination for DeepSeek Harness and ACP agents",
   "license": "MIT",
   "type": "module",
@@ -45,6 +45,7 @@
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-input-trigger",
         "@deepseek-ai/dsh-api-gateway",
         "@deepseek-ai/dsh-api-remote-access",
         "@deepseek-ai/dsh-api-session-controller",

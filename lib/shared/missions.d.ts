@@ -53,6 +53,7 @@ export declare function missionsOf(team: Team): {
     request: string;
     created: number;
     hold?: boolean | undefined;
+    holdReason?: "approval-timeout" | undefined;
     accepted?: boolean | undefined;
     archived?: boolean | undefined;
     units: {

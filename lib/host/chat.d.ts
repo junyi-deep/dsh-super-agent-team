@@ -81,6 +81,7 @@ export declare function openChat(s: State, c: Catalog, p: ChatPlan, rows?: Retur
         request: string;
         created: number;
         hold?: boolean | undefined;
+        holdReason?: "approval-timeout" | undefined;
         accepted?: boolean | undefined;
         archived?: boolean | undefined;
     }[] | undefined;

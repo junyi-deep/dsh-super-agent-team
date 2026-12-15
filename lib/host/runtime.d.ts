@@ -11,6 +11,7 @@ declare module '@deepseek-ai/dsh-llm' {
     }
 }
 export interface Output {
+    quotaUntil?: number;
     status: 'completed' | 'failed' | 'unknown' | 'cancelled';
     text: string;
     tokens: number;
@@ -72,7 +73,7 @@ export declare class NativeHost implements Host {
     private projections?;
     constructor(ctx: Context, signal: AbortSignal, projections?: import('./projection.ts').NativeChildren | undefined);
     defaultModel(): import("@deepseek-ai/dsh-agent").ModelSelection;
-    catalog(): Promise<Catalog>;
+    catalog(includePending?: boolean): Promise<Catalog>;
     models(provider: string): Promise<string[]>;
     create(q: Command): Promise<SessionId>;
     agent(id: string): Promise<import("@deepseek-ai/dsh-agent").Agent>;

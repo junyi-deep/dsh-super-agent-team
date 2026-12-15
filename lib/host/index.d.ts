@@ -1,3 +1,10 @@
+import { Threads } from './threads.ts';
+import { type ThreadsRequest } from '../shared/threads.ts';
+import { Parallel } from './parallel.ts';
+import type { ParallelRequest } from '../shared/parallel.ts';
+import type { WorkflowRequest } from '../shared/workflow.ts';
+import { SessionHistory } from './history.ts';
+import type { HistoryRequest } from '../shared/history.ts';
 declare module '@deepseek-ai/dsh-llm' {
     interface MessageSourceMap {
         'super-team-members': {
@@ -21,15 +28,186 @@ export declare const name = "super-agent-team";
 export declare const inject: string[];
 declare class TeamService extends TypertRemoteService {
     private engine;
+    private histories;
+    private parallelRuns;
+    private threadsService;
     private notices;
-    constructor(ctx: Context, engine: Engine, notices: Map<string, Promise<Result>>);
+    constructor(ctx: Context, engine: Engine, histories: SessionHistory, parallelRuns: Parallel, threadsService: Threads, notices: Map<string, Promise<Result>>);
     private owner;
+    history(request: HistoryRequest): Promise<{
+        kind: "list";
+        rows: {
+            id: string;
+            workspace: string;
+            agent: "claude" | "codex" | "opencode" | "pi";
+            title: string;
+            updated: number;
+            excerpt: string;
+            sid?: string | undefined;
+            archived?: boolean | undefined;
+        }[];
+        total: number;
+        workspaces: {
+            id: string;
+            label: string;
+        }[];
+        warning: string;
+    } | {
+        kind: "preview";
+        row: {
+            id: string;
+            workspace: string;
+            agent: "claude" | "codex" | "opencode" | "pi";
+            title: string;
+            updated: number;
+            excerpt: string;
+            sid?: string | undefined;
+            archived?: boolean | undefined;
+        };
+        snapshot: {
+            id: string;
+            workspace: string;
+            agent: "claude" | "codex" | "opencode" | "pi";
+            nativeId: string;
+            messages: {
+                role: "assistant" | "user";
+                text: string;
+            }[];
+            truncated: boolean;
+        };
+        revision: string;
+        models: string[];
+    } | {
+        kind: "opened";
+        sid: string;
+    } | {
+        kind: "error";
+        note: string;
+    }>;
+    workflow(request: WorkflowRequest): Promise<{
+        ok: boolean;
+        note: string;
+        id?: string | undefined;
+        queue?: {
+            id: string;
+            version: string;
+            text: string;
+            editable: boolean;
+            steerable: boolean;
+            steering: boolean;
+        }[] | undefined;
+    }>;
+    parallel(request: ParallelRequest): Promise<{
+        ok: boolean;
+        note: string;
+        workspaces: {
+            id: string;
+            title: string;
+            path: string;
+        }[];
+        runs: {
+            id: string;
+            created: number;
+            prompt: string;
+            repos: {
+                workspace: string;
+                path: string;
+                folder: string;
+                base: string;
+                checkpoint?: {
+                    id: string;
+                    files: string[];
+                    candidate: string;
+                } | undefined;
+            }[];
+            candidates: {
+                provider: string;
+                model: string;
+                id: string;
+                path: string;
+                workspace: string;
+                sid: string;
+                status: "cancelled" | "completed" | "failed" | "preparing" | "removed" | "running" | "unknown";
+                note: string;
+                tokens: number;
+            }[];
+        }[];
+        summary?: {
+            candidate: string;
+            workspace: string;
+            count: number;
+            blocked: number;
+            note: string;
+        }[] | undefined;
+        review?: {
+            run: string;
+            candidate: string;
+            workspace: string;
+            version: string;
+            changes: {
+                file: string;
+                patch: string;
+                blocked: string;
+            }[];
+        } | undefined;
+        removal?: {
+            run: string;
+            candidate: string;
+            version: string;
+            files: string[];
+        } | undefined;
+    }>;
+    threads(request: ThreadsRequest): Promise<{
+        ok: boolean;
+        note?: string | undefined;
+        sid?: string | undefined;
+        token?: string | undefined;
+        rows?: {
+            id: string;
+            wid: string;
+            title: string;
+            provider: string;
+            model: string;
+            running: boolean;
+            blank?: boolean | undefined;
+            archived: boolean;
+            pending: number;
+            child: boolean;
+            workspace: string;
+            link?: {
+                from: string;
+                through: number;
+                anchor: string;
+                workspace: string;
+                created: number;
+                provider: string;
+                model: string;
+            } | undefined;
+        }[] | undefined;
+        lines?: {
+            seq: number;
+            origin?: string | undefined;
+            localSeq?: number | undefined;
+            role: "assistant" | "user";
+            text: string;
+            time: number;
+        }[] | undefined;
+        earlier?: boolean | undefined;
+    }>;
     scanAgents(): Promise<never[] | {
         id: string;
         cli: string;
         found: boolean;
         path: string | undefined;
     }[]>;
+    commandPreview({ sid, provider }: {
+        sid: string;
+        provider: string;
+    }): Promise<{
+        name: string;
+        description: string;
+        kind: "command" | "skill";
+    }[] | null>;
     hostVersion(): Promise<string>;
     setDefault(request: DefaultModel): Promise<Result>;
     planNotice({ sid }: {
@@ -91,6 +269,55 @@ declare class TeamService extends TypertRemoteService {
             name: string;
         }[];
         data: {
+            workflows?: {
+                groups: {
+                    sid: string;
+                    name: string;
+                }[];
+                holds: {
+                    sid: string;
+                    reason: "quota" | "snooze";
+                    until: number;
+                }[];
+                flows: {
+                    name: string;
+                    team: string;
+                    trigger: {
+                        kind: "timer";
+                        at: number;
+                        interval: number;
+                    } | {
+                        kind: "task";
+                        task: string;
+                        phase: "done" | "failed";
+                    } | {
+                        kind: "message";
+                        match: string;
+                    } | {
+                        kind: "manual";
+                    };
+                    approvalMinutes: number;
+                    id: string;
+                    steps: {
+                        sid: string;
+                        text: string;
+                        review: "human" | "self";
+                        wid: string;
+                        provider: string;
+                    }[];
+                    approvalVersion?: number | undefined;
+                    cursor?: string | undefined;
+                    sequence?: number | undefined;
+                    paused: boolean;
+                    history: {
+                        mission: string;
+                        at: number;
+                    }[];
+                    phase: "active" | "armed" | "blocked" | "done";
+                    note: string;
+                    expired: boolean;
+                }[];
+            } | undefined;
             revision: number;
             teams: {
                 missions?: {
@@ -99,6 +326,7 @@ declare class TeamService extends TypertRemoteService {
                     request: string;
                     created: number;
                     hold?: boolean | undefined;
+                    holdReason?: "approval-timeout" | undefined;
                     accepted?: boolean | undefined;
                     archived?: boolean | undefined;
                 }[] | undefined;

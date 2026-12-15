@@ -9,6 +9,7 @@ export declare const findTeam: (s: State, id?: string) => {
         request: string;
         created: number;
         hold?: boolean | undefined;
+        holdReason?: "approval-timeout" | undefined;
         accepted?: boolean | undefined;
         archived?: boolean | undefined;
     }[] | undefined;

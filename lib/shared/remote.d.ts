@@ -1,3 +1,7 @@
+import { type ThreadsRequest, type ThreadsResult } from './threads.ts';
+import { type ParallelRequest, type ParallelResult } from './parallel.ts';
+import { type WorkflowRequest, type WorkflowResult } from './workflow.ts';
+import { type HistoryRequest, type HistoryResult } from './history.ts';
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol';
 import { type Overview } from './overview.ts';
 import { z } from 'zod';
@@ -17,7 +21,24 @@ declare const localAgents: z.ZodArray<z.ZodObject<{
     path: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>>;
 export type LocalAgent = z.infer<typeof localAgents>[number];
+declare const commandPreview: z.ZodArray<z.ZodObject<{
+    name: z.ZodString;
+    description: z.ZodString;
+    kind: z.ZodEnum<{
+        command: "command";
+        skill: "skill";
+    }>;
+}, z.core.$strict>>;
+export type LocalCommand = z.infer<typeof commandPreview>[number];
 export interface TeamRemote {
+    threads(input: ThreadsRequest, signal?: AbortSignal): Promise<RemoteResult<ThreadsResult>>;
+    parallel(input: ParallelRequest, signal?: AbortSignal): Promise<RemoteResult<ParallelResult>>;
+    workflow(input: WorkflowRequest, signal?: AbortSignal): Promise<RemoteResult<WorkflowResult>>;
+    history(input: HistoryRequest, signal?: AbortSignal): Promise<RemoteResult<HistoryResult>>;
+    commandPreview(input: {
+        sid: string;
+        provider: string;
+    }, signal?: AbortSignal): Promise<RemoteResult<LocalCommand[] | null>>;
     scanAgents(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<LocalAgent[]>>;
     setDefault(input: DefaultModel, signal?: AbortSignal): Promise<RemoteResult<Result>>;
     hostVersion(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<string>>;
@@ -33,6 +54,11 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         superAgentTeam: TeamRemote;
     }
     interface TypertRemoteMap {
+        'superAgentTeam/threads': TeamRemote['threads'];
+        'superAgentTeam/parallel': TeamRemote['parallel'];
+        'superAgentTeam/workflow': TeamRemote['workflow'];
+        'superAgentTeam/history': TeamRemote['history'];
+        'superAgentTeam/commandPreview': TeamRemote['commandPreview'];
         'superAgentTeam/setDefault': TeamRemote['setDefault'];
         'superAgentTeam/scanAgents': TeamRemote['scanAgents'];
         'superAgentTeam/hostVersion': TeamRemote['hostVersion'];
