@@ -13,6 +13,7 @@ declare const localAgents: z.ZodArray<z.ZodObject<{
     id: z.ZodString;
     cli: z.ZodString;
     found: z.ZodBoolean;
+    path: z.ZodOptional<z.ZodString>;
 }, z.core.$strict>>;
 export type LocalAgent = z.infer<typeof localAgents>[number];
 export interface TeamRemote {

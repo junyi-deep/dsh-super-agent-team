@@ -22,6 +22,7 @@ declare class TeamService extends TypertRemoteService {
         id: string;
         cli: string;
         found: boolean;
+        path: string | undefined;
     }[]>;
     hostVersion(): Promise<string>;
     setDefault(request: DefaultModel): Promise<Result>;
