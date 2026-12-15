@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Workspace teams, task dependencies and cross-session coordination for DeepSeek Harness and ACP agents",
   "license": "MIT",
   "type": "module",
@@ -24,7 +24,8 @@
     "README.md",
     "LICENSE",
     "NOTICE",
-    "examples"
+    "examples",
+    "scripts/repair-acp-peers.mjs"
   ],
   "dsh": {
     "bundle": {
@@ -62,14 +63,13 @@
     }
   },
   "dependencies": {
-    "@deepseek-ai/dsh-llm": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-persistence": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-session-store": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-storage-domain": "0.3.0-rc.2",
-    "@deepseek-ai/dsh-subagent": "0.3.0-rc.2",
-    "@zaimokuza/dsh-acp-adapter": "0.3.0-rc.2.2",
+    "@agentclientprotocol/sdk": "2.13.2",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.5.0",
     "pi-acp": "0.0.36",
+    "undici": "8.12.4",
+    "yaml": "2.9.1",
     "zod": "4.6.6"
   },
   "peerDependencies": {
@@ -81,5 +81,19 @@
     "deepseek-harness",
     "agent-teams",
     "acp"
-  ]
+  ],
+  "imports": {
+    "#sat-acp": {
+      "types": "@zaimokuza/dsh-acp-adapter",
+      "default": "./lib/acp/lib/index.js"
+    },
+    "#sat-acp-typert": {
+      "types": "@zaimokuza/dsh-acp-adapter/typert",
+      "default": "./lib/acp/lib/typert.host.js"
+    },
+    "#sat-acp-legacy": {
+      "types": "@zaimokuza/dsh-acp-adapter/legacy-preset",
+      "default": "./lib/acp/lib/host/composition/legacy-preset-entry.js"
+    }
+  }
 }

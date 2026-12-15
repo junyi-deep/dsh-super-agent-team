@@ -46,6 +46,8 @@ export declare const state: z.ZodObject<{
             manual: "manual";
             plan: "plan";
         }>;
+        autoApprovePlans: z.ZodOptional<z.ZodBoolean>;
+        planApprovalVersion: z.ZodOptional<z.ZodInt>;
         leader: z.ZodString;
         members: z.ZodArray<z.ZodObject<{
             role: z.ZodString;
@@ -173,6 +175,14 @@ export declare const state: z.ZodObject<{
     jobs: z.ZodArray<z.ZodObject<{
         refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
         plan: z.ZodOptional<z.ZodBoolean>;
+        planApprovalVersion: z.ZodOptional<z.ZodInt>;
+        replyMode: z.ZodOptional<z.ZodEnum<{
+            answered: "answered";
+            notice: "notice";
+            receipt: "receipt";
+            request: "request";
+        }>>;
+        inReplyTo: z.ZodOptional<z.ZodString>;
         id: z.ZodString;
         tid: z.ZodString;
         sid: z.ZodString;
@@ -211,6 +221,7 @@ export declare const state: z.ZodObject<{
 }, z.core.$strip>;
 export type State = z.infer<typeof state>;
 export type Team = State['teams'][number];
+export declare function autoApproves(team: Team): boolean;
 export type Member = Team['members'][number];
 export type Task = Team['tasks'][number];
 export type Job = State['jobs'][number];
@@ -222,6 +233,7 @@ export declare const session: z.ZodObject<{
     provider: z.ZodString;
     model: z.ZodString;
     running: z.ZodBoolean;
+    blank: z.ZodOptional<z.ZodBoolean>;
     archived: z.ZodBoolean;
     pending: z.ZodNumber;
     child: z.ZodBoolean;
@@ -241,6 +253,7 @@ export declare const catalog: z.ZodObject<{
         provider: z.ZodString;
         model: z.ZodString;
         running: z.ZodBoolean;
+        blank: z.ZodOptional<z.ZodBoolean>;
         archived: z.ZodBoolean;
         pending: z.ZodNumber;
         child: z.ZodBoolean;
@@ -256,13 +269,14 @@ export declare const catalog: z.ZodObject<{
     }, z.core.$strip>>;
 }, z.core.$strip>;
 export type Catalog = z.infer<typeof catalog>;
-export declare const actions: readonly ['acceptMission', 'archiveMission', 'deleteMission', 'confirmScope', 'group', 'rework', 'sessionTitle', 'propose', 'children', 'plan', 'team', 'rename', 'disband', 'leader', 'member', 'remove', 'mode', 'memberProvider', 'limits', 'pause', 'stop', 'queue', 'template', 'forget', 'task', 'assign', 'approve', 'reject', 'retry', 'interrupt', 'priority', 'report', 'message', 'wait', 'spawn', 'handoff', 'list', 'models', 'preview'];
+export declare const actions: readonly ['acceptMission', 'archiveMission', 'deleteMission', 'confirmScope', 'group', 'rework', 'sessionTitle', 'propose', 'children', 'plan', 'team', 'rename', 'disband', 'leader', 'member', 'remove', 'mode', 'autoApprovePlans', 'memberProvider', 'limits', 'pause', 'stop', 'queue', 'template', 'forget', 'task', 'assign', 'approve', 'reject', 'retry', 'interrupt', 'priority', 'report', 'message', 'wait', 'spawn', 'handoff', 'list', 'models', 'preview'];
 export declare const command: z.ZodObject<{
     action: z.ZodEnum<{
         acceptMission: "acceptMission";
         approve: "approve";
         archiveMission: "archiveMission";
         assign: "assign";
+        autoApprovePlans: "autoApprovePlans";
         children: "children";
         confirmScope: "confirmScope";
         deleteMission: "deleteMission";
@@ -380,6 +394,7 @@ export declare const snapshot: z.ZodObject<{
         provider: z.ZodString;
         model: z.ZodString;
         running: z.ZodBoolean;
+        blank: z.ZodOptional<z.ZodBoolean>;
         archived: z.ZodBoolean;
         pending: z.ZodNumber;
         child: z.ZodBoolean;
@@ -416,6 +431,8 @@ export declare const snapshot: z.ZodObject<{
                 manual: "manual";
                 plan: "plan";
             }>;
+            autoApprovePlans: z.ZodOptional<z.ZodBoolean>;
+            planApprovalVersion: z.ZodOptional<z.ZodInt>;
             leader: z.ZodString;
             members: z.ZodArray<z.ZodObject<{
                 role: z.ZodString;
@@ -543,6 +560,14 @@ export declare const snapshot: z.ZodObject<{
         jobs: z.ZodArray<z.ZodObject<{
             refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
             plan: z.ZodOptional<z.ZodBoolean>;
+            planApprovalVersion: z.ZodOptional<z.ZodInt>;
+            replyMode: z.ZodOptional<z.ZodEnum<{
+                answered: "answered";
+                notice: "notice";
+                receipt: "receipt";
+                request: "request";
+            }>>;
+            inReplyTo: z.ZodOptional<z.ZodString>;
             id: z.ZodString;
             tid: z.ZodString;
             sid: z.ZodString;

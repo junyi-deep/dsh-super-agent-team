@@ -48,7 +48,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 Read-only child transcript format adapted from @zaimokuza/dsh-acp-adapter v0.2.3-alpha.4.5 (external-projector and catalog-publication).
-Client module and styles (settings namespace and plugin card adapted) and legacy preset from @zaimokuza/dsh-acp-adapter v0.3.0-rc.2.2.
+Host runtime, client module and styles (settings namespace and plugin card adapted) and legacy preset from @zaimokuza/dsh-acp-adapter v0.3.0-rc.2.2.
 https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter
 
 MIT License

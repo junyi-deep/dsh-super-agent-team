@@ -12,6 +12,7 @@ export declare class Engine {
     private stopped;
     private ticking;
     private filling;
+    private forming;
     private delay;
     private cache?;
     constructor(host: Host, current: State, save: Save);
@@ -25,12 +26,33 @@ export declare class Engine {
         wid: string;
         tid: string | undefined;
         mode: "auto" | "manual" | "plan" | undefined;
+        planApprovalVersion: number | undefined;
+        memberProvider: string | undefined;
+        setupOnly: boolean;
+        policy: {
+            target: string | undefined;
+            commands: string;
+            request: string;
+            setupOnly: boolean;
+            reuse: boolean;
+            historyEngines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
+            create: boolean;
+            engines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
+            forbidden: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
+        };
+        routes: {
+            engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+            provider: string;
+            model: string | undefined;
+        }[];
         mission: string | undefined;
         request: string;
         candidates: {
             sid: string;
             wid: string;
             provider: string;
+            model: string;
+            invite: boolean;
             role: string;
             title: string;
             work: string | undefined;
@@ -40,7 +62,13 @@ export declare class Engine {
         prior: string[];
         prompt: string;
     }>;
-    complete(p: ChatPlan, out: Output): Promise<string>;
+    complete(p: ChatPlan, result: Output | Promise<Output>): Promise<string>;
+    planResult(id: string, plan: ChatPlan): {
+        id: string;
+        ok: boolean;
+        note: string;
+    };
+    memberContext(actor: string): Promise<string | undefined>;
     query(actor: string, teamId?: string): Promise<{
         session: string;
         workspace: string;
@@ -65,6 +93,8 @@ export declare class Engine {
             name: string;
             goal: string;
             mode: "auto" | "manual" | "plan";
+            autoApprovePlans?: boolean | undefined;
+            planApprovalVersion?: number | undefined;
             leader: string;
             members: {
                 role: string;

@@ -1,4 +1,4 @@
-import type { Command, Task, State, Team } from '../shared/schema.ts';
+import { type Command, type Task, type State, type Team } from '../shared/schema.ts';
 export declare function addMission(t: Team, request: string): `${string}-${string}-${string}-${string}-${string}`;
 export declare function rootOf(t: Team, id?: string): {
     id: string;

@@ -19,6 +19,8 @@ export declare const findTeam: (s: State, id?: string) => {
     name: string;
     goal: string;
     mode: "auto" | "manual" | "plan";
+    autoApprovePlans?: boolean | undefined;
+    planApprovalVersion?: number | undefined;
     leader: string;
     members: {
         role: string;
@@ -151,6 +153,8 @@ export declare const getTask: (t: Team, id?: string) => {
 export declare const ready: (team: Team, task: Task) => boolean;
 export declare function limit(s: State, t: Team, k: keyof Limits): number;
 export declare function requireLevel(m: Member, level: Member['level']): void;
+export declare function planApprovalVersion(t: Team): number | undefined;
+export declare function guardPlanApproval(t: Team, start: number, version?: number): void;
 export declare function live(c: Catalog, id?: string): {
     id: string;
     wid: string;
@@ -158,14 +162,19 @@ export declare function live(c: Catalog, id?: string): {
     provider: string;
     model: string;
     running: boolean;
+    blank?: boolean | undefined;
     archived: boolean;
     pending: number;
     child: boolean;
 };
-export declare function notify(s: State, t: Team, from: string, sid: string, body: string, task?: string, hop?: number, refs?: string[]): void;
+export declare function notify(s: State, t: Team, from: string, sid: string, body: string, task?: string, hop?: number, { refs, replyMode, inReplyTo }?: Pick<Job, 'refs' | 'replyMode' | 'inReplyTo'>): void;
+export declare const readOnlyDelivery: (job?: Job) => boolean;
+export declare const canRequestReply: (s: State, t: Team, run?: string) => boolean;
+export declare function deliveryAllowed(t: Team, j: Job, catalog?: Catalog): boolean;
+export declare function acceptReply(s: State, t: Team, j: Job, text: string): void;
 export declare function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: string, notifyLeader?: boolean): void;
 export declare function refresh(s: State, now?: number): void;
-export declare function applyCommand(s: State, c: Catalog, q: Command, actor?: string, hop?: number): string;
+export declare function applyCommand(s: State, c: Catalog, q: Command, actor?: string, hop?: number, run?: string): string;
 export declare function conflicts(t: Team, a: Task, u: Team, b: Task): boolean;
 export type Dispatch = {
     team: Team;

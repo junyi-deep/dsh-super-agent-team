@@ -1,5 +1,10 @@
 declare module '@deepseek-ai/dsh-llm' {
     interface MessageSourceMap {
+        'super-team-members': {
+            kind: 'super-team-members';
+            form: 'notice';
+            summary: string;
+        };
         'super-team-plan': {
             kind: 'super-team-plan';
             form: 'notice';
@@ -16,7 +21,8 @@ export declare const name = "super-agent-team";
 export declare const inject: string[];
 declare class TeamService extends TypertRemoteService {
     private engine;
-    constructor(ctx: Context, engine: Engine);
+    private notices;
+    constructor(ctx: Context, engine: Engine, notices: Map<string, Promise<Result>>);
     private owner;
     scanAgents(): Promise<never[] | {
         id: string;
@@ -26,6 +32,42 @@ declare class TeamService extends TypertRemoteService {
     }[]>;
     hostVersion(): Promise<string>;
     setDefault(request: DefaultModel): Promise<Result>;
+    planNotice({ sid }: {
+        sid: string;
+    }): Promise<Result | null>;
+    overview(): Promise<{
+        sessions: {
+            id: string;
+            wid: string;
+            title: string;
+            provider: string;
+            model: string;
+            running: boolean;
+            blank?: boolean | undefined;
+            archived: boolean;
+            pending: number;
+            child: boolean;
+        }[];
+        workspaces: {
+            id: string;
+            title: string;
+            path: string;
+        }[];
+        teams: {
+            id: string;
+            name: string;
+            wid: string;
+            leader: string;
+            members: string[];
+            at: number;
+            paused: boolean;
+            done: number;
+            total: number;
+            running: number;
+            attention: number;
+            reason: string;
+        }[];
+    }>;
     snapshot(): Promise<{
         sessions: {
             id: string;
@@ -34,6 +76,7 @@ declare class TeamService extends TypertRemoteService {
             provider: string;
             model: string;
             running: boolean;
+            blank?: boolean | undefined;
             archived: boolean;
             pending: number;
             child: boolean;
@@ -66,6 +109,8 @@ declare class TeamService extends TypertRemoteService {
                 name: string;
                 goal: string;
                 mode: "auto" | "manual" | "plan";
+                autoApprovePlans?: boolean | undefined;
+                planApprovalVersion?: number | undefined;
                 leader: string;
                 members: {
                     role: string;
@@ -157,6 +202,9 @@ declare class TeamService extends TypertRemoteService {
             jobs: {
                 refs?: string[] | undefined;
                 plan?: boolean | undefined;
+                planApprovalVersion?: number | undefined;
+                replyMode?: "answered" | "notice" | "receipt" | "request" | undefined;
+                inReplyTo?: string | undefined;
                 id: string;
                 tid: string;
                 sid: string;

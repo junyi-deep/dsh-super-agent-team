@@ -1,7 +1,7 @@
 import { scanAgents } from './local-agents.ts';
 import { Context } from '@deepseek-ai/cordis';
-import * as adapter from '@zaimokuza/dsh-acp-adapter';
-export { Config } from '@zaimokuza/dsh-acp-adapter';
+import * as adapter from '#sat-acp';
+export { Config } from '#sat-acp';
 declare module '@deepseek-ai/cordis' {
     interface Context {
         satLocalAgents: {
