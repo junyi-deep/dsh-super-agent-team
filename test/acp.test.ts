@@ -66,3 +66,10 @@ test('built-in and legacy entries defer to the standalone bundle in either order
     assert.equal(disabled(adapter, team), true)
   }
 })
+
+test('DSH profiles with autoInstallPeers off still receive Claude SDK peers', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  for (const name of ['@anthropic-ai/sdk', '@modelcontextprotocol/sdk', 'zod']) {
+    assert.match(manifest.dependencies[name], /^\d+\.\d+\.\d+$/)
+  }
+})

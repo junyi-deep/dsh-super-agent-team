@@ -197,6 +197,9 @@ importers:
       '@agentclientprotocol/codex-acp':
         specifier: 2.14.1
         version: 2.14.1(@modelcontextprotocol/server@2.5.0)
+      '@anthropic-ai/sdk':
+        specifier: 1.20.0
+        version: 1.20.0(zod@4.6.6)
       '@deepseek-ai/dsh-llm':
         specifier: 0.3.0-rc.1
         version: 0.3.0-rc.1(@deepseek-ai/cordis@4.2.0)(@deepseek-ai/dsh-error@0.3.0-rc.1(@deepseek-ai/cordis@4.2.0))
@@ -215,6 +218,9 @@ importers:
       '@deepseek-ai/dsh-subagent':
         specifier: 0.3.0-rc.1
         version: 0.3.0-rc.1(32ebe508c5446f5df519464f6e1bc372)
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.2
+        version: 1.32.2(zod@4.6.6)
       '@zaimokuza/dsh-acp-adapter':
         specifier: 0.3.0-rc.1.5
         version: 0.3.0-rc.1.5(f832dfc176bfa887877003eb9cdf9642)

@@ -2,7 +2,7 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.6.0 适配 DSH 0.3.0-rc.1。只需安装 Super Agent Team。** 安装时会自动获取 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和 Claude Code、Codex、Pi 的 ACP 桥接程序。首次下载包含平台运行文件，可能需要几分钟。插件不代办模型订阅或登录，不复制账号凭据。
+**v0.6.1 适配 DSH 0.3.0-rc.1。只需安装 Super Agent Team。** 安装时会自动获取 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和 Claude Code、Codex、Pi 的 ACP 桥接程序。首次下载包含平台运行文件，可能需要几分钟。插件不代办模型订阅或登录，不复制账号凭据。
 
 ## 选择内核
 
@@ -48,7 +48,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.6.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.0) | 自动安装 0.3.0-rc.1.5 |
+| 0.3.0-rc.1 | [v0.6.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.1) | 自动安装 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -71,10 +71,10 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.6.0。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.6.1。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#30d2125c35e8ff3fe158841705ad2baf1e3102cb' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#69f75c901760f8076ede61e6f33d0f3c69d5ef8d' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。

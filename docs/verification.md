@@ -1,5 +1,9 @@
 # 兼容性与验证
 
+## 0.6.1 运行依赖
+
+DSH 的默认配置使用 `autoInstallPeers: false`。显式提供 Claude Agent SDK 需要的 Anthropic SDK、MCP SDK 和 Zod。发布前在全新 Web 配置中检查从 Claude Agent SDK 所在目录解析三项依赖，再通过实际 DSH 读取四个模型目录。
+
 ## 0.6.0 单插件安装
 
 - macOS arm64 使用 DSH Tauri 自带的 0.3.0-rc.1 核心、新建的 DSH_HOME 和 Web 配置。用 `dsh plugin --profile web add <发布包.tgz> --save-exact` 安装。除基础包外，配置只声明团队插件。未全局安装桥接程序，测试环境提供 OpenCode、Pi 及已配置的模型账号。
