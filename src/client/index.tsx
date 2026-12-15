@@ -25,10 +25,24 @@ import { ComposerFrame, SplitView, SessionTranscript } from './transcript.tsx'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Panel, type Adapter } from './panel.tsx'
 
+// Provided by the client build. The settings namespace belongs to the
+// embedded entry only. A standalone adapter mounts its own UI and RPC client.
+declare function bundledAcp(): { inject: string[]; apply(ctx: Context): Promise<() => Promise<void>> }
+
 export const name = 'super-agent-team-client'
 export const inject = ['slots', 'remote', 'uiWorkspace', 'sessions', 'uiSession']
 export async function apply(ctx: Context) {
   await ctx.remote.$mount(contribution)
+  ctx.inject(['configForms'], (scope) => {
+    scope.effect(() =>
+      scope.configForms.whileServed(['sat-acp'], () => {
+        const fiber = scope.plugin(bundledAcp())
+        return () => {
+          void fiber.dispose()
+        }
+      }),
+    )
+  })
   ctx.inject(['remote.superAgentTeam'], (scope) => {
     const remote = scope.remote.superAgentTeam
     let acp: Adapter | undefined

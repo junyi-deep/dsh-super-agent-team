@@ -2,14 +2,14 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.5.2 适配 DSH 0.3.0-rc.1**。插件使用 DSH 自带的 Agent 和 Session Controller。外部内核由单独安装的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 负责连接、绑定、恢复和原生权限。安装本项目不会自动启用其他插件，也不会修改各内核的账户配置。
+**v0.6.0 适配 DSH 0.3.0-rc.1。只需安装 Super Agent Team。** 安装时会自动获取 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和 Claude Code、Codex、Pi 的 ACP 桥接程序。首次下载包含平台运行文件，可能需要几分钟。插件不代办模型订阅或登录，不复制账号凭据。
 
 ## 选择内核
 
 - 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，可直接选择内核与模型。图标表示内核，模型说明、徽标和推理档位来自宿主目录，未声明的能力不做推断。
 - 空白会话通过 ACP Adapter 切换时只更改当前会话。已绑定的会话跨内核时，按适配器提示选择新建空白会话或交接。子代理不显示此入口。
 - 打开 **设置 → Super Agent Team**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
-- 「刷新状态」会请求 ACP Adapter 重新检查已配置的 Agent。版本优先显示握手结果，其次显示命令版本。未安装适配器时仍可使用 DSH 原生提供商。
+- 「刷新状态」会请求 ACP Adapter 重新检查已配置的 Agent。版本优先显示握手结果，其次显示命令版本。个别外部内核不可用时仍可使用已配置的 DSH 原生提供商。
 
 ## 使用编排
 
@@ -44,12 +44,12 @@
 
 ## 选择版本
 
-先核对宿主内置的 DSH 版本。若已安装 ACP Adapter，升级宿主时请在同一次 `plugin add` 中更新两个插件，以免旧依赖触发兼容性检查。无需使用 `allow-version`。
+先核对宿主内置的 DSH 版本。已有兼容的独立 ACP Adapter 时，团队插件沿用其配置和设置页，不重复注册，也不会自动卸载它。升级前请保留自定义 Agent 配置。
 
-| DSH 核心 | Super Agent Team | ACP Adapter（可选） |
+| DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.5.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.5.2) | 0.3.0-rc.1.5 |
-| 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 0.2.3-alpha.4.5 |
+| 0.3.0-rc.1 | [v0.6.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.0) | 自动安装 0.3.0-rc.1.5 |
+| 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
 
@@ -71,19 +71,13 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.5.2。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，目标为 v0.6.0。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#bcd6e5b3969577fc9a5bd8d4517417f110ff7717' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#30d2125c35e8ff3fe158841705ad2baf1e3102cb' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
-
-使用外部内核还需安装匹配的 ACP Adapter。若同时升级两个插件，请将适配器参数追加到同一条安装命令中。
-
-```sh
-dsh plugin --profile web add '@zaimokuza/dsh-acp-adapter@0.3.0-rc.1.5' --save-exact
-```
 
 [维护者发布步骤与更新机制](docs/releases.md) · [验证记录](docs/verification.md)
 
@@ -102,17 +96,16 @@ patchedDependencies:
 
 ## Agent 配置
 
-可通过适配器设置添加 Agent，或把 [示例](examples/cordis.patch.yml) 的 agents 条目合并到对应配置的 cordis.patch.yml。保留原有设置。只配置需要使用的内核。示例中的键决定侧栏图标。GUI 宿主找不到命令时可使用可执行文件的绝对路径。重启宿主后在新会话的模式右侧选择内核。
+全新配置第一次启动会在当前 DSH 配置中加入以下四个内核。点击「插件 → dsh-super-agent-team」，在详情页的「Agent 配置」中检查、修改或移除。用户编辑过的列表优先，即使全部删除也不会重新添加。已有独立适配器时在它的详情页管理，插件不会补写默认列表。
 
-| 内核 | 示例键与启动命令 | 依赖 |
+| 内核 | 安装时自动获得 | 使用前准备 |
 | --- | --- | --- |
-| DSH | 选择已配置的原生提供商 | DSH 模型账户 |
-| Claude Code | claude · `claude-agent-acp` | `@agentclientprotocol/claude-agent-acp` |
-| Codex | codex · `codex-acp` | `@agentclientprotocol/codex-acp` |
-| OpenCode | opencode · `opencode acp` | OpenCode CLI |
-| Pi | pi · `pi-acp` | `pi-acp` 与可执行的 `pi` |
+| Claude Code | `claude-agent-acp` 与 Claude Agent SDK | 配置 Claude Code 账号或提供商 |
+| Codex | `codex-acp` 与 Codex 运行文件 | 配置 Codex 账号或提供商 |
+| OpenCode | 默认调用 `opencode acp` | 本机安装 OpenCode 并配置提供商 |
+| Pi | `pi-acp` | 本机安装 Pi 并配置提供商，确保 `pi` 可执行 |
 
-在各内核自己的客户端完成登录和项目授权。各自读取用户和项目资源。DSH 侧的 MCP、技能和命令支持取决于适配器与当前授权。插件没有额外的资源目录或密钥副本。安装了工具后可用 `pnpm probe` 检查握手。运行 `node scripts/probe.mjs --sessions` 会额外创建空会话并测试加载。
+使用各内核原有的登录和项目授权。只需准备要用的内核。桌面环境找不到 OpenCode 时可填写绝对路径。Pi 需要在 DSH 的 PATH 中找到 `pi`。内置桥接程序按上表的命令名解析，使用自定义桥接程序时请填写绝对路径。[示例](examples/cordis.patch.yml) 供手动管理当前配置时参考。DSH 同一条目的配置覆盖会替换整个配置，请保留已有字段。
 
 ## 让前端与后端一起工作
 

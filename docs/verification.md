@@ -1,5 +1,13 @@
 # 兼容性与验证
 
+## 0.6.0 单插件安装
+
+- macOS arm64 使用 DSH Tauri 自带的 0.3.0-rc.1 核心、新建的 DSH_HOME 和 Web 配置。用 `dsh plugin --profile web add <发布包.tgz> --save-exact` 安装。除基础包外，配置只声明团队插件。未全局安装桥接程序，测试环境提供 OpenCode、Pi 及已配置的模型账号。
+- 真实 DSH 启动后，Claude Code、Codex、OpenCode、Pi 的模型目录分别返回 5、9、15、6 项。Web 界面可选四种内核，插件详情显示四个 Agent 的管理入口。数字由本机账号决定，未提交付费生成请求。
+- 修复默认配置覆盖编辑结果的问题。通过 Web 修改 Pi 名称并移除 OpenCode，重启隔离核心后名称保留且只加载其余三个内核。进入插件页前后均无额外适配器安装步骤。
+- 使用单独启用的 ACP Adapter、自定义 OpenCode 和旧会话预设复测升级。仅独立配置提供模型，旧预设只启用一次，用户配置逐字节不变。
+- `pnpm probe` 验证四个进程的协议握手。`pnpm test:codex` 使用回环测试模型验证两次会话创建、逆序恢复及未知 ID 拒绝。`node scripts/check-acp-decisions.mjs node_modules/@zaimokuza/dsh-acp-adapter` 检查选择、自填、非法选项、拒绝和取消。
+
 ## 0.5.2 任务浮窗
 
 - 本机 DSH Web 在同一组 18 个步骤下，浮窗内部可视区为 333 × 478 像素。内容高度从 1299 降至 675 像素，首屏完整显示 12 个步骤。放大和还原后均无横向溢出。

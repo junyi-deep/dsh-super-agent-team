@@ -124,7 +124,7 @@ export function Settings({ remote, adapter, catalog }: Props) {
             <span>{row.version}</span>
           </div>
         ))}
-      <p>外部内核需在 ACP Adapter 中配置并登录。版本取自 ACP 握手或启动命令，未返回时显示“—”。</p>
+      <p>已集成 ACP。请在对应内核登录，OpenCode 和 Pi 还需本机有可用的命令。</p>
     </section>
   )
 }

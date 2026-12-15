@@ -18,7 +18,7 @@ if (
   pkg.engines.dsh !== manifest.engines.dsh
 )
   throw Error('The dist package must match the source name, version and DSH requirement')
-for (const file of [pkg.dsh.bundle.patch, pkg.exports['.'], pkg.exports['./client']]) {
+for (const file of [pkg.dsh.bundle.patch, ...Object.values(pkg.exports)]) {
   const path = file.replace(/^\.\//, '')
   if (!(Number(git('cat-file', '-s', commit + ':' + path)) > 0)) throw Error('Missing runtime file: ' + path)
 }
