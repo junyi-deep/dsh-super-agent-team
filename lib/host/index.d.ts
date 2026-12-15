@@ -18,6 +18,11 @@ declare class TeamService extends TypertRemoteService {
     private engine;
     constructor(ctx: Context, engine: Engine);
     private owner;
+    scanAgents(): Promise<never[] | {
+        id: string;
+        cli: string;
+        found: boolean;
+    }[]>;
     hostVersion(): Promise<string>;
     setDefault(request: DefaultModel): Promise<Result>;
     snapshot(): Promise<{

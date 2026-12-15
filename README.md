@@ -2,14 +2,14 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。侧栏负责切换会话，打开任一工作区主会话的 **编排** 视图即可分配任务、查看依赖和处理审批。
 
-**v0.6.1 适配 DSH 0.3.0-rc.1。只需安装 Super Agent Team。** 安装时会自动获取 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和 Claude Code、Codex、Pi 的 ACP 桥接程序。首次下载包含平台运行文件，可能需要几分钟。插件不代办模型订阅或登录，不复制账号凭据。
+**v0.6.2 适配 DSH 0.3.0-rc.1。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
 
 ## 选择内核
 
 - 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，可直接选择内核与模型。图标表示内核，模型说明、徽标和推理档位来自宿主目录，未声明的能力不做推断。
 - 空白会话通过 ACP Adapter 切换时只更改当前会话。已绑定的会话跨内核时，按适配器提示选择新建空白会话或交接。子代理不显示此入口。
 - 打开 **设置 → Super Agent Team**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
-- 「刷新状态」会请求 ACP Adapter 重新检查已配置的 Agent。版本优先显示握手结果，其次显示命令版本。个别外部内核不可用时仍可使用已配置的 DSH 原生提供商。
+- 「重新扫描」检查本地命令和 ACP 状态。按需点击单个 Agent 的「尝试连接」「尝试重连」或「登录后重试」。版本优先显示 ACP 握手结果，可能是桥接版本。个别外部内核不可用时仍可使用已配置的 DSH 原生提供商。
 
 ## 使用编排
 
@@ -48,7 +48,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
-| 0.3.0-rc.1 | [v0.6.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.1) | 自动安装 0.3.0-rc.1.5 |
+| 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
 旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。下文命令适用于 DSH 0.3.0-rc.1。
@@ -71,7 +71,7 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下命令适用于 DSH 0.3.0-rc.1，请将下方的占位符替换为[市场索引](https://github.com/junyi-deep/dsh-super-agent-team/blob/main/index.json)中 v0.6.1 对应的 source.commit。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+以下命令适用于 DSH 0.3.0-rc.1，请将下方的占位符替换为[市场索引](https://github.com/junyi-deep/dsh-super-agent-team/blob/main/index.json)中 v0.6.2 对应的 source.commit。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
 
 ```sh
 dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#<dist-commit>' --save-exact
@@ -98,14 +98,20 @@ patchedDependencies:
 
 全新配置第一次启动会在当前 DSH 配置中加入以下四个内核。点击「插件 → dsh-super-agent-team」，在详情页的「Agent 配置」中检查、修改或移除。用户编辑过的列表优先，即使全部删除也不会重新添加。已有独立适配器时在它的详情页管理，插件不会补写默认列表。
 
-| 内核 | 安装时自动获得 | 使用前准备 |
-| --- | --- | --- |
-| Claude Code | `claude-agent-acp` 与 Claude Agent SDK | 配置 Claude Code 账号或提供商 |
-| Codex | `codex-acp` 与 Codex 运行文件 | 配置 Codex 账号或提供商 |
-| OpenCode | 默认调用 `opencode acp` | 本机安装 OpenCode 并配置提供商 |
-| Pi | `pi-acp` | 本机安装 Pi 并配置提供商，确保 `pi` 可执行 |
+ACP 是 DSH 与 Agent 交换消息的协议。OpenCode 原生支持 ACP。其他三个内核通过插件提供的桥接程序调用本地 CLI。只安装桌面图形应用时，请确认它也提供以下命令。
 
-使用各内核原有的登录和项目授权。只需准备要用的内核。桌面环境找不到 OpenCode 时可填写绝对路径。Pi 需要在 DSH 的 PATH 中找到 `pi`。内置桥接程序按上表的命令名解析，使用自定义桥接程序时请填写绝对路径。[示例](examples/cordis.patch.yml) 供手动管理当前配置时参考。DSH 同一条目的配置覆盖会替换整个配置，请保留已有字段。
+| 内核 | 插件启动方式 | 用户准备 | 自定义本机路径 |
+| --- | --- | --- | --- |
+| Claude Code | 内置 `claude-agent-acp` 调用 Claude Code | `claude` 2.1.328 或更高，Windows 使用 `claude.exe` | `CLAUDE_CODE_EXECUTABLE` |
+| Codex | 内置 `codex-acp` 调用 `codex app-server` | 支持 app-server 的 `codex` | `CODEX_PATH` |
+| OpenCode | 直接启动 `opencode acp` | `opencode` 并配置提供商 | 修改启动命令，保留参数 `acp` |
+| Pi | 随插件安装的 `pi-acp` 调用 Pi RPC | `pi` 并配置提供商 | `PI_ACP_PI_COMMAND` |
+
+1. 在 DSH 宿主上安装并登录所需的 CLI。Windows 下可在 PowerShell 运行 `where.exe codex` 确认路径。
+2. 进入「设置 → Super Agent Team → Agent 状态与版本」，点击「重新扫描」。扫描只检查命令和缓存。若提示未找到命令，完全退出并重启 DSH 以继承新的 PATH，或在「Agent 配置」的环境变量中填写上表对应的可执行文件绝对路径。桥接程序的命令名请保持不变。
+3. 检测到命令后，可单独检查 ACP 连接。提示需要登录时先在 CLI 登录再重试。检查不会自动重发消息，也不会接管已有终端会话。设置页首次加载和连接成功后会向 DSH 读取模型目录，宿主可能自行探测已配置的提供商。
+
+自定义桥接程序请填写其绝对路径。独立 ACP Adapter 仍按自己的配置查找桥接程序。[示例](examples/cordis.patch.yml) 供手动管理当前配置时参考。DSH 同一条目的配置覆盖会替换整个配置，请保留已有字段。
 
 ## 让前端与后端一起工作
 
@@ -130,6 +136,6 @@ patchedDependencies:
 
 ## 开发与验证
 
-`pnpm check` 执行严格类型检查、调度测试和客户端/宿主构建。`pnpm test:codex` 需要 PATH 中有 codex-acp，使用临时目录和回环地址的测试模型。详见 [测试记录与复现步骤](docs/verification.md) 和 [架构及工具协议](docs/architecture.md)。
+`pnpm check` 执行严格类型检查、调度测试和客户端/宿主构建。构建后，`pnpm test:codex` 通过内置桥接调用 PATH 中的 `codex`，使用临时目录和回环地址的测试模型。详见 [测试记录与复现步骤](docs/verification.md) 和 [架构及工具协议](docs/architecture.md)。
 
 项目使用 [MIT 许可](LICENSE)。图标与复用代码见 [NOTICE](NOTICE)。第三方内核及适配器由各自项目独立发布。
