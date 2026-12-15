@@ -93,8 +93,7 @@ export function linkPreview(from: LinkTask, to: LinkTask, messages: readonly Pos
 }
 
 type SummaryTask = Pick<Task, 'sid' | 'id' | 'phase' | 'result' | 'started'>
-export function nodeMessage(tasks: readonly SummaryTask[], posts: readonly Post[]) {
-  const sid = tasks[0]?.sid
+export function nodeMessage(tasks: readonly SummaryTask[], posts: readonly Post[], sid = tasks[0]?.sid) {
   const ids = new Set(tasks.map((t) => t.id))
   const latest = posts.findLast(
     (m) =>

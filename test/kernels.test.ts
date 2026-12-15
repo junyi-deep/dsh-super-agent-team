@@ -9,6 +9,7 @@ import {
   kernelName,
   routeFor,
   modelChoices,
+  groupedModels,
   providerOption,
 } from '../src/client/kernels.ts'
 
@@ -81,12 +82,12 @@ test('model menu preserves exact provider/model pairs, provider badges and reaso
   ])
   assert.deepEqual(
     rows.map((r) => r.model),
-    ['native', 'one', 'kimi/k2', 'two'],
+    ['native', 'one', 'two', 'kimi/k2'],
   )
-  assert.equal(rows[2]?.provider, 'acp-pi')
-  assert.equal(rows[2]?.caption, 'kimi · K2')
-  assert.equal(rows[2]?.detail, 'new · 推理 · High · vision')
-  assert.equal(rows[0]?.detail, '未声明额外能力')
+  assert.equal(rows[3]?.provider, 'acp-pi')
+  assert.equal(rows[3]?.caption, 'K2')
+  assert.equal(rows[3]?.detail, 'kimi · new · 推理 · High · vision')
+  assert.equal(rows[0]?.detail, 'Account · 未声明额外能力')
   assert.equal(providerOption({ id: 'acp-pi', name: 'Pi' }).caption, '')
 })
 
@@ -259,4 +260,54 @@ test('a detached adapter cannot launch queued checks', async () => {
     () => false,
   )
   assert.equal(calls, 1)
+})
+
+test('Agent groups open independently and search reveals matches without selecting a model', () => {
+  const choices = modelChoices([
+    ...groups,
+    { id: 'other', name: 'Other', models: [{ id: 'one', name: 'One' }] },
+  ])
+  const selected = choices[1]!.id
+  const closed = groupedModels(choices, selected, '', new Set())
+  assert.deepEqual(
+    closed.map((g) => [g.label, g.expanded, g.count]),
+    [
+      ['DSH', false, 2],
+      ['Local', false, 2],
+    ],
+  )
+  assert.equal(closed[1]?.current, choices[1]?.caption)
+  const opened = groupedModels(choices, selected, '', new Set([closed[1]!.id]))
+  assert.deepEqual(
+    opened.map((g) => g.expanded),
+    [false, true],
+  )
+  const matches = groupedModels(choices, selected, 'one', new Set())
+  assert.ok(matches.every((g) => g.expanded))
+  assert.deepEqual(
+    matches.flatMap((g) => g.children.map((c) => JSON.parse(c.id))),
+    [
+      ['other', 'one'],
+      ['acp-custom', 'one'],
+    ],
+  )
+  assert.deepEqual(groupedModels(choices, selected, 'zzz', new Set()), [])
+})
+
+test('long provider prefixes leave the distinct model names visible', () => {
+  const rows = modelChoices([
+    {
+      id: 'acp-opencode',
+      name: 'OpenCode',
+      models: [
+        { id: 'srv/code', name: 'Long Service/Code' },
+        { id: 'srv/fast', name: 'Long Service/Code Fast' },
+      ],
+    },
+  ])
+  assert.deepEqual(
+    rows.map((r) => r.caption),
+    ['Code', 'Code Fast'],
+  )
+  assert.ok(rows.every((r) => r.detail.startsWith('Long Service · ')))
 })

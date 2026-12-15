@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { setImmediate as flush } from 'node:timers/promises'
 import { Engine, recover } from '../src/host/engine.ts'
 import { applyCommand, findTeam, next, refresh } from '../src/host/board.ts'
-import { fresh, command, state, type Catalog, type Command, type State } from '../src/shared/schema.ts'
+import {
+  autoApproves,
+  fresh,
+  command,
+  state,
+  type Catalog,
+  type Command,
+  type State,
+} from '../src/shared/schema.ts'
 import { excerpt, readTurn, route, type Host, type Output } from '../src/host/runtime.ts'
 
 function fixture() {
@@ -71,6 +79,81 @@ test('collaboration waits for an owner and a matching plan revision', () => {
   assert.throws(() => act({ action: 'plan', revision: 0 }, 'a'))
   act({ action: 'plan', revision: 0 })
   assert.equal(next(s, new Set())?.member.sid, 'b')
+})
+test('only a current owner decision changes plan approval, and changing modes restores the default', () => {
+  const { act, t, s } = fixture()
+  const set = { action: 'autoApprovePlans', flag: true, revision: 0 } as const
+  assert.equal(autoApproves(t), false)
+  assert.throws(() => act(set, 'a'), /所有者/)
+  assert.throws(() => act({ ...set, revision: 1 }), /刷新/)
+  assert.throws(() => act({ ...set, revision: undefined }))
+  assert.throws(() => act({ ...set, flag: undefined }))
+  act({ action: 'pause', flag: true })
+  act(set)
+  assert.equal(autoApproves(state.parse(s).teams[0]!), true)
+  assert.equal(t.paused, true)
+  assert.equal(t.mode, 'plan')
+  act({ action: 'mode', mode: 'auto' })
+  assert.equal(t.autoApprovePlans, undefined)
+  assert.equal(autoApproves(t), true)
+  act({ ...set, flag: false })
+  assert.equal(autoApproves(state.parse(s).teams[0]!), false)
+  act({ action: 'mode', mode: 'manual' })
+  assert.throws(() => act(set), /手动/)
+  assert.equal(autoApproves({ ...t, autoApprovePlans: true }), false)
+  act({ action: 'mode', mode: 'plan' })
+  assert.equal(autoApproves(t), false)
+})
+test('plan approval applies to new work and reassignment without granting spawn or approving old drafts', async (t) => {
+  const { act, e, team, t: group } = fixture()
+  t.after(() => e.close())
+  const draft = { action: 'task', sid: 'b', title: 'work', review: 'human' } as const
+  const old = act(draft, 'a')
+  act({ action: 'autoApprovePlans', flag: true, revision: 0 })
+  act(draft, 'a')
+  assert.deepEqual(
+    group.tasks.map((a) => a.approved),
+    [false, true],
+  )
+  assert.equal(group.tasks[1]?.review, 'human')
+  await assert.rejects(
+    e.command({ action: 'spawn', team, provider: 'acp-codex', model: 'm', title: 'new' }, 'a'),
+    /自主/,
+  )
+  act({ action: 'assign', task: old, sid: 'b' }, 'a')
+  assert.equal(group.tasks[0]!.approved, false)
+  act({ action: 'assign', task: old, sid: 'c' }, 'a')
+  assert.equal(group.tasks[0]!.approved, true)
+  act({ action: 'autoApprovePlans', flag: false, revision: 0 })
+  assert.equal(group.tasks[0]!.approved, true)
+  act({ action: 'assign', task: old, sid: 'b' }, 'a')
+  assert.equal(group.tasks[0]!.approved, false)
+})
+test('a proposed plan needs automatic approval at both request and import time', async (t) => {
+  for (const [initial, final] of [
+    [false, true],
+    [true, false],
+    [true, true],
+    [false, false],
+  ]) {
+    const { e, team, act, disk, calls } = fixture()
+    t.after(() => e.close())
+    act({ action: 'rename', text: 'demo' })
+    act({ action: 'autoApprovePlans', flag: initial, revision: 0 })
+    await e.command({ action: 'propose', team })
+    await e.tick()
+    await e.command({ action: 'autoApprovePlans', team, flag: final, revision: disk().revision })
+    calls[0]!.finish({
+      status: 'completed',
+      text: JSON.stringify({ tasks: [{ title: 'work', text: 'test', sid: 'b' }] }),
+      tokens: 1,
+      proof: '',
+    })
+    await flush()
+    const draft = disk().teams[0]!.tasks[0]!
+    assert.equal(draft.approved, initial && final)
+    assert.equal(draft.review, 'human')
+  }
 })
 test('claims across workspaces are explicit and read-only references cannot be woken', () => {
   const { act, task, c } = fixture()
@@ -171,6 +254,69 @@ test('agent review requires the designated independent reviewer', async (t) => {
   await e.command({ action: 'approve', team, task: id }, 'c')
   assert.equal((await e.snapshot()).data.teams[0]?.tasks[0]?.phase, 'done')
 })
+test('repeated agent rejections stop at the retry budget until the owner confirms another attempt', async (t) => {
+  const { e, team, act, task, done, calls, disk, s } = fixture()
+  t.after(() => e.close())
+  act({ action: 'mode', mode: 'auto' })
+  act({ action: 'limits', limits: { ...s.limits, retries: 3 } })
+  s.limits.retries = 1
+  const id = task('b', { review: 'agent', reviewer: 'c' })
+  task('a', { deps: [id] })
+  for (let i = 0; i < 2; i++) {
+    await e.tick()
+    assert.equal(calls[2 * i]!.sid, 'b')
+    await done(2 * i, 'proof ' + i)
+    await e.tick()
+    assert.equal(calls[2 * i + 1]!.sid, 'c')
+    await e.command({ action: 'reject', team, task: id, text: 'fix ' + i }, 'c')
+    await done(2 * i + 1)
+  }
+  await e.tick()
+  const [rejected, dependent] = disk().teams[0]!.tasks
+  assert.equal(rejected!.phase, 'failed')
+  assert.match(rejected!.note, /重试上限/)
+  assert.equal(rejected!.history?.at(-1)?.proof, 'proof 1')
+  assert.equal(rejected!.history?.at(-1)?.note, 'fix 1')
+  assert.equal(dependent!.phase, 'blocked')
+  assert.equal(calls.filter((call) => call.sid === 'b').length, 2)
+  await assert.rejects(e.command({ action: 'retry', team, task: id, flag: true }, 'c'))
+  await assert.rejects(e.command({ action: 'retry', team, task: id }), /超过重试次数/)
+  await e.command({ action: 'retry', team, task: id, flag: true })
+  await e.tick()
+  assert.equal(calls.at(-1)?.sid, 'b')
+  assert.match(calls.at(-1)!.body, /fix 1/)
+})
+test('zero team retries block automatic rework but preserve explicit owner rejection and plan review', () => {
+  for (const [mode, reviewer, expected] of [
+    ['auto', 'c', 'failed'],
+    ['auto', 'user', 'ready'],
+    ['plan', 'c', 'ready'],
+  ] as const) {
+    const { act, task, t } = fixture()
+    act({ action: 'mode', mode })
+    t.limits.retries = 0
+    const id = task('b', { review: 'agent', reviewer: 'c' })
+    const a = t.tasks[0]!
+    Object.assign(a, { attempt: 1, phase: 'review', run: 'first' })
+    act({ action: 'reject', task: id, text: 'fix' }, reviewer)
+    assert.equal(a.phase, expected)
+    assert.equal(a.approved, reviewer === 'user')
+  }
+})
+test('review rejection observes the plan setting independently of team mode', () => {
+  for (const mode of ['auto', 'plan'] as const) {
+    const { act, task, t } = fixture()
+    act({ action: 'mode', mode })
+    act({ action: 'autoApprovePlans', revision: 0, flag: mode === 'plan' })
+    t.limits.retries = 0
+    const id = task('b', { review: 'agent', reviewer: 'c' })
+    const a = t.tasks[0]!
+    Object.assign(a, { attempt: 1, phase: 'review', run: 'first' })
+    act({ action: 'reject', task: id, text: 'fix' }, 'c')
+    assert.equal(a.phase, mode === 'plan' ? 'failed' : 'ready')
+    assert.equal(a.approved, false)
+  }
+})
 test('a model cannot self-certify a check through its report', async (t) => {
   const { task, e, done, team } = fixture()
   t.after(() => e.close())
@@ -211,7 +357,264 @@ test('silent posts, broadcast permissions, duplicate suppression and hop cutoff'
   assert.throws(() => act({ action: 'message', text: 'no', sid: '*' }, 'b'))
   for (let i = 0; i < 2; i++) act({ action: 'message', text: 'ask', sid: 'b' })
   assert.equal(s.jobs.length, 1)
-  assert.throws(() => applyCommand(s, c, { action: 'message', team, text: 'no', sid: 'b' }, 'a', t.limits.hops))
+  assert.throws(() =>
+    applyCommand(s, c, { action: 'message', team, text: 'no', sid: 'b' }, 'a', t.limits.hops),
+  )
+})
+
+test('communication directory respects active workspace grants and never inspects solo history', async (t) => {
+  const { e, host, c, act, team, s } = fixture()
+  t.after(() => e.close())
+  let reads = 0
+  host.catalog = async () => {
+    reads++
+    return c
+  }
+  act({ action: 'member', sid: 'c', level: 'read', role: 'restricted' })
+  act({ action: 'member', sid: 'b', role: 'backend', instructions: 'private prompt' })
+  c.sessions[1]!.provider = 'acp-opencode'
+  assert.equal(await e.memberContext('c'), undefined)
+  assert.equal(await e.memberContext('solo'), undefined)
+  assert.equal(reads, 0)
+  const context = await e.memberContext('a')
+  assert.ok(
+    context && context.includes(team) && context.includes('backend') && context.includes('acp-opencode'),
+  )
+  assert.match(context, /结束本轮等待/)
+  assert.doesNotMatch(context, /restricted|private prompt/)
+  c.sessions[1]!.archived = true
+  assert.equal(await e.memberContext('a'), undefined)
+  c.sessions[1]!.archived = false
+  c.sessions[1]!.wid = 'back'
+  assert.equal(await e.memberContext('a'), undefined)
+  c.sessions[1]!.wid = 'front'
+  s.paused.push('b')
+  assert.equal(await e.memberContext('a'), undefined)
+})
+test('peer messages deliver one final answer to the original session without MCP or echo loops', async (t) => {
+  const { e, team, act, s, c, done, calls, disk } = fixture()
+  t.after(() => e.close())
+  act({ action: 'member', sid: 'b', role: 'API' })
+  applyCommand(s, c, { action: 'team', workspace: 'front', title: 'private team', sid: 'b' })
+  await e.command({ action: 'message', team, sid: 'b', text: 'which API?' }, 'a')
+  await e.tick()
+  assert.equal(calls[0]?.sid, 'b')
+  assert.match(calls[0]!.body, /"sid":"a"/)
+  assert.match(calls[0]!.body, /自动送回/)
+  assert.doesNotMatch(calls[0]!.body, /private team/)
+  await done()
+  c.sessions[0]!.running = true
+  await e.tick()
+  assert.equal(calls.length, 1)
+  c.sessions[0]!.running = false
+  await e.tick()
+  assert.equal(calls[1]?.sid, 'a')
+  assert.match(calls[1]!.body, /result/)
+  await assert.rejects(e.command({ action: 'message', team, sid: 'b', text: 'loop' }, 'a'))
+  await done(1)
+  await e.tick()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(
+    disk().jobs.map((j) => [j.replyMode, j.hop, j.phase]),
+    [
+      ['request', 1, 'received'],
+      ['receipt', 2, 'received'],
+    ],
+  )
+  assert.deepEqual(
+    disk().teams[0]!.messages.map((m) => m.text),
+    ['which API?', 'result'],
+  )
+})
+test('an explicit tool reply wins over a duplicate final response', async (t) => {
+  const { e, team, done, calls, disk } = fixture()
+  t.after(() => e.close())
+  await e.command({ action: 'message', team, sid: 'b', text: 'question' }, 'a')
+  await e.tick()
+  await e.command({ action: 'message', team, sid: 'a', text: 'explicit answer' }, 'b')
+  await done()
+  await e.tick()
+  assert.equal(calls.length, 2)
+  assert.match(calls[1]!.body, /explicit answer/)
+  assert.doesNotMatch(calls[1]!.body, /result/)
+  assert.deepEqual(
+    disk().teams[0]!.messages.map((m) => m.text),
+    ['question', 'explicit answer'],
+  )
+})
+test('workers send one-way notices and keep their current task until delivery', async (t) => {
+  const { e, team, task, calls, disk, done, c, act } = fixture()
+  t.after(() => e.close())
+  c.sessions[1]!.provider = 'acp-claude'
+  c.sessions[2]!.provider = 'acp-opencode'
+  for (const sid of ['b', 'c']) act({ action: 'member', sid })
+  const first = task('b')
+  task('a', { deps: [first] })
+  await e.tick()
+  assert.match(calls[0]!.body, /单向通知/)
+  assert.doesNotMatch(calls[0]!.body, /结束本轮等待|应答会自动送回/)
+  const notice = await e.command({ action: 'message', team, sid: 'c', text: 'API ready' }, 'b')
+  assert.match(notice.note, /单向通知/)
+  await assert.rejects(e.command({ action: 'wait', team, deps: [first] }, 'b'))
+  await e.tick()
+  assert.equal(calls[1]!.sid, 'c')
+  assert.match(calls[1]!.body, /单向通知/)
+  assert.doesNotMatch(calls[1]!.body, /自动送回|结束本轮等待/)
+  await assert.rejects(e.command({ action: 'message', team, sid: 'b', text: 'echo' }, 'c'))
+  await done(1)
+  await e.tick()
+  assert.equal(calls.length, 2)
+  assert.deepEqual(
+    disk().jobs.map((j) => j.replyMode),
+    ['notice'],
+  )
+  assert.deepEqual(
+    disk().teams[0]!.tasks.map((a) => a.phase),
+    ['running', 'blocked'],
+  )
+  await e.command({ action: 'report', team, task: first, text: 'verified API' }, 'b')
+  await done()
+  assert.deepEqual(
+    disk().teams[0]!.tasks.map((a) => a.phase),
+    ['done', 'ready'],
+  )
+  assert.equal(disk().teams[0]!.tasks[0]!.result, 'verified API')
+})
+test('replying to a peer can notify a third member without starting a nested question', async (t) => {
+  const { e, team, calls, disk, done } = fixture()
+  t.after(() => e.close())
+  await e.command({ action: 'message', team, sid: 'b', text: 'which API?' }, 'a')
+  await e.tick()
+  assert.doesNotMatch(calls[0]!.body, /结束本轮等待/)
+  await e.command({ action: 'message', team, sid: 'c', text: 'FYI' }, 'b')
+  await e.tick()
+  assert.equal(calls[1]!.sid, 'c')
+  await done(1)
+  await done(0)
+  await e.tick()
+  assert.equal(calls[2]!.sid, 'a')
+  assert.match(calls[2]!.body, /which API\?/)
+  await done(2)
+  await e.tick()
+  assert.equal(calls.length, 3)
+  assert.deepEqual(
+    disk().jobs.map((j) => j.replyMode),
+    ['request', 'notice', 'receipt'],
+  )
+})
+test('two identical answers stay paired to their questions while the caller is busy', async (t) => {
+  const { e, c, team, done, calls } = fixture()
+  t.after(() => e.close())
+  c.sessions[0]!.running = true
+  for (const [i, text] of ['first question', 'second question'].entries()) {
+    await e.command({ action: 'message', team, sid: 'b', text }, 'a')
+    await e.tick()
+    await done(i)
+  }
+  c.sessions[0]!.running = false
+  await e.tick()
+  assert.match(calls[2]!.body, /first question/)
+  await done(2)
+  await e.tick()
+  assert.match(calls[3]!.body, /second question/)
+})
+test('switching to manual or downgrading access withdraws queued peer replies', async (t) => {
+  for (const change of [
+    { action: 'mode', mode: 'manual' },
+    { action: 'member', sid: 'b', level: 'read' },
+  ] as const) {
+    const { e, team, done, calls } = fixture()
+    t.after(() => e.close())
+    await e.command({ action: 'message', team, sid: 'b', text: 'hello' }, 'a')
+    await e.tick()
+    await done()
+    await e.command({ team, ...change })
+    await e.tick()
+    assert.equal(calls.length, 1)
+  }
+})
+test('a one-hop budget advertises only a notification to both members', async (t) => {
+  const { e, team, t: group, calls, disk, done } = fixture()
+  t.after(() => e.close())
+  group.limits.hops = 1
+  const result = await e.command({ action: 'message', team, sid: 'b', text: 'hello' }, 'a')
+  assert.match(result.note, /单向通知/)
+  await e.tick()
+  assert.match(calls[0]!.body, /单向通知/)
+  assert.doesNotMatch(calls[0]!.body, /自动送回/)
+  await done()
+  assert.equal(disk().jobs.length, 1)
+})
+test('a moved sender cannot wake a peer from a stale queue', async (t) => {
+  const { e, team, c, calls } = fixture()
+  t.after(() => e.close())
+  await e.command({ action: 'message', team, sid: 'a', text: 'hello' }, 'b')
+  c.sessions[1]!.wid = 'back'
+  await e.tick()
+  assert.equal(calls.length, 0)
+})
+test('revocation during native session lookup cancels the pending delivery', async (t) => {
+  for (const change of [
+    { action: 'mode', mode: 'manual' },
+    { action: 'member', sid: 'b', level: 'read' },
+  ] as const) {
+    const { e, team, host, calls, disk } = fixture()
+    t.after(() => e.close())
+    await e.command({ action: 'message', team, sid: 'a', text: 'hello' }, 'b')
+    const send = host.send
+    host.send = async (...args) => {
+      await e.command({ team, ...change })
+      return send(...args)
+    }
+    await e.tick()
+    assert.equal(calls.length, 0)
+    assert.equal(disk().jobs[0]?.phase, 'cancelled')
+  }
+})
+test('a peer reply respects hop limits, revocation and non-peer wake semantics', async (t) => {
+  for (const scenario of ['lastHop', 'read', 'manual', 'owner', 'broadcast', 'failure']) {
+    const { e, team, t: group, calls, disk } = fixture()
+    t.after(() => e.close())
+    if (scenario === 'lastHop') group.limits.hops = 1
+    await e.command(
+      { action: 'message', team, sid: scenario === 'broadcast' ? '*' : 'b', text: 'hello' },
+      scenario === 'owner' ? 'user' : 'a',
+    )
+    await e.tick()
+    if (scenario === 'read') await e.command({ action: 'member', team, sid: 'b', level: 'read' })
+    if (scenario === 'manual') await e.command({ action: 'mode', team, mode: 'manual' })
+    for (const call of calls)
+      call.finish({
+        status: scenario === 'failure' ? 'failed' : 'completed',
+        text: 'result',
+        tokens: 1,
+        proof: '',
+      })
+    await flush()
+    assert.equal(
+      disk().jobs.some((j) => j.replyMode === 'receipt'),
+      false,
+      scenario,
+    )
+  }
+})
+test('a verified return after restart reaches the asking peer once, without replaying its request', async (t) => {
+  const { e, host, act, s, disk } = fixture()
+  t.after(() => e.close())
+  act({ action: 'message', sid: 'b', text: 'hello' }, 'a')
+  Object.assign(s.jobs[0]!, { phase: 'sent', run: 'run1' })
+  host.receipt = async () => ({ status: 'completed', text: 'verified', proof: '', tokens: 8 })
+  await e.start()
+  await e.start()
+  assert.equal(disk().teams[0]?.used, 8)
+  assert.equal(disk().teams[0]?.messages.at(-1)?.text, 'verified')
+  assert.deepEqual(
+    disk().jobs.map((j) => [j.sid, j.phase]),
+    [
+      ['b', 'received'],
+      ['a', 'queued'],
+    ],
+  )
 })
 test('after crash unknown work is not replayed, verified receipts can close it', async (t) => {
   const { s, t: team, task, e, calls, host } = fixture()
@@ -262,7 +665,9 @@ test('archived or native child sessions cannot be recruited', () => {
   assert.throws(() => act({ action: 'member', sid: 'c' }))
 })
 test('handoff excerpt is limited and native providers share one DSH route', () => {
-  assert.ok(excerpt(Array.from({ length: 20 }, () => ({ role: 'user', text: 'a'.repeat(4000) }))).length < 7000)
+  assert.ok(
+    excerpt(Array.from({ length: 20 }, () => ({ role: 'user', text: 'a'.repeat(4000) }))).length < 7000,
+  )
   assert.equal(route('deepseek-official'), 'dsh')
   assert.notEqual(route('acp-claude'), route('acp-codex'))
 })
@@ -329,4 +734,29 @@ test('deferred waits preserve the wake limit across subsequent turns', () => {
   applyCommand(s, c, q, 'a', t.limits.hops - 1)
   assert.equal(s.jobs.at(-1)?.hop, t.limits.hops)
   assert.throws(() => applyCommand(s, c, q, 'a', t.limits.hops))
+})
+
+test('a text-only worker gets its acceptance criteria without the original recruitment order or tool suggestions', async (test) => {
+  const { e, task, calls, t } = fixture()
+  test.after(() => e.close())
+  t.goal = '复用历史会话，新增一位成员。其他人处理账单。'
+  task('b', { text: '只回复结果，不调用工具。' })
+  t.missions![0]!.request = t.goal
+  await e.tick()
+  assert.match(calls[0]!.body, /只回复结果，不调用工具/)
+  assert.doesNotMatch(calls[0]!.body, /新增一位|账单|super_team|通讯录|写入范围/)
+})
+
+test('a preliminary report cannot leak into team delivery after a declined operation', async (t) => {
+  const { e, task, team, calls, disk } = fixture()
+  t.after(() => e.close())
+  const id = task('b')
+  await e.tick()
+  await e.command({ action: 'report', team, task: id, text: 'preliminary' }, 'b')
+  calls[0]!.finish({ status: 'failed', tokens: 3, proof: '', text: '未获批准' })
+  await flush()
+  const row = disk().teams[0]!.tasks[0]!
+  assert.equal(row.result, '未获批准')
+  assert.equal(row.phase, 'failed')
+  assert.doesNotMatch(JSON.stringify(disk().jobs), /preliminary/)
 })

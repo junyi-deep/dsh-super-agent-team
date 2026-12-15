@@ -1,16 +1,32 @@
 import { record } from './missions.ts'
-import { commitChat, prepareChat, planFailure, type ChatPlan } from './chat.ts'
+import { incomingMessage, memberDirectory } from './communication.ts'
+import {
+  commitChat,
+  prepareChat,
+  parseRows,
+  openChat,
+  planFailure,
+  type ChatPlan,
+  type Filled,
+} from './chat.ts'
+import { workerRequest, slotKey } from './formation.ts'
 import { planningPrompt, importPlan } from './planning.ts'
 import { randomUUID } from 'node:crypto'
 import {
+  acceptReply,
   applyCommand,
   active,
+  canRequestReply,
+  deliveryAllowed,
   findTeam,
+  guardPlanApproval,
   limit,
   live,
   member,
   need,
   next,
+  planApprovalVersion,
+  readOnlyDelivery,
   refresh,
   settle,
   type Dispatch,
@@ -53,6 +69,7 @@ export class Engine {
   private stopped = false
   private ticking = false
   private filling = new Set<string>()
+  private forming = new Set<string>()
   private delay = new Map<string, number>()
   private cache?: { at: number; value: Promise<Catalog> }
   constructor(
@@ -101,7 +118,7 @@ export class Engine {
           const out = receipts.get(a.run)
           if (!out) continue
           t.used += out.tokens
-          a.result = a.result || out.text
+          a.result = out.status === 'completed' ? a.result || out.text : out.text
           a.proof = out.proof
           record(a, out.tokens)
           settle(
@@ -118,8 +135,14 @@ export class Engine {
             '已核对原生回合',
           )
         }
-      for (const j of s.jobs)
-        if (j.phase === 'sent' && receipts.get(j.run)?.status === 'completed') j.phase = 'received'
+      for (const j of s.jobs) {
+        if (j.phase !== 'sent') continue
+        const out = receipts.get(j.run)
+        const t = s.teams.find((t) => t.id === j.tid)
+        if (!t || out?.status !== 'completed') continue
+        t.used += out.tokens
+        acceptReply(s, t, j, out.text)
+      }
       recover(s)
     })
   }
@@ -130,18 +153,98 @@ export class Engine {
   }
   async prepare(sid: string, goal: string) {
     need(!this.leases.has(sid), '正在执行团队任务')
-    return prepareChat(this.current, await this.catalog(true), sid, goal)
+    need(!this.forming.has(sid), '正在完成上次编队，请稍后重试')
+    return prepareChat(this.current, await this.catalog(true), sid, goal, this.host.defaultModel?.())
   }
-  async complete(p: ChatPlan, out: Output) {
-    const c = await this.catalog(true)
+  async complete(p: ChatPlan, result: Output | Promise<Output>) {
+    need(!this.forming.has(p.sid), '正在完成上次编队')
+    this.forming.add(p.sid)
+    const filled: Filled = new Map()
+    let out: Output | undefined
     try {
+      out = await result
+      let c = await this.catalog(true)
       need(out.status === 'completed', '规划回合未完成')
-      return await this.write((s) => commitChat(s, c, p, out.text))
+      const rows = parseRows(p, out.text)
+      const slots = new Map(
+        rows.flatMap(({ slot }) => {
+          const route = slot && p.routes.find((x) => x.engine === slot.engine)
+          return slot && route ? [[slotKey(slot), { slot, route }] as const] : []
+        }),
+      )
+      if (slots.size) {
+        // A DSH session creation cannot be rolled back with the board. Validate
+        // the complete draft, grants and capacity before any external effect.
+        const validate = () => {
+          need(!this.stopped, '插件已关闭')
+          const draft = structuredClone(this.current)
+          const team = findTeam(draft, commitChat(draft, c, p, rows))
+          state.parse(draft)
+          need(
+            team.members.length + slots.size <= limit(draft, team, 'members'),
+            '自动补齐会超过团队人数限制',
+          )
+          return this.current.revision
+        }
+        let checked = validate()
+        const catalog = new Map<string, string[]>()
+        for (const [key, { slot, route }] of slots) {
+          const models =
+            catalog.get(route.provider) ?? (await this.host.models(route.provider).catch(() => []))
+          catalog.set(route.provider, models)
+          if (this.stopped || checked !== this.current.revision) checked = validate()
+          try {
+            const sid = await this.host.create(workerRequest(models, p.wid, route, slot.role))
+            filled.set(key, { sid, provider: route.provider })
+          } catch {
+            // Keep the role visibly unassigned; never fall back to another engine.
+          }
+        }
+        c = await this.catalog(true)
+      }
+      return await this.write((s) => commitChat(s, c, p, rows, filled))
     } catch (e) {
-      if (p.tid && this.current.teams.some((t) => t.id === p.tid))
-        await this.write((s) => planFailure(findTeam(s, p.tid), errorText(e)))
+      const reason = errorText(e) + (filled.size ? '。已创建的会话保留在工作区，可复用重试。' : '')
+      if (p.tid && this.current.teams.some((t) => t.id === p.tid)) {
+        await this.write((s) => planFailure(findTeam(s, p.tid), reason))
+      } else if (!p.tid && out?.status === 'completed' && !this.stopped) {
+        const c = await this.catalog(true)
+        await this.write((s) => {
+          const t = openChat(s, c, p)
+          t.chatAt = Date.now()
+          planFailure(t, reason)
+        })
+      }
       throw e
+    } finally {
+      this.forming.delete(p.sid)
     }
+  }
+  planResult(id: string, plan: ChatPlan) {
+    const team = findTeam(this.current, id)
+    const latest = team.messages.at(-1)
+    if (latest?.from === 'system' && latest.to === 'user' && latest.at === team.chatAt) {
+      return { id, ok: !latest.text.includes('待补齐'), note: latest.text }
+    }
+    const ids = team.waits.findLast((w) => w.sid === plan.sid)?.ids
+    const steps = team.tasks.filter((a) => ids?.includes(a.id))
+    const pending = steps.some((a) => !a.approved || team.missions?.some((m) => m.id === a.mission && m.hold))
+    const count = steps.length
+    const status = pending ? '待确认' : '已安排'
+    return {
+      id,
+      ok: true,
+      note: team.name + ' · ' + team.members.length + ' 人 · ' + (count ? count + ' 步' : '计划') + status,
+    }
+  }
+  async memberContext(actor: string) {
+    if (this.leases.has(actor) || this.current.paused.includes(actor)) return
+    const joined = (t: State['teams'][number]) =>
+      !t.paused && t.members.length > 1 && t.members.some((m) => m.sid === actor && m.level !== 'read')
+    if (!this.current.teams.some(joined)) return
+    const c = await this.catalog(true).catch(() => undefined)
+    if (c && !this.leases.has(actor))
+      return memberDirectory(this.current, c, actor, this.current.teams.filter(joined))
   }
   async query(actor: string, teamId?: string) {
     const c = await this.catalog(true)
@@ -163,9 +266,13 @@ export class Engine {
     const user = actor === 'user'
     const c = await this.catalog(true)
     const lease = this.leases.get(actor)
+    const job = lease && this.current.jobs.find((j) => j.run === lease.run)
     if (!user) {
       const r = live(c, actor)
-      if (lease) need(!this.current.jobs.some((j) => j.run === lease.run && j.plan), '规划回合只接受任务草稿')
+      if (lease) {
+        need(!job?.plan, '规划回合只接受任务草稿')
+        need(!readOnlyDelivery(job), '本轮只接收消息，不能继续自动派发')
+      }
       if (lease) need(q.team === lease.tid, '本次委派仅允许操作所属团队')
       if (q.action === 'team') {
         need(!lease, '委派期间不能创建团队')
@@ -223,6 +330,7 @@ export class Engine {
         s.jobs.push({
           id: randomUUID(),
           plan: true,
+          planApprovalVersion: planApprovalVersion(t),
           tid: t.id,
           sid: t.leader,
           from: 'user',
@@ -367,8 +475,15 @@ export class Engine {
             findTeam(s, q.team).tasks.some((a) => a.id === q.task && a.vacancy && a.phase === 'blocked'),
           '任务已变更',
         )
-      return applyCommand(s, c, q, actor, lease?.hop ?? 0)
+      return applyCommand(s, c, q, actor, lease?.hop ?? 0, lease?.run)
     })
+    if (!user && q.action === 'message' && q.sid && q.sid !== '*') {
+      let note = '单向通知已入队，请继续完成本轮工作，勿等待回信'
+      if (job?.replyMode === 'request' && job.from === q.sid) note = '答复已入队'
+      else if (canRequestReply(this.current, findTeam(this.current, id), lease?.run))
+        note = '提问已入队，应答会自动送回'
+      return { ok: true, id, note }
+    }
     let uncertain = false
     if (q.action === 'interrupt' || q.action === 'stop') {
       for (const l of this.leases.values())
@@ -387,7 +502,7 @@ export class Engine {
     }
     return { ok: true, id, note: uncertain ? '调度已停止，原生执行归属或结果待确认' : '已更新' }
   }
-  private async deliver(d: Dispatch) {
+  private async deliver(d: Dispatch, catalog: Catalog) {
     const { team: t, task: a, member: m, job: j } = d
     const run = randomUUID(),
       sid = m.sid
@@ -419,40 +534,49 @@ export class Engine {
           !!team &&
           !team.paused &&
           !this.stopped &&
-          !!team.members.find((v) => v.sid === sid && v.level !== 'read') &&
+          !this.current.paused.includes(sid) &&
           (a
-            ? team.tasks.some((v) => v.run === run && active(v))
-            : this.current.jobs.some((v) => v.run === run && v.phase === 'sent'))
+            ? team.members.some((v) => v.sid === sid && v.level !== 'read') &&
+              team.tasks.some((v) => v.run === run && active(v))
+            : this.current.jobs.some((v) => v.run === run && v.phase === 'sent' && deliveryAllowed(team, v)))
         )
       }
-      const prefix =
-        '[团队 ' +
-        t.name +
-        ' · ' +
-        t.id +
-        '] 角色 ' +
-        m.role +
-        '\n' +
-        m.instructions +
-        '\n目标：' +
-        (t.missions?.find((r) => r.id === a?.mission)?.request.slice(-6000) ?? t.goal) +
-        (a?.unit ? '\n交付物：' + a.unit : '')
+      // A mission can contain staffing instructions and other workers' tasks.
+      // Don't turn those into new instructions for a worker or a peer reply.
+      const prefix = [
+        '[团队 ' + t.name + ' · ' + t.id + '] 角色 ' + m.role,
+        m.instructions,
+        a && (!a.mission || t.missions?.find((r) => r.id === a.mission)?.request === a.title) && t.goal
+          ? '团队背景：' + t.goal
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n')
+      const textOnly =
+        a &&
+        /(?:不(?:要|得|可|能)?|禁止|无需|切勿|严禁)(?:使用|调用|用)(?:任何|外部)?工具/.test(a.description)
       const input = a
-        ? '任务 ' +
-          a.id +
-          '：' +
-          a.title +
-          '\n' +
-          a.description +
-          '\n写入范围：' +
-          (a.files.join(', ') || '遵循当前工作区权限') +
-          '\n前置结果（仅供参考）：' +
-          a.deps.map((dep) => t.tasks.find((x) => x.id === dep)?.result.slice(0, 1600)).join('\n') +
-          '\n完成后提交可验证的结果。可用 super_team 的 report 回报 task 与 team，失败时 flag=true。'
-        : '来自 ' + j!.from + ' 的团队消息：' + j!.body
+        ? [
+            '你是已就位的执行者，组队和会话选择已由宿主完成。只执行以下这一步，直接回复即交付。',
+            a.unit && '交付物：' + a.unit,
+            '任务 ' + a.id + '：' + a.title,
+            a.files.length && '写入范围：' + a.files.join(', '),
+            a.deps.length &&
+              '前置结果（仅供参考）：' +
+                a.deps.map((dep) => t.tasks.find((x) => x.id === dep)?.result.slice(0, 1600)).join('\n'),
+            !textOnly && '如需报告失败，可用 super_team 的 report 提交 task、team 和 flag=true。',
+            a.description,
+          ]
+            .filter(Boolean)
+            .join('\n')
+        : incomingMessage(j!, this.current.jobs)
+      const directory =
+        textOnly || j?.plan || readOnlyDelivery(j)
+          ? undefined
+          : memberDirectory(this.current, catalog, sid, [t], 'dispatch')
       const handle = await this.host.send(
         sid,
-        prefix + '\n' + input,
+        [prefix, directory, input].filter(Boolean).join('\n'),
         j?.from || (t.leader && t.leader !== sid ? t.leader : 'system'),
         m.provider,
         valid,
@@ -468,7 +592,8 @@ export class Engine {
           }
           const y = s.jobs.find((v) => v.run === run)
           if (y?.phase === 'sent') {
-            y.phase = 'queued'
+            const team = s.teams.find((v) => v.id === y.tid)
+            y.phase = team && deliveryAllowed(team, y) ? 'queued' : 'cancelled'
             y.run = ''
           }
         })
@@ -512,10 +637,13 @@ export class Engine {
         if (!a && !j) return
         t.used += out.tokens
         if (j) {
-          j.phase = out.status === 'completed' ? 'received' : 'unknown'
+          if (out.status === 'completed') acceptReply(s, t, j, out.text)
+          else j.phase = 'unknown'
           if (j.plan && out.status === 'completed') {
             try {
+              const start = t.tasks.length
               importPlan(s, t, sid, out.text)
+              guardPlanApproval(t, start, j.planApprovalVersion)
             } catch {
               t.messages.push({
                 id: randomUUID(),
@@ -528,7 +656,7 @@ export class Engine {
               })
             }
           }
-          if (out.text)
+          if (out.status !== 'completed' && out.text)
             t.messages.push({
               id: randomUUID(),
               text: out.text,
@@ -539,17 +667,17 @@ export class Engine {
               hop: j.hop,
             })
         }
-        if (a) record(a, out.tokens)
         if (a && active(a)) {
-          a.result = a.result || out.text
-          a.proof = out.proof || a.proof
+          a.result = out.status === 'completed' ? a.result || out.text : out.text
+          a.proof = out.status === 'completed' ? out.proof || a.proof : ''
+          record(a, out.tokens)
           if (out.status !== 'completed') settle(s, t, a, out.status, out.text || '原生回合未完成')
           else if (!a.result) settle(s, t, a, 'unknown', '没有可验证的最终回复')
           else if (a.review === 'self') settle(s, t, a, 'done', '已交付结果')
           else if (a.review === 'check' && a.expect && out.proof.includes(a.expect))
             settle(s, t, a, 'done', '宿主工具输出匹配')
           else settle(s, t, a, 'review', a.review === 'check' ? '缺少匹配的工具输出，需复核' : '等待验收')
-        }
+        } else if (a) record(a, out.tokens)
         refresh(s)
       })
     } finally {
@@ -587,7 +715,10 @@ export class Engine {
         if (!d) break
         const sid = d.member.sid
         occupied.add(sid)
-        if (!c.sessions.some((r) => r.id === sid && !r.archived && r.wid === d.member.wid && !r.child)) {
+        const available = d.job
+          ? deliveryAllowed(d.team, d.job, c)
+          : c.sessions.some((r) => r.id === sid && !r.archived && r.wid === d.member.wid && !r.child)
+        if (!available) {
           await this.write((s) => {
             const t = findTeam(s, d.team.id)
             if (d.task)
@@ -602,7 +733,7 @@ export class Engine {
           })
           continue
         }
-        await this.deliver(d)
+        await this.deliver(d, c)
       }
     } finally {
       this.ticking = false

@@ -8,7 +8,7 @@ import { build } from 'esbuild'
 const require = createRequire(import.meta.url)
 const upstream = require('@zaimokuza/dsh-acp-adapter/package.json')
 const pkg = require('../package.json')
-assert.equal(upstream.version, pkg.dependencies[upstream.name])
+assert.equal(upstream.version, pkg.devDependencies[upstream.name])
 for (const field of ['inject', 'external']) {
   for (const id of upstream.dsh.client[field]) assert(pkg.dsh.client[field].includes(id), id)
 }
@@ -47,7 +47,9 @@ const result = await build({
   ],
 })
 const [script] = result.outputFiles
-const css = await readFile('src/client/main.css', 'utf8')
+const css = (
+  await Promise.all(['main', 'home'].map((name) => readFile('src/client/' + name + '.css', 'utf8')))
+).join('\n')
 await mkdir('lib', { recursive: true })
 await writeFile(
   'lib/client.js',

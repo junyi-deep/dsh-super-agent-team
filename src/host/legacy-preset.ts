@@ -1,1 +1,1 @@
-export { default } from '@zaimokuza/dsh-acp-adapter/legacy-preset'
+export { default } from '#sat-acp-legacy'

@@ -134,8 +134,17 @@ export function roundTasks<T extends Pick<Task, 'id' | 'deps' | 'created' | 'pha
 }
 
 type Work = Pick<Task, 'id' | 'deps' | 'sid' | 'created' | 'phase'>
-export function memberGraph<T extends Work>(tasks: T[], expanded: ReadonlySet<string>) {
-  const nodes = new Map<string, { id: string; tasks: T[]; deps: string[]; height: number }>()
+export function memberGraph<T extends Work>(
+  tasks: T[],
+  expanded: ReadonlySet<string>,
+  roster: readonly string[] = [],
+) {
+  const nodes = new Map<string, { id: string; sid: string; tasks: T[]; deps: string[]; height: number }>()
+  for (const sid of roster) {
+    if (!sid) continue
+    const id = 'session:' + sid
+    nodes.set(id, { id, sid, tasks: [], deps: [], height: card.height + (expanded.has(id) ? 64 : 0) })
+  }
   const key = (t: T) => (t.sid ? 'session:' + t.sid : 'vacancy:' + t.id)
   const byId = new Map(tasks.map((t) => [t.id, t]))
   const pairs = new Map<string, Map<string, { source: T; target: T }[]>>()
@@ -143,7 +152,7 @@ export function memberGraph<T extends Work>(tasks: T[], expanded: ReadonlySet<st
     const id = key(task)
     let group = nodes.get(id)
     if (!group) {
-      group = { id, tasks: [], deps: [], height: card.height }
+      group = { id, sid: task.sid, tasks: [], deps: [], height: card.height }
       nodes.set(id, group)
     }
     group.tasks.push(task)
@@ -172,4 +181,31 @@ function rank(t: Work) {
       : ['done', 'cancelled'].includes(t.phase)
         ? 3
         : 2
+}
+
+// Disconnected sessions have no task ranks. Lay them out as a compact roster,
+// keeping the first (lead) node in view without inventing dependency edges.
+export function rosterLayout(
+  nodes: { id: string; height: number }[],
+  vertical: boolean,
+): ReturnType<typeof dependencyLayout> {
+  const gap = 18
+  const n = nodes.length
+  if (!n) return dependencyLayout([], vertical)
+  const breadth = Math.min(n, Math.ceil(Math.sqrt(n * 1.5)))
+  const columns = vertical ? Math.ceil(n / breadth) : breadth
+  const rows = Math.ceil(n / columns)
+  const positions = new Map<string, Point>()
+  let y = gap
+  for (let r = 0; r < rows; r++) {
+    let height = 0
+    for (let c = 0; c < columns; c++) {
+      const item = nodes[vertical ? c * rows + r : r * columns + c]
+      if (!item) continue
+      positions.set(item.id, { x: gap + c * (card.width + gap), y })
+      height = Math.max(height, item.height)
+    }
+    y += height + gap
+  }
+  return { width: gap + columns * (card.width + gap), height: y, positions, edges: [] }
 }

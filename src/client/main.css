@@ -136,6 +136,7 @@
   justify-content: space-between;
   text-align: start;
 }
+.sat .sat-plan-label,
 .sat .sat-trigger > span {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -696,69 +697,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.sat.sat-settings {
-  height: auto;
-  overflow: visible;
-  background: transparent;
-  padding: 12px 0;
-  overflow-wrap: anywhere;
-}
-.sat-settings h2 {
-  font-size: 18px;
-  font-weight: 600;
-}
-.sat-settings h3 {
-  font-size: 15px;
-  font-weight: 600;
-  margin-block: 24px 12px;
-}
-.sat-settings p {
-  font-size: 13px;
-  color: var(--sub);
-  margin-block: 12px;
-}
-.sat-settings .sat-defaults {
-  display: flex;
-  align-items: end;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-.sat-settings .sat-defaults label {
-  flex: 1 1 160px;
-  min-width: 0;
-  display: grid;
-  gap: 6px;
-}
-.sat-settings .sat-health-heading {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-}
-.sat-settings .sat-health {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr) 7em;
-  align-items: center;
-  gap: 10px;
-  padding-block: 13px;
-  border-bottom: 1px solid var(--edge);
-}
-.sat-settings .sat-health button {
-  justify-self: end;
-}
-.sat-settings .sat-version {
-  text-align: right;
-  color: var(--sub);
-}
-
-@media (max-width: 640px) {
-  .sat-settings .sat-health {
-    grid-template-columns: 1fr 1fr;
-  }
-  .sat-settings .sat-version {
-    text-align: left;
-  }
-}
-
 /* The conversation owns the composer and sidebar. Keep the graph mounted under overlays. */
 .sat.sat-map {
   /* Keep the host conversation resize handles behind the visible graph only. */
@@ -2496,17 +2434,348 @@
   }
 }
 
-.sat-settings .sat-health details {
-  grid-column: 1 / -1;
+.sat-agent-choice[data-expanded] {
+  width: min(260px, 61vw);
+  grid-template-columns: 16px minmax(0, max-content) minmax(0, 1fr) max-content 14px;
+  gap: 6px;
+}
+.sat-agent-choice .sat-group-name {
+  font-weight: 550;
+}
+.sat-agent-choice :is(.sat-group-value, .sat-group-count) {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sat-agent-choice[data-expanded] > .sat-glyph {
+  grid-column: 5;
+  width: 14px;
+  transform: rotate(-90deg);
+}
+.sat-agent-choice[data-expanded='true'] > .sat-glyph {
+  transform: none;
+}
+.sat-agent-choice > .sat-model-name {
+  grid-column: 2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-agent-choice[data-expanded] > .sat-glyph {
+    transition: transform 140ms ease;
+  }
+}
+
+/* Choices only prepare a DSH draft. Keep member selection and permissions adjacent. */
+.sat-map .sat-zero.sat-start {
+  width: min(100%, 434px);
+  padding: 12px 16px;
+  overscroll-behavior: contain;
+}
+.sat-map .sat-start h3 {
+  margin: 0 0 5px;
+  font-size: 17px;
+  font-weight: 600;
+}
+.sat-map .sat-start button {
+  margin: 0;
+}
+.sat-map .sat-start > button.link,
+.sat-map .sat-roster button.link {
+  background: transparent;
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 500;
+  min-height: 28px;
+}
+.sat-map .sat-start > button.link {
+  margin-top: 6px;
+}
+.sat-map .sat-roster,
+.sat-map .sat-roster > span,
+.sat-map .sat-intent-options,
+.sat-map .sat-directory,
+.sat-map .sat-directory-search {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+.sat-map .sat-roster {
+  min-height: 28px;
+  margin-bottom: 12px;
+  color: var(--sub);
+  font-size: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.sat-map .sat-roster strong {
+  font-weight: 550;
+  color: var(--ink);
+}
+.sat-map .sat-roster svg {
+  width: 15px;
+  height: 15px;
+}
+.sat-map .sat-intents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 174px), 1fr));
+  gap: 8px;
+}
+.sat-map .sat-formation .sat-intents button {
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  text-align: left;
+  gap: 8px;
+  justify-content: flex-start;
+}
+.sat-map .sat-intents button:not(:hover):not(:focus-visible),
+.sat-map .sat-intent-options button:not([aria-pressed='true']):not(:hover) {
+  background: var(--panel);
+}
+.sat-map .sat-intents strong {
+  display: block;
+  font-weight: 590;
+  font-size: 13px;
+}
+.sat-map .sat-intents small {
+  font-weight: 400;
+  margin-top: 2px;
+}
+.sat-map .sat-intents svg:last-child {
+  transition: transform var(--fast);
+  margin-left: auto;
+  color: var(--sub);
+}
+.sat-map .sat-intents button:is(:hover,:focus-visible) svg:last-child {
+  transform: translateX(2px);
+}
+.sat-map .sat-intent-options {
+  margin-block: 10px;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sat-map .sat-formation .sat-intent-options button {
+  color: var(--sub);
+  font-size: 12px;
+  border-radius: 999px;
+  padding: 4px 9px;
+  min-height: 28px;
+  gap: 4px;
+}
+.sat-map .sat-intent-options button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--ink);
+  border-color: var(--control);
+}
+.sat-map .sat-fly .sat-formation {
+  padding-top: 10px;
+}
+.sat-map .sat-directory-search {
+  min-width: 0;
+  flex: 1;
+  color: var(--sub);
+  border: 1px solid var(--control);
+  padding-inline: 8px 2px;
+  border-radius: 9px;
+}
+.sat-map .sat-directory-search:focus-within {
+  border-color: var(--accent);
+}
+.sat-map .sat-directory-search input {
+  width: 100%;
+  font-size: 13px;
+  color: var(--ink);
+  background: transparent;
+  border: 0;
+  padding: 4px;
+  min-height: 30px;
+}
+.sat-map .sat-directory-search input:focus-visible {
+  outline: none;
+}
+.sat-map .sat-directory-source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin: 8px 0 0 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sat-map .sat-intents svg:last-child {
+    transition: none;
+  }
+}
+.sat-map .sat-directory {
+  position: sticky;
+  top: 37px;
+  background: var(--panel);
+  z-index: 1;
+  margin: 0;
+  padding-block: 6px;
+}
+.sat-map .sat-fly[aria-label='成员'] {
+  scroll-padding-block-start: 84px;
+}
+.sat-map .sat-start p {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+}
+.sat-map .sat-editor:is([data-form='member'],[data-form='spawn']) .sat-fields {
+  gap: 10px;
+}
+.sat-map .sat-editor:is([data-form='member'],[data-form='spawn']) :is(input,button,.sat-extra) {
+  font-size: 13px;
+  padding-block: 6px;
+}
+.sat-map .sat-editor:is([data-form='member'],[data-form='spawn']) .sat-submit {
+  position: sticky;
+  bottom: 0;
+  padding-block: 8px;
+  margin-top: 6px;
+}
+.sat-map .sat-editor .sat-fields button.sat-trigger > span {
+  flex: 1;
+}
+@container sat (min-width: 432px) {
+  .sat-map .sat-editor[data-form='member'] .sat-fields {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  .sat-map .sat-editor[data-form='member'] .sat-fields > label {
+    grid-column: auto;
+  }
+  .sat-map .sat-editor[data-form='member'] .sat-fields :is(details,p) {
+    grid-column: 1/-1;
+  }
+}
+.sat-map .sat-history-scope {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sat-map .sat-history-scope button.sat-trigger {
+  padding: 3px 8px;
+  border-radius: 8px;
+  min-height: 28px;
+  font-size: 12px;
+}
+
+.sat-map .sat-node .sat-lead {
+  background: var(--soft);
+  color: var(--ink);
+  padding: 1px 5px;
+  border-radius: 5px;
+  flex-shrink: 0;
+}
+.sat-map .sat-node-idle,
+.sat-map .sat-ready {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sub);
+  font-size: 12px;
+}
+.sat-map .sat-node-idle {
+  padding: 0 6px;
+  height: 23px;
+  font-size: 11px;
+  justify-content: space-between;
+}
+.sat-map .sat-node-idle small {
+  max-width: 64%;
+}
+.sat-map .sat-ready {
+  padding: 0 10px 6px;
+  flex: none;
+}
+.sat-map .sat-ready > span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat-map .sat-ready button.link {
+  font-size: 12px;
+  min-height: 24px;
+}
+
+.sat-map .sat-plan-policy {
+  padding-block: 6px;
+  border-bottom: 1px solid var(--edge);
+  margin-bottom: 6px;
+}
+.sat-map .sat-plan-policy button[role='switch'] {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  padding: 5px 4px;
+  border: 0;
+  gap: 8px;
+  background: transparent;
+}
+.sat-map .sat-plan-policy button[role='switch']:hover {
+  background: var(--hover);
+}
+.sat-map .sat-plan-policy [aria-disabled='true'] {
+  opacity: 0.63;
+  cursor: default;
+}
+.sat-map .sat-plan-policy small {
+  display: block;
+  font-weight: 400;
   font-size: 12px;
   color: var(--sub);
-  overflow-wrap: anywhere;
+  margin-top: 2px;
 }
-.sat-settings .sat-health summary {
-  cursor: pointer;
-  width: fit-content;
+.sat-plan-policy .sat-track {
+  flex: none;
+  display: block;
+  width: 32px;
+  padding: 3px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--sub) 44%, var(--panel));
+  transition: background var(--base);
 }
-.sat-settings .sat-health details div {
-  margin-top: 4px;
-  user-select: text;
+.sat-plan-policy .sat-track::before {
+  content: '';
+  display: block;
+  border-radius: 50%;
+  width: 13px;
+  height: 13px;
+  background: var(--panel);
+  transition: transform var(--base);
+}
+.sat-plan-policy [aria-checked='true'] .sat-track {
+  background: var(--accent);
+}
+.sat-plan-policy [aria-checked='true'] .sat-track::before {
+  transform: translateX(13px);
+  background: var(--on);
+}
+.sat-map .sat-plan-policy details {
+  margin: 0;
+  padding: 4px;
+  font-size: 12px;
+  color: var(--sub);
+}
+.sat-map .sat-plan-policy details p {
+  margin-block: 6px 0;
+  font-size: inherit;
+}
+.sat-plan-policy p svg {
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sat-plan-policy .sat-track,
+  .sat-plan-policy .sat-track::before {
+    transition: none;
+  }
 }

@@ -1,8 +1,9 @@
+import { summarize } from '../shared/overview.ts'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { chatGoal, type ChatPlan } from './chat.ts'
-import { readTurn } from './runtime.ts'
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
+    'super-team-members': { kind: 'super-team-members'; form: 'notice'; summary: string }
     'super-team-plan': { kind: 'super-team-plan'; form: 'notice'; summary: string }
   }
 }
@@ -46,6 +47,7 @@ class TeamService extends TypertRemoteService {
   constructor(
     ctx: Context,
     private engine: Engine,
+    private notices: Map<string, Promise<Result>>,
   ) {
     super(ctx, serviceKey, { namespace })
   }
@@ -84,6 +86,14 @@ class TeamService extends TypertRemoteService {
       return { ok: false, note: '无法保存，请检查模型可用性和宿主配置权限' }
     }
   }
+  async planNotice({ sid }: { sid: string }): Promise<Result | null> {
+    this.owner()
+    return this.notices.get(sid) ?? null
+  }
+  async overview() {
+    this.owner()
+    return summarize(await this.engine.snapshot())
+  }
   async snapshot() {
     this.owner()
     return { ...(await this.engine.snapshot()), pluginVersion }
@@ -107,8 +117,16 @@ export async function apply(ctx: Context) {
   const storage = await ctx.storageDomain.open(declarations)
   const abort = new AbortController()
   const table = storage.table('boards')
+  // Expose committed results only. No session history read or model round trip.
+  const notices = new Map<string, Promise<Result>>()
+  const remember = (sid: string, result: Promise<Result>) => {
+    notices.delete(sid)
+    notices.set(sid, result)
+    if (notices.size > 128) notices.delete(notices.keys().next().value!)
+  }
   const plans = new Map<string, { messageId: string; plan: ChatPlan }>()
   const children = new NativeChildren(ctx, abort.signal)
+  const host = new NativeHost(ctx, abort.signal, children)
   ctx.on(
     'agent/status',
     ({ agent, status }) => {
@@ -117,10 +135,29 @@ export async function apply(ctx: Context) {
       const pending = plans.get(agent.id)
       if (!pending) return
       plans.delete(agent.id)
-      const out = readTurn(agent.session.snapshotEvents(), pending.messageId)
-      void engine
-        .complete(pending.plan, out)
-        .catch(() => ctx.logger.warn('对话计划未导入，未派发新任务。请检查编排消息。'))
+      const out = host.result(
+        agent.id,
+        agent.session.snapshotEvents(),
+        pending.messageId,
+        agent.model.current()?.provider,
+      )
+      const plan = pending.plan
+      remember(
+        agent.id,
+        engine
+          .complete(plan, out)
+          .then((id) => engine.planResult(id, plan))
+          .catch(async () => {
+            ctx.logger.warn('对话计划未导入，未派发新任务。请检查编排消息。')
+            const result = await out.catch(() => undefined)
+            return {
+              ok: false,
+              id: plan.tid,
+              note:
+                result?.status === 'completed' ? '计划未导入，请查看编排消息' : '规划未完成，没有派发新任务',
+            }
+          }),
+      )
     },
     { global: true },
   )
@@ -132,13 +169,9 @@ export async function apply(ctx: Context) {
     },
     { global: true },
   )
-  const engine = new Engine(
-    new NativeHost(ctx, abort.signal, children),
-    table.get('main') ?? fresh(),
-    async (s) => {
-      await table.put('main', s)
-    },
-  )
+  const engine = new Engine(host, table.get('main') ?? fresh(), async (s) => {
+    await table.put('main', s)
+  })
   ctx.effect(() => () => {
     abort.abort()
     void engine.close().finally(() => storage.close())
@@ -147,7 +180,7 @@ export async function apply(ctx: Context) {
   const fiber = ctx.plugin(
     class extends TeamService {
       constructor(scope: Context) {
-        super(scope, engine)
+        super(scope, engine, notices)
       }
     },
   )
@@ -176,12 +209,33 @@ export async function apply(ctx: Context) {
       const inputs = decision.messages.filter((m) => m.source.kind === 'user')
       const m = inputs[0]
       if (!m || inputs.length !== 1 || m.source.kind !== 'user' || !('rpcId' in m.source)) return decision
+      if (m.source.principal && m.source.principal.kind !== 'owner') return decision
+      notices.delete(agent.id)
       const goal = chatGoal(m.source, m.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n'))
-      if (!goal) return decision
+      if (!goal) {
+        const context = await engine.memberContext(agent.id).catch(() => undefined)
+        if (!context || signal.aborted) return decision
+        return {
+          ...decision,
+          messages: [
+            ...decision.messages,
+            createUserMessage({
+              source: { kind: 'super-team-members', form: 'notice', summary: '团队成员与通信' },
+              content: [{ type: 'text', text: context }],
+            }),
+          ],
+        }
+      }
       let plan: ChatPlan
       try {
         plan = await engine.prepare(agent.id, goal)
-      } catch {
+      } catch (e) {
+        const reason =
+          e instanceof Error &&
+          /^(请先|请补充|正在完成|正在执行|未找到唯一|要求为空|请在团队名称|请从任务列表)/.test(e.message)
+            ? e.message
+            : '请检查主会话、团队模式及暂停状态'
+        remember(agent.id, Promise.resolve({ ok: false, note: reason }))
         return {
           ...decision,
           messages: [
@@ -191,7 +245,7 @@ export async function apply(ctx: Context) {
               content: [
                 {
                   type: 'text',
-                  text: '编排未启动。请仅提示用户检查是否位于主会话、团队模式及暂停状态，不调用工具。',
+                  text: '编排未启动。请仅提示用户「' + reason + '」，不调用工具。',
                 },
               ],
             }),
@@ -208,7 +262,7 @@ export async function apply(ctx: Context) {
             source: {
               kind: 'super-team-plan',
               form: 'notice',
-              summary: '正在规划团队任务 · 在编排视图查看分工',
+              summary: plan.setupOnly ? '正在编队 · 本轮不派发任务' : '正在规划团队任务 · 在编排视图查看分工',
             },
             content: [{ type: 'text', text: plan.prompt }],
           }),

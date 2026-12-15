@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dependencyLayout, memberGraph } from '../src/client/layout.ts'
+import { dependencyLayout, memberGraph, rosterLayout } from '../src/client/layout.ts'
 import { linkPreview, nodeMessage } from '../src/client/presentation.ts'
 
 const first = { id: 'api', sid: 'codex', phase: 'done', result: 'ready', created: 10, started: 14 } as const
@@ -143,6 +143,60 @@ test('curves stay clear of all other cards through tall ranks, long hops and rev
               )
             }
           }
+        }
+      }
+    }
+  }
+})
+
+test('the lead and all idle members are visible without creating a task or dependency', () => {
+  const roster = ['lead', 'idle', 'codex', 'pi', 'lead']
+  const { nodes, pairs } = memberGraph(
+    [
+      { ...first, deps: [] },
+      { ...last, deps: [first.id] },
+    ],
+    new Set(),
+    roster,
+  )
+  assert.deepEqual(
+    [...nodes.values()].map((n) => [n.sid, n.tasks.length]),
+    [
+      ['lead', 0],
+      ['idle', 0],
+      ['codex', 1],
+      ['pi', 1],
+    ],
+  )
+  assert.deepEqual([...pairs.keys()], ['session:codex'])
+  assert.equal(pairs.get('session:codex')?.get('session:pi')?.length, 1)
+  const graph = dependencyLayout([...nodes.values()], false)
+  assert.equal(graph.positions.size, 4)
+  assert.equal(graph.edges.length, 1)
+  const withoutTasks = memberGraph([], new Set(), roster)
+  assert.equal(withoutTasks.nodes.size, 4)
+  assert.equal(withoutTasks.pairs.size, 0)
+  assert.equal(nodeMessage([], [{ ...sent, task: '', to: 'lead' }], 'lead').text, sent.text)
+  assert.equal(nodeMessage([], [{ ...sent, task: '', to: 'lead' }], 'idle').text, '暂无关联消息')
+})
+
+test('a roster with no edges packs expanded nodes without overlap in both directions', () => {
+  for (const count of [0, 1, 2, 3, 4, 6, 9, 19]) {
+    const nodes = Array.from({ length: count }, (_, i) => ({
+      id: 'n' + i,
+      height: 85 + (i % 4) * 29 + (i % 2) * 64,
+    }))
+    for (const vertical of [false, true]) {
+      const graph = rosterLayout(nodes, vertical)
+      assert.equal(graph.positions.size, count)
+      assert.equal(graph.edges.length, 0)
+      for (const a of nodes) {
+        const p = graph.positions.get(a.id)!
+        assert.ok(p.x >= 0 && p.y >= 0 && p.x + 208 <= graph.width && p.y + a.height <= graph.height)
+        for (const b of nodes) {
+          if (a === b) continue
+          const q = graph.positions.get(b.id)!
+          assert.ok(Math.abs(q.x - p.x) >= 208 || p.y + a.height <= q.y || q.y + b.height <= p.y)
         }
       }
     }

@@ -107,6 +107,8 @@ const team = z.object({
   name: title,
   goal: z.string(),
   mode: z.enum(modes),
+  autoApprovePlans: z.boolean().optional(),
+  planApprovalVersion: z.int().nonnegative().optional(),
   leader: z.string(),
   members: z.array(member),
   tasks: z.array(task),
@@ -129,6 +131,10 @@ const team = z.object({
 const job = z.object({
   refs: ids.optional(),
   plan: z.boolean().optional(),
+  planApprovalVersion: z.int().nonnegative().optional(),
+  // Only direct peer requests have a return route. Legacy notifications stay one-way.
+  replyMode: z.enum(['request', 'answered', 'receipt', 'notice']).optional(),
+  inReplyTo: id.optional(),
   id,
   tid: id,
   sid: id,
@@ -150,6 +156,9 @@ export const state = z.object({
 })
 export type State = z.infer<typeof state>
 export type Team = State['teams'][number]
+export function autoApproves(team: Team): boolean {
+  return team.mode !== 'manual' && (team.autoApprovePlans ?? team.mode === 'auto')
+}
 export type Member = Team['members'][number]
 export type Task = Team['tasks'][number]
 export type Job = State['jobs'][number]
@@ -168,6 +177,7 @@ export const session = z.object({
   provider: z.string(),
   model: z.string(),
   running: z.boolean(),
+  blank: z.boolean().optional(),
   archived: z.boolean(),
   pending: z.number(),
   child: z.boolean(),
@@ -199,6 +209,7 @@ export const actions = [
   'member',
   'remove',
   'mode',
+  'autoApprovePlans',
   'memberProvider',
   'limits',
   'pause',

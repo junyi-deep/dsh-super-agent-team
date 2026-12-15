@@ -1,6 +1,12 @@
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import type { MainPanelId, UsePanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
-import { Settings } from './settings.tsx'
+import { IconAction } from './glyph.tsx'
+import { BlankLaunch } from './team-start.tsx'
+import { PlanNotice } from './plan-notice.tsx'
+import { Home, SidebarMark, boardView, homeId } from './home.tsx'
 import { KernelPicker } from './kernel-picker.tsx'
 import type {
   ISessions,
@@ -14,8 +20,10 @@ import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {
   ConversationSessionSlotProps,
+  ConversationSnapshot,
   ConversationStore,
   ConversationSessionInjected,
+  ConversationSessionHeaderInjected,
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { contribution } from '../shared/remote.ts'
@@ -75,24 +83,126 @@ export async function apply(ctx: Context) {
         catalog = async () => []
       })
     })
+    // Session scopes may mount after the workspace changes. Consume a jump in
+    // the destination header, where DSH's own view selector is available.
+    type Jump = { sid: string; team?: string; launch?: boolean }
+    let jump: Jump | undefined
+    let boardTarget: Jump | undefined
+    const changes = new Set<() => void>()
+    const observe = (fn: () => void) => {
+      changes.add(fn)
+      return () => {
+        changes.delete(fn)
+      }
+    }
+    const useJump = (sid: string) =>
+      useSyncExternalStore(observe, () => (jump?.sid === sid ? jump : undefined))
+    function useStart(sessionId: ConversationSessionSlotProps['sessionId']) {
+      const inserted = useRef<{ sid: string; prefix: string } | undefined>(undefined)
+      return (prefix: string) => {
+        const ctx = (scope.sessions as unknown as ISessions).scope(sessionId)
+        if (!ctx) return false
+        const input = ctx.get('conversation')?.input.for(ctx)
+        if (!input) return false
+        const state = input.state.getSnapshot()
+        const generated =
+          inserted.current && inserted.current.sid === sessionId && state.draft === inserted.current.prefix
+        if ((!generated && state.draft.trim()) || state.phase !== 'plain' || state.attachmentIds.length) {
+          input.focus()
+          return false
+        }
+        input.setDraft(prefix)
+        inserted.current = { sid: sessionId, prefix }
+        input.focus()
+        return true
+      }
+    }
+    const showLaunch = (sid?: string) => {
+      jump = sid ? { sid, launch: true } : undefined
+      boardTarget = undefined
+      for (const notify of changes) notify()
+    }
+    const navigate = (sid: string, team?: string, launch?: boolean) => {
+      jump = { sid, team, launch }
+      boardTarget = team ? jump : undefined
+      open(sid)
+      for (const notify of changes) notify()
+    }
+    scope.slots.inject('sidebar.panellist', () =>
+      scope.slots.register(
+        { name: 'sidebar.panellist', id: homeId, order: 1, label: () => 'Agent 团队' },
+        SidebarMark,
+      ),
+    )
     scope.inject(['remote.models'], (child) =>
-      child.slots.inject('settings.section', () =>
+      child.slots.inject('main', () =>
         child.slots.register(
-          {
-            name: 'settings.section',
-            id: 'dsh-super-agent-team',
-            order: 75,
-            label: () => 'Super Agent Team',
+          { name: 'main', key: homeId as MainPanelId },
+          function TeamHome({ usePanelInfo }: { usePanelInfo: UsePanelInfo }) {
+            return (
+              <Home
+                usePanelInfo={usePanelInfo}
+                subscribe={subscribe}
+                adapter={adapter}
+                remote={remote}
+                catalog={() => child.remote.models.catalog()}
+                open={navigate}
+                startSession={() => child.uiWorkspace.startSession()}
+              />
+            )
           },
-          () => (
-            <Settings
-              subscribe={subscribe}
-              adapter={adapter}
-              remote={remote}
-              catalog={() => child.remote.models.catalog()}
-            />
-          ),
         ),
+      ),
+    )
+    scope.slots.inject('conversation.hero.options', () =>
+      scope.slots.register(
+        { name: 'conversation.hero.options', id: 'sat-start', order: -90 },
+        function Start({ sessionId, useSession, useAccess }: PropsRuntime<'conversation.hero.options'>) {
+          const available = useSession(
+            (s: SessionSnapshot) => s.blank && !s.running && !s.subagent && !s.removed,
+          )
+          const allowed = useAccess('session/selectModel')
+          const expanded = !!useJump(sessionId)?.launch
+          if (!available || !allowed) return null
+          return (
+            <div className="sat sat-launch-toggle">
+              <IconAction
+                name="graph"
+                label={expanded ? '收起编队选项' : '用当前内核发起编队'}
+                aria-expanded={expanded}
+                onClick={() => showLaunch(expanded ? undefined : sessionId)}
+              />
+            </div>
+          )
+        },
+      ),
+    )
+    scope.slots.inject('conversation.input.dock', () =>
+      scope.slots.register(
+        { name: 'conversation.input.dock', id: 'sat-planning-result', order: 30 },
+        function Receipt({
+          sessionId,
+          useSession,
+          useConversation,
+        }: PropsRuntime<'conversation.input.dock'>) {
+          const running = useSession((s: SessionSnapshot) => s.running)
+          const blank = useSession((s: SessionSnapshot) => s.blank && !s.awaitingFirstTurn)
+          const target = useJump(sessionId)
+          const start = useStart(sessionId)
+          const onBoard = useConversation((s: ConversationSnapshot) => s.activeTargets.has(boardView))
+          if (blank && !running && target?.launch)
+            return <BlankLaunch key={sessionId} start={start} close={() => showLaunch()} />
+          return (
+            <PlanNotice
+              key={sessionId}
+              remote={remote}
+              sid={sessionId}
+              running={running}
+              onBoard={onBoard}
+              open={navigate}
+            />
+          )
+        },
       ),
     )
     scope.inject(['modelDirectories'], (child) => {
@@ -143,6 +253,13 @@ export async function apply(ctx: Context) {
           id: ConversationSessionSlotProps['sessionId'],
           actions: ConversationSessionSlotProps['actions'],
         ) => ConversationSessionInjected
+        const header = scope.slots.entriesOfSlot('conversation.session.header')[0]
+        const injectHeader = header?.inject as unknown as
+          | ((
+              id: ConversationSessionSlotProps['sessionId'],
+              actions: ConversationSessionSlotProps['actions'],
+            ) => ConversationSessionHeaderInjected)
+          | undefined
         return scope.slots.register(
           {
             name: 'conversation.session.header.actions',
@@ -158,6 +275,16 @@ export async function apply(ctx: Context) {
               PropsRenderFactories &
               Pick<ConversationSessionSlotProps, 'useStore' | 'actions' | 'bindDraftPersistence'>,
           ) {
+            const target = useJump(props.sessionId)
+            const blank = props.useSession((s: SessionSnapshot) => s.blank)
+            useLayoutEffect(() => {
+              if (!target || jump !== target || blank || target.launch) return
+              const view = target.team === undefined ? 'chat' : boardView
+              const select = injectHeader?.(props.sessionId, props.actions).selectView
+              if (select) select(view)
+              else props.actions.setView(view)
+              jump = undefined
+            }, [target, props.sessionId, props.actions, blank])
             return <SessionTranscript key={props.sessionId} {...props} />
           },
         )
@@ -171,26 +298,18 @@ export async function apply(ctx: Context) {
             (s: SessionSnapshot) => s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0,
           )
           const failed = useSession((s: SessionSnapshot) => !!s.promptError || !!s.lastAgentError)
-          const start = (team?: string, mission?: string) => {
-            const ctx = (scope.sessions as unknown as ISessions).scope(sessionId)
-            if (!ctx) return false
-            const input = ctx.get('conversation')?.input.for(ctx)
-            if (!input) return false
-            const state = input.state.getSnapshot()
-            if (state.draft.trim() || state.phase !== 'plain' || state.attachmentIds.length) {
-              input.focus()
-              return false
-            }
-            input.setDraft(
-              (team ? '编排：【' + team + '】' : '编排：') +
-                (mission ? '补充【' + mission.slice(0, 8) + '】：' : ''),
-            )
-            input.focus()
-            return true
-          }
+          const target = useSyncExternalStore(observe, () =>
+            boardTarget?.sid === sessionId ? boardTarget : undefined,
+          )
+          useLayoutEffect(() => {
+            if (target && target === boardTarget) boardTarget = undefined
+          }, [target])
+          const start = useStart(sessionId)
           return (
             <SplitView key={sessionId} sessionId={sessionId} running={running} failed={failed}>
               <Panel
+                initialTeam={target?.team}
+                openTeam={navigate}
                 catalog={catalog}
                 decisionHost={{
                   sessions: scope.sessions as unknown as ISessions,

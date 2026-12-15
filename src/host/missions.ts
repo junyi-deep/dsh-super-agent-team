@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { Command, Task, State, Team, Job } from '../shared/schema.ts'
+import { autoApproves, type Command, type Task, type State, type Team, type Job } from '../shared/schema.ts'
 import { unitsOf } from '../shared/missions.ts'
 
 export function addMission(t: Team, request: string) {
@@ -94,7 +94,7 @@ export function control(s: State, t: Team, q: Command) {
       if (!a.history?.some((x) => x.number === a.attempt)) record(a)
       if (a === selected && q.text) a.description += '\n修改意见：' + q.text
       a.phase = 'ready'
-      a.approved = t.mode === 'auto'
+      a.approved = autoApproves(t)
       a.run = a.result = a.proof = ''
       a.note = a === selected ? '退回修改' : '依赖已变更，待复验'
     }

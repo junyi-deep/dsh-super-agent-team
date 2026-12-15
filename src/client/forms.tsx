@@ -1,10 +1,12 @@
 import { Disclosure } from './action.tsx'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { modelDetail, providerOption } from './kernels.ts'
+import { sessionSuffixes } from './team-flow.ts'
 import { Choice } from './choice.tsx'
 import { participant, status, roleLabel } from './presentation.ts'
 import { useState, useEffect, type ReactNode } from 'react'
 import {
+  autoApproves,
   names,
   engine,
   modes,
@@ -40,6 +42,7 @@ export type Modal = {
     | 'forget'
     | 'retry'
   id?: string
+  reference?: string
 }
 export type Run = (q: Command) => Promise<Result | undefined>
 export function LimitsForm({ limits, run, team }: { limits: Limits; run: Run; team?: string }) {
@@ -116,7 +119,9 @@ export function Editor({
     workers = roles.filter((m) => ['work', 'manage'].includes(m.level))
   const rows = s.sessions.filter((r) => !r.archived && !r.child && r.wid)
   const vacancy = task?.vacancy
-  const initial = vacancy && t ? t.wid : (old?.wid ?? wid)
+  const reference =
+    type === 'member' && modal.reference ? rows.find((r) => r.id === modal.reference) : undefined
+  const initial = vacancy && t ? t.wid : (reference?.wid ?? old?.wid ?? wid)
   const [workspace, dir] = useState(initial)
   const [provider, choose] = useState(
     (type === 'spawn' && t?.memberProvider) ||
@@ -131,7 +136,7 @@ export function Editor({
   const [excerpt, setExcerpt] = useState('')
   const [loading, setLoading] = useState(false)
   const [attempt, reload] = useState(0)
-  const [member, setMember] = useState(old?.sid ?? '')
+  const [member, setMember] = useState(reference?.id ?? old?.sid ?? '')
   const home = t?.wid ?? wid
   const [level, setLevel] = useState<Member['level']>(old?.level ?? (initial === home ? 'work' : 'read'))
   const [executor, setExecutor] = useState(task?.sid ?? workers[0]?.sid ?? '')
@@ -182,18 +187,21 @@ export function Editor({
     )
   const actionLabel: Partial<Record<Modal['type'], string>> = {
     handoff: '新建并发送',
-    task: t?.mode === 'auto' ? '添加并执行' : '添加任务',
+    task: t && autoApproves(t) ? '添加并执行' : '添加任务',
     team: '创建团队',
     spawn: vacancy ? '创建并分配' : '创建会话',
-    member: vacancy ? '授权协作并分配' : '确认',
+    member: vacancy ? '授权协作并分配' : '确认引用',
     stop: '停止团队',
     disband: '解散团队',
     forget: '删除模板',
     retry: '重新执行',
   }
-  const localRows = rows
-    .filter((x) => x.wid === wid)
-    .map((x) => ({ id: x.id, label: listLabel(x), provider: x.provider, caption: x.title }))
+  const suffixes = sessionSuffixes(rows)
+  const sessionItem = (x: Row) => {
+    const suffix = suffixes.has(x.id) ? ' · ' + suffixes.get(x.id) : ''
+    return { id: x.id, label: listLabel(x) + suffix, provider: x.provider, caption: x.title + suffix }
+  }
+  const localRows = rows.filter((x) => x.wid === wid).map(sessionItem)
   const available = rows.filter(
     (r) => r.wid === workspace && (r.id === old?.sid || !roles.some((m) => m.sid === r.id)),
   )
@@ -240,7 +248,10 @@ export function Editor({
           items={levels.map((id) => ({ id, label: roleNames[id] }))}
         />
       </label>
-      {text('角色指令', 'instructions', old?.instructions)}
+      <details className="sat-extra">
+        <Disclosure title="角色指令">角色指令 · 可选</Disclosure>
+        {text('角色指令', 'instructions', old?.instructions)}
+      </details>
     </>
   )
   const taskList = (a?: Task) => (
@@ -385,7 +396,7 @@ export function Editor({
             items={modes.map((id) => ({ id, label: modeNames[id] }))}
           />
         </label>
-        <p>协作模式先确认计划。自主模式允许负责人派发任务、创建成员并使用模型额度。</p>
+        <p>协作模式默认先确认计划。自主模式默认自动审批，允许主控创建成员并使用模型额度。</p>
         {s.data.templates.length > 0 && (
           <label>
             套用模板
@@ -449,18 +460,13 @@ export function Editor({
             value={member}
             onChange={setMember}
             placeholder={available.length ? '选择会话' : '当前工作区没有可引用的会话'}
-            items={available.map((x) => ({
-              id: x.id,
-              label: listLabel(x),
-              provider: x.provider,
-              caption: x.title,
-            }))}
+            items={available.map(sessionItem)}
           />
         </label>
         <div key={member}>
           {members(vacancy?.role ?? old?.role ?? rows.find((x) => x.id === member)?.title ?? '')}
         </div>
-        <p>引用不会改变目录权限。共享会话会保留其他团队的对话上下文。</p>
+        <p>{workspace !== home ? '跨工作区默认只读。' : ''}引用保留原会话上下文，目录权限不变。</p>
       </>
     )
   else if (create)
@@ -598,7 +604,7 @@ export function Editor({
           </>
         )}
         {!!t?.tasks.length && taskList(task)}
-        {t?.mode !== 'auto' && type === 'task' && check('创建并批准执行', 'flag', t?.mode === 'manual')}
+        {(!t || !autoApproves(t)) && type === 'task' && check('创建并批准执行', 'flag', t?.mode === 'manual')}
       </>
     )
   else if (type === 'wait')
@@ -628,6 +634,7 @@ export function Editor({
     <form
       aria-label={name}
       className="sat-editor"
+      data-form={type}
       onSubmit={(e) => {
         e.preventDefault()
         const missing = e.currentTarget.querySelector<HTMLButtonElement>('[data-missing]')

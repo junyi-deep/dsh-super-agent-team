@@ -8,10 +8,10 @@ import { scanAgents } from './local-agents.ts'
 import { launchAgent, seedAgents } from './acp-defaults.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-typert-registry'
-import * as adapter from '@zaimokuza/dsh-acp-adapter'
-import { TYPERT } from '@zaimokuza/dsh-acp-adapter/typert'
+import * as adapter from '#sat-acp'
+import { TYPERT } from '#sat-acp-typert'
 
-export { Config } from '@zaimokuza/dsh-acp-adapter'
+export { Config } from '#sat-acp'
 declare module '@deepseek-ai/cordis' {
   interface Context {
     satLocalAgents: { scan: () => ReturnType<typeof scanAgents> }

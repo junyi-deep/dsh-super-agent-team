@@ -1,0 +1,258 @@
+import {
+  engine,
+  type Catalog,
+  type Command,
+  type Engine,
+  type Row,
+  type State,
+  type Team,
+} from '../shared/schema.ts'
+import { need } from './board.ts'
+
+const formation =
+  /^(?:只|仅|先|自动|仅需|只需|先只|只做|先自动)?(?:初始化)?(?:编队|组队|建队|组建(?:一个|一支)?团队|创建(?:一个|一支)?团队|初始化团队)/
+const header =
+  /^(?:只|仅|先|自动|仅需|只需|先只|只做|先自动)?(?:初始化)?(?:编队|组队|建队)(?:并执行|并派发)?[：:]\s*/
+// A provider-led phrase must actually ask two agents to work together.
+// “用 Claude Code 实现自动编队功能” is ordinary chat.
+const joint =
+  /^(?:用|使用|让|安排|组织)?(?:\s*(?:claude(?:\s*code)?|open\s*code|pi|codex|dsh)\s*(?:和|与|、|及|\+))+(?:\s*(?:claude(?:\s*code)?|open\s*code|pi|codex|dsh)\s*)(?:自动)?(?:组队|编队|建队|一起|协作|并行)/i
+const historyFirst =
+  /^(?:搜索|查找|复用|重用|沿用|使用|从)[^。！？?\n]{0,100}(?:会话|对话)[^。！？?\n]{0,60}(?:组队|编队|建队|组建团队)/
+const dispatch =
+  /(?:并|同时|然后|并且|后|继续|接着|再|直接|立即|一起|并行|协同|协作)\s*(?:继续|直接|立即|自动|并行|一起)?(?:派发|派单|分配|下发|执行|开发|实现|排查|修复|完成|验证|测试|联调)|(?:^|[，,：:\s])(?:派发|派单|分配任务|执行|实现|开发|修复|完成|验证|测试|联调)/
+const hold =
+  /^(?:只|仅|只需|仅需|先只|只做)(?:初始化)?(?:编队|组队|建队|组建|创建团队|团队初始化)|(?:不要|不用|无需|别|不|暂缓|暂停|禁止|勿)(?:再|先|立即|直接|自动|实际)?(?:执行|派发|下发|分配|派单|创建任务|启动任务|开始工作|安排任务)/
+const named = /\b(claude(?:\s*code)?|codex|open\s*code|pi|dsh)\b/gi
+const excluded =
+  /(?:不(?:要|用|允许)?|别|无需|禁止|勿|排除|禁用|避免)(?:再|自动)?(?:使用|用|选用|选|让|安排|邀请|复用|派给|指派给)?\s*$/
+
+// A negative qualifier also applies to subsequent names in the same list.
+function excludedTarget(before: string) {
+  if (excluded.test(before)) return true
+  if (!/[、和与及或]\s*$/.test(before)) return false
+  const clause = before.split(/[，,。；;\n]/).at(-1)!
+  return excluded.test(
+    clause
+      .replace(/@[^\s、]+/g, '')
+      .replace(named, '')
+      .replace(/[\s、和与及或]+$/, ''),
+  )
+}
+
+function kernels(text: string): Engine[] {
+  const matches = [...text.matchAll(named)].map(
+    (m) => m[1]!.toLowerCase().replace(/\s/g, '').replace('claudecode', 'claude') as Engine,
+  )
+  return [...new Set(matches)]
+}
+
+export function formationGoal(raw: string) {
+  const text = raw.replace(/^(?:请帮我|请|帮我|麻烦你?)\s*/, '')
+  if (header.test(text)) return text
+  if (!formation.test(text) && !historyFirst.test(text) && !joint.test(text)) return
+  if (
+    /[?？]|如何|怎么|能否|可以吗|是否|是什么意思|仅讨论|讲解|示例|教程|有什么|支持吗|不要(?:编队|组队|建队)/.test(
+      text,
+    )
+  )
+    return
+  if (joint.test(text) && !dispatch.test(text) && !/(?:组队|编队|建队)/.test(text)) return
+  const rest = text.replace(formation, '')
+  if (
+    rest !== text &&
+    !/^(?:$|[，。、；：:\s]|并|来|的同时|同时|继续|后[，、\s]|让|用|使用|需要|复用|补齐|派发|执行|完成|开发|实现|修复|排查)/.test(
+      rest,
+    )
+  )
+    return
+  return text
+}
+
+// Only the owner's direct request grants access to other sessions or creates
+// new sessions. Never infer a grant from model output, history, or team goals.
+export function formationPolicy(goal: string) {
+  const prefix = goal.match(header)
+  const body = goal.slice(prefix?.[0].length ?? 0)
+  const targeted = body.match(/^【([^】]+)】\s*([\s\S]*)$/)
+  const raw = (targeted?.[2] ?? body).trim()
+  // A draft with untouched option chips is not a task.
+  const request = prefix
+    ? raw
+        .replace(
+          /^(?:复用历史(?: (?:Claude Code|OpenCode|Pi|Codex|DSH) )?会话[，,。]\s*)?(?:缺员自动补齐[，,。]\s*)?/,
+          '',
+        )
+        .trim()
+    : raw
+  need(!prefix || request, '请补充角色或任务目标')
+  // Quoted examples, code and Markdown block quotes aren't account grants.
+  const commands = raw
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/`[^`\n]*`|“[^”]*”|「[^」]*」|^[ \t]*>.*$/gm, ' ')
+    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ')
+  const text = commands.replace(/(^|[\s，。,:：、；;！!])@[^\s，。,:：、；;！!]+/g, '$1 ')
+  const source = (prefix?.[0] ?? '') + text
+  // Restrict grants to imperative clauses. A task about implementing a
+  // "new session" button or quoting a prompt should not create any sessions.
+  const clauses = text
+    .replace(formation, '')
+    .split(/[，,。；;\n]/)
+    .map((v) => v.trim().replace(/^(?:请帮我|请|帮我)?(?:优先|先|同时)?\s*/, ''))
+  // A draft may still have the execution prefix after the owner asks to stop at setup.
+  const setupOnly =
+    hold.test(source) ||
+    hold.test(text) ||
+    clauses.some((v) => hold.test(v)) ||
+    ((formation.test(source) || historyFirst.test(source) || joint.test(source)) && !dispatch.test(source))
+  const reuse = clauses.filter(
+    (v) =>
+      /^(?:复用|沿用|重用|使用(?=已有|现有|历史|存量))/.test(v) &&
+      /(?:会话|对话|历史|存量)\s*(?:$|来|作为|负责|参与|并|完成|(?:自动)?(?:编队|组队|建队))/.test(v),
+  )
+  const searches = clauses.filter((v) => /^(?:搜索|查找|从).*(?:会话|对话)/.test(v))
+  const disallowReuse =
+    /(?:不|别|无需|禁止|勿)(?:要|用|允许)?(?:再|自动)?(?:复用|重用|沿用|使用(?:已有|现有|历史|存量)|搜索)/.test(
+      text,
+    )
+  const create = clauses.some(
+    (v) =>
+      /^(?:如果|如|若)?(?:缺员|缺人|缺少|缺失|不足|缺的|不够|没有匹配|找不到|未匹配|缺口|缺岗).{0,15}(?:新建|创建|补齐|补全|补充|补足)(?:.{0,24}(?:会话|成员|agent|执行者|角色))?\s*(?:$|来|负责|并)/i.test(
+        v,
+      ) ||
+      /^(?:自动|主动)?(?:创建|新建).{0,24}(?:会话|成员|agent|执行者)\s*(?:$|、|来|负责|并)/i.test(v) ||
+      /^(?:自动|主动)?(?:补齐|补全|补充|补足)(?:缺失的?|缺少的?|缺员|空缺|不足)?(?:成员|会话|角色)?$/.test(v),
+  )
+  const forbidden = [...text.matchAll(named)].flatMap((m) =>
+    excludedTarget(text.slice(0, m.index)) ? kernels(m[0]) : [],
+  )
+  const disallowCreate =
+    /(?:不(?!足|够|匹配)|别|无需|禁止|勿|暂缓|取消)[^，。；;,\n]{0,8}(?:新建|创建|补齐|补充|补全|补足)|只用已有|仅用已有|先确认|确认后|先问我/.test(
+      text,
+    )
+  return {
+    target: targeted?.[1],
+    commands,
+    request,
+    setupOnly,
+    reuse: !disallowReuse && reuse.length > 0,
+    historyEngines: kernels([...reuse, ...searches].join(' ')),
+    create: create && !disallowCreate,
+    engines: kernels(text).filter((e) => !forbidden.includes(e)),
+    forbidden,
+  }
+}
+
+type Policy = ReturnType<typeof formationPolicy>
+export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead: Row, policy: Policy) {
+  const joined = new Set(team?.members.map((m) => m.sid))
+  const visible = c.sessions.filter(
+    (x) => (x.wid === lead.wid || joined.has(x.id)) && !x.archived && !x.child && x.title.trim(),
+  )
+  const roots = visible.filter((x) => x.wid === lead.wid)
+  const denied = new Set<string>()
+  const allowed = (r: Row) => !denied.has(r.id) && !policy.forbidden.includes(engine(r.provider))
+  const eligible = (r: Row) => r.id !== lead.id && !joined.has(r.id) && !s.paused.includes(r.id)
+  const selected = new Set<Row>()
+  for (const mention of policy.commands.matchAll(/@/g)) {
+    const before = policy.commands.slice(0, mention.index)
+    const negative = excludedTarget(before)
+    if (!negative && before && !/[\s，。,:：、；;！!]$/.test(before)) continue
+    const tail = policy.commands.slice(mention.index + 1)
+    const hits = (negative ? visible : roots)
+      .filter((x) => tail.startsWith(x.title) && /^[\s，。,:：、；;！!]|^$/.test(tail.slice(x.title.length)))
+      .sort((a, b) => b.title.length - a.title.length)
+    const match = hits[0]
+    if (!match) continue
+    if (negative) {
+      for (const row of hits) if (row.title === match.title) denied.add(row.id)
+    } else if (eligible(match) && hits[1]?.title !== match.title) selected.add(match)
+  }
+  // A later exclusion overrides a previous mention, including for existing members.
+  for (const row of selected) if (!allowed(row)) selected.delete(row)
+  if (policy.reuse) {
+    const pool = roots.filter(
+      (x) =>
+        !x.blank &&
+        x.provider &&
+        allowed(x) &&
+        (!policy.historyEngines.length || policy.historyEngines.includes(engine(x.provider))),
+    )
+    const counts = new Map<string, number>()
+    for (const r of pool) counts.set(r.title, (counts.get(r.title) ?? 0) + 1)
+    // Prefer title matches before applying the prompt budget. Ties retain
+    // the order of DSH's own directory, and no transcript has to be opened.
+    const query = policy.request.toLowerCase()
+    const rank = (r: Row) => {
+      const title = r.title.trim().toLowerCase()
+      if (query.includes(title)) return 2
+      return title.split(/[\s\p{P}]+/u).some((word) => word.length > 1 && query.includes(word)) ? 1 : 0
+    }
+    const ranked = pool.map((row) => ({ row, score: rank(row) })).sort((a, b) => b.score - a.score)
+    for (const { row: r } of ranked) {
+      if (selected.size >= 32) break
+      if (counts.get(r.title) === 1 && eligible(r) && !r.running && !r.pending) selected.add(r)
+    }
+  }
+  return { selected, allowed }
+}
+
+export interface Slot {
+  role: string
+  engine: Engine
+}
+export const slotKey = (slot: Slot) => slot.engine + ':' + slot.role
+
+// Pick an authorized provider, never a model identifier from the generated plan.
+export function allowedProviders(
+  lead: Row,
+  team: Team | undefined,
+  policy: Policy,
+  fallback?: { provider: string; model: string },
+) {
+  const preferred = team?.memberProvider || lead.provider || fallback?.provider
+  const enabled = policy.engines.length ? policy.engines : preferred ? [engine(preferred)] : []
+  return enabled
+    .filter((e) => !policy.forbidden.includes(e))
+    .flatMap((e) => {
+      const provider =
+        [preferred, lead.provider, fallback?.provider].find((v) => v && engine(v) === e) ??
+        (e === 'dsh' ? undefined : 'acp-' + e)
+      if (!provider) return []
+      const model =
+        provider === lead.provider ? lead.model : provider === fallback?.provider ? fallback.model : undefined
+      return [{ engine: e, provider, model }]
+    })
+}
+
+export function workerRequest(
+  models: string[],
+  wid: string,
+  route: ReturnType<typeof allowedProviders>[number],
+  role: string,
+): Command {
+  need(models.length, '没有可用模型')
+  // The ACP catalog is not sorted by the user's default. Keep the native
+  // agent's current selection when it advertises several models.
+  const model =
+    route.model ||
+    (models.length === 1
+      ? models[0]
+      : route.provider.startsWith('acp-')
+        ? 'dsh-acp:current-config'
+        : undefined)
+  need(
+    model &&
+      (models.includes(model) || (route.provider.startsWith('acp-') && model === 'dsh-acp:current-config')),
+    '请确认模型',
+  )
+  return {
+    action: 'spawn',
+    workspace: wid,
+    provider: route.provider,
+    model,
+    title: role,
+    role,
+    level: 'work',
+  }
+}

@@ -44,6 +44,14 @@ export function kernelName(id: string, name?: string) {
   return key === 'dsh' ? name || id.slice(4) : names[key]
 }
 
+// ACP routing identities delegate selection to the agent. They need not
+// appear among the agent's selectable model ids.
+export function agentModelLabel(provider: string, model: string) {
+  if (!provider.startsWith('acp-')) return
+  if (model === 'dsh-acp:current-config') return '跟随 Agent 设置'
+  if (model === 'dsh-acp:agent-managed') return '由 Agent 管理'
+}
+
 export function routeFor(
   groups: readonly ModelProviderGroup[],
   provider: string,
@@ -236,26 +244,76 @@ export function modelDetail(model: ModelProviderGroup['models'][number]) {
 }
 
 export function modelChoices(groups: readonly ModelProviderGroup[]) {
-  // Interleave the first choice for each engine before listing extra models.
-  // Even a very large OpenCode catalog cannot bury the other agents.
-  return groups
-    .flatMap((group) =>
-      group.models.map((model, order) => {
-        const agent = providerOption(group)
-        const provider = model.id.includes('/') ? model.id.split('/')[0] : agent.caption
-        const caption =
-          provider && !model.name.includes(provider) ? provider + ' · ' + model.name : model.name
-        const detail = modelDetail(model)
-        return {
-          id: JSON.stringify([group.id, model.id]),
-          provider: group.id,
-          model: model.id,
-          order,
-          caption,
-          detail,
-          label: [...new Set([agent.label, model.name, model.id, detail])].join(' · '),
-        }
-      }),
-    )
-    .sort((a, b) => a.order - b.order)
+  return groups.flatMap((group) =>
+    group.models.map((model) => {
+      const agent = providerOption(group)
+      // OpenCode and Pi often return “service/model”. Put the distinguishing
+      // model first so a long service name cannot hide every option on mobile.
+      const separator = model.name.lastIndexOf('/')
+      const split = model.id.includes('/') && separator > 0 && separator < model.name.length - 1
+      const caption = split ? model.name.slice(separator + 1) : model.name
+      const service = split
+        ? model.name.slice(0, separator)
+        : model.id.includes('/')
+          ? model.id.split('/')[0]
+          : agent.caption
+      const detail = [service && !caption.includes(service) ? service : undefined, modelDetail(model)]
+        .filter(Boolean)
+        .join(' · ')
+      return {
+        id: JSON.stringify([group.id, model.id]),
+        provider: group.id,
+        model: model.id,
+        group: modelGroup(group),
+        caption,
+        detail,
+        label: [...new Set([agent.label, model.name, model.id, detail])].join(' · '),
+      }
+    }),
+  )
+}
+
+export function modelGroup(provider: { id: string; name: string }) {
+  return provider.id.startsWith('acp-')
+    ? { id: provider.id, label: kernelName(provider.id, provider.name) }
+    : { id: 'dsh', label: 'DSH' }
+}
+
+type ModelItem = {
+  id: string
+  label: string
+  caption?: string
+  group?: ReturnType<typeof modelGroup>
+  disabled?: boolean
+}
+export function groupedModels<T extends ModelItem>(
+  items: T[],
+  selected: string | undefined,
+  term: string,
+  toggled: ReadonlySet<string>,
+) {
+  const groups = new Map<string, { label: string; items: T[] }>()
+  for (const item of items) {
+    if (!item.group) continue
+    const { id, label } = item.group
+    if (!groups.has(id)) groups.set(id, { label, items: [] })
+    groups.get(id)!.items.push(item)
+  }
+  return Array.from(groups, ([provider, group]) => {
+    const id = 'group:' + provider
+    const current = group.items.find((x) => x.id === selected)
+    const children = term
+      ? group.items.filter((x) => [group.label, x.caption, x.label].join(' ').toLowerCase().includes(term))
+      : group.items
+    const expanded = Boolean(term) || toggled.has(id)
+    return {
+      id,
+      provider,
+      label: group.label,
+      expanded,
+      current: current?.caption,
+      children,
+      count: children.filter((x) => !x.disabled).length,
+    }
+  }).filter((g) => g.children.length)
 }

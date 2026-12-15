@@ -1,3 +1,4 @@
+import { groupedModels } from './kernels.ts'
 import { Action } from './action.tsx'
 import { AgentIcon } from './icons.tsx'
 import { engine } from '../shared/schema.ts'
@@ -13,8 +14,10 @@ type Option = {
   provider?: string
   caption?: string
   detail?: string
+  group?: { id: string; label: string }
 }
 interface Props {
+  grouped?: boolean
   icon?: '成员' | '任务'
   items: Option[]
   label: string
@@ -31,6 +34,7 @@ interface Props {
 // Keep the displayed choice and submitted value together. Never redirect work
 // to the first remaining session when the selected participant disappears.
 export function Choice({
+  grouped,
   icon,
   items,
   label,
@@ -45,7 +49,12 @@ export function Choice({
 }: Props) {
   const [local, setLocal] = useState(defaultValue ?? (placeholder ? undefined : items[0]?.id))
   const [open, setOpen] = useState(false)
-  const [query, search] = useState('')
+  const [query, setQuery] = useState('')
+  const [toggled, setToggled] = useState(new Set<string>())
+  const search = (value: string) => {
+    setQuery(value)
+    setToggled(new Set())
+  }
   const id = value ?? local ?? (placeholder ? '' : items[0]?.id)
   const selected = items.find((x) => x.id === id)
   const caption =
@@ -55,7 +64,7 @@ export function Choice({
     search('')
   }
   const term = query.trim().toLowerCase()
-  const searchable = items.length >= 6
+  const searchable = grouped || items.length >= 6
   const shown = searchable && term ? items.filter((x) => x.label.toLowerCase().includes(term)) : items
   const render = (x: Option) =>
     x.provider ? (
@@ -66,6 +75,42 @@ export function Choice({
     ) : (
       <span>{x.label}</span>
     )
+  const option = (x: Option) =>
+    x.provider
+      ? {
+          ...x,
+          label: (
+            <MenuCaption label={x.label} hint={label + ' · ' + x.label}>
+              {grouped ? <span className="sat-model-name">{x.caption ?? x.label}</span> : render(x)}
+              {x.detail && <small>{x.detail}</small>}
+            </MenuCaption>
+          ),
+        }
+      : x
+  const groups = grouped ? groupedModels(items, id, term, toggled) : []
+  const menuItems = grouped
+    ? groups.flatMap((group) => {
+        const { id, provider, expanded, current, count } = group
+        if (term) return [{ type: 'label' as const, id, text: group.label }, ...group.children.map(option)]
+        const summary = [group.label, current, count + ' 个模型'].filter(Boolean).join(' · ')
+        const hint = (expanded ? '收起' : '展开') + ' · ' + summary
+        return [
+          {
+            id,
+            label: (
+              <MenuCaption label={hint} hint={hint} expanded={expanded}>
+                <AgentIcon agent={engine(provider)} />
+                <span className="sat-group-name">{group.label}</span>
+                <span className="sat-group-value">{current}</span>
+                <span className="sat-group-count">{count}</span>
+                <Glyph name="down" />
+              </MenuCaption>
+            ),
+          },
+          ...(expanded ? group.children.map(option) : []),
+        ]
+      })
+    : shown.map(option)
   return (
     <>
       {name && <input type="hidden" name={name} disabled={disabled} value={selected?.id ?? ''} />}
@@ -88,22 +133,19 @@ export function Choice({
               }
             : undefined
         }
-        items={shown.map((x) =>
-          x.provider
-            ? {
-                ...x,
-                label: (
-                  <MenuCaption label={x.label} hint={label + ' · ' + x.label}>
-                    {render(x)}
-                    {x.detail && <small>{x.detail}</small>}
-                  </MenuCaption>
-                ),
-              }
-            : x,
-        )}
+        items={menuItems}
         selectedId={selected?.id}
         onClose={close}
         onSelect={(next) => {
+          if (groups.some((g) => g.id === next)) {
+            setToggled((prev) => {
+              const updated = new Set(prev)
+              if (updated.has(next)) updated.delete(next)
+              else updated.add(next)
+              return updated
+            })
+            return
+          }
           close()
           if (next === selected?.id) return
           setLocal(next)
@@ -140,9 +182,25 @@ export function Choice({
 // DSH owns the actual menuitem button. Anchor its hint to the full row,
 // not to the small logo nested inside the item label.
 let dismissMenuHint: (() => void) | undefined
-function MenuCaption({ hint, label, children }: { hint: string; label: string; children: React.ReactNode }) {
+function MenuCaption({
+  hint,
+  label,
+  children,
+  expanded,
+}: {
+  hint: string
+  label: string
+  children: React.ReactNode
+  expanded?: boolean
+}) {
   const ref = useRef<HTMLSpanElement>(null)
   const [bounds, set] = useState<DOMRect>()
+  useLayoutEffect(() => {
+    if (expanded === undefined) return
+    const row = ref.current?.closest('button')
+    row?.setAttribute('aria-expanded', String(expanded))
+    return () => row?.removeAttribute('aria-expanded')
+  }, [expanded])
   useLayoutEffect(() => {
     const row = ref.current?.closest('button')
     if (!row) return
@@ -200,7 +258,7 @@ function MenuCaption({ hint, label, children }: { hint: string; label: string; c
     }
   }, [bounds])
   return (
-    <span ref={ref} className="sat-agent-choice" aria-label={label}>
+    <span ref={ref} className="sat-agent-choice" data-expanded={expanded} aria-label={label}>
       {children}
       {bounds &&
         createPortal(

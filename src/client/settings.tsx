@@ -1,4 +1,7 @@
-import { Disclosure } from './action.tsx'
+import { Action } from './action.tsx'
+import { Glyph } from './glyph.tsx'
+import { AgentIcon } from './icons.tsx'
+import { engine } from '../shared/schema.ts'
 import { Choice } from './choice.tsx'
 import { useEffect, useState, useRef, useSyncExternalStore } from 'react'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
@@ -6,6 +9,7 @@ import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import type { TeamRemote, DefaultModel } from '../shared/remote.ts'
 import type { Adapter } from './panel.tsx'
 import {
+  agentModelLabel,
   diagnostics,
   scanHealth,
   agentRows,
@@ -15,14 +19,14 @@ import {
   type Health,
 } from './kernels.ts'
 
-type Props = {
+export type SettingsProps = {
   remote: TeamRemote
   adapter: () => Adapter | undefined
   subscribe: (listener: () => void) => () => void
   catalog: () => Promise<RemoteResult<ModelCatalog>>
 }
 
-export function Settings({ remote, adapter, subscribe, catalog }: Props) {
+export function Settings({ remote, adapter, subscribe, catalog }: SettingsProps) {
   const acp = useSyncExternalStore(subscribe, adapter)
   const [data, setData] = useState<ModelCatalog>()
   const [agents, setAgents] = useState<Health[]>()
@@ -33,6 +37,7 @@ export function Settings({ remote, adapter, subscribe, catalog }: Props) {
   const [note, setNote] = useState('')
   const generation = useRef(0)
   const dirty = draft?.provider !== data?.default.provider || draft?.model !== data?.default.model
+  const [expanded, expand] = useState<string>()
   const [target, setTarget] = useState<string>()
   async function load(id?: string | true) {
     const token = ++generation.current
@@ -141,19 +146,20 @@ export function Settings({ remote, adapter, subscribe, catalog }: Props) {
   const group = data?.groups.find((g) => g.id === draft?.provider)
   const valid = group?.models.some((m) => m.id === draft?.model)
   return (
-    <section className="sat sat-settings">
-      <h2>Super Agent Team</h2>
-      <h3>基本设置</h3>
+    <section className="sat-settings">
+      <h3>新会话</h3>
       <div className="sat-defaults">
         <label>
-          新会话默认内核
+          默认内核
           <Choice
             label="新会话默认内核"
             disabled={busy || !data?.groups.length}
             value={draft?.provider ?? ''}
             placeholder={draft?.provider ? draft.provider + '（不可用）' : '请选择'}
             onChange={(id) => data && setDraft(routeFor(data.groups, id, data.default))}
-            items={data?.groups.map((p) => providerOption(p, data.groups)) ?? []}
+            items={
+              data?.groups.map((p) => ({ ...providerOption(p, data.groups), caption: p.name || p.id })) ?? []
+            }
           />
         </label>
         <label>
@@ -162,7 +168,12 @@ export function Settings({ remote, adapter, subscribe, catalog }: Props) {
             label="默认模型"
             disabled={busy || !group}
             value={draft?.model ?? ''}
-            placeholder={draft?.model ? draft.model + '（不可用）' : '无可选模型'}
+            placeholder={
+              draft?.model
+                ? (group?.models.length && agentModelLabel(group.id, draft.model)) ||
+                  draft.model + '（不可用）'
+                : '无可选模型'
+            }
             onChange={(id) => group && setDraft({ provider: group.id, model: id })}
             items={
               group?.models.map((m) => ({
@@ -174,51 +185,89 @@ export function Settings({ remote, adapter, subscribe, catalog }: Props) {
             }
           />
         </label>
-        <button className="main" disabled={busy || !dirty || !valid} onClick={() => void save()}>
+        <Action
+          title="将选中的内核和模型设为 DSH 新会话默认值"
+          className="main"
+          aria-busy={activity === 'saving'}
+          disabled={busy || !dirty || !valid}
+          onClick={() => void save()}
+        >
+          <Glyph name={activity === 'saving' ? 'running' : 'check'} />
           {activity === 'saving' ? '保存中…' : '保存'}
-        </button>
+        </Action>
       </div>
-      <p>写入 DSH 当前配置。原生模型菜单也会更新默认值，已绑定的会话保持原内核。</p>
+      <p>与 DSH 共用默认模型，已绑定的会话保持原内核。</p>
       <div className="sat-health-heading">
         <h3>Agent 状态与版本</h3>
-        <button disabled={busy} onClick={() => void load(true)}>
+        <Action
+          aria-busy={activity === 'loading' && !target}
+          title="重新检测本机命令和 ACP 连接"
+          disabled={busy}
+          onClick={() => void load(true)}
+        >
+          <Glyph name={busy && !target ? 'running' : 'refresh'} />
           {activity === 'loading' && !target ? '扫描中…' : '重新扫描'}
-        </button>
+        </Action>
       </div>
-      <div role="status">{note}</div>
+      <div role="status" className="sat-settings-note">
+        {note}
+      </div>
       {agentRows(data?.groups ?? [], agents, !!acp, version).map((row) => {
         const info = agents?.find((a) => 'acp-' + a.id === row.id)
         const details = info && diagnostics(info)
+        const open = expanded === row.id && !!details?.length
+        const label = (
+          <>
+            <AgentIcon agent={engine(row.id)} />
+            {row.name}
+          </>
+        )
         return (
           <div className="sat-health" key={row.id}>
-            <strong>{row.name}</strong>
-            <span>{row.status}</span>
+            {details?.length ? (
+              <Action
+                className="sat-health-name"
+                title={(open ? '收起' : '查看') + row.name + ' 的命令路径与诊断'}
+                aria-expanded={open}
+                onClick={() => expand(open ? undefined : row.id)}
+              >
+                {label}
+                <Glyph name="down" />
+              </Action>
+            ) : (
+              <strong>{label}</strong>
+            )}
+            <span
+              className="sat-health-state"
+              data-ok={
+                info?.state === 'ready' || (row.id === 'dsh' && row.status === '有可选模型') || undefined
+              }
+            >
+              {busy && !agents ? '检查中' : row.status}
+            </span>
             <span className="sat-version">{row.version}</span>
             {row.action && (
-              <button
+              <Action
                 disabled={busy}
-                aria-label={row.name + ' ' + row.action}
+                title={row.name + ' · ' + row.action}
                 onClick={() => void load(row.id.slice(4))}
               >
                 {row.id === 'acp-' + target ? '检查中…' : row.action}
-              </button>
+              </Action>
             )}
-            {!!details?.length && (
-              <details>
-                <Disclosure title={row.name + ' 的命令路径和连接诊断'}>连接详情</Disclosure>
+            {open && (
+              <div className="sat-health-detail">
                 {details.map((text) => (
                   <div key={text}>{text}</div>
                 ))}
-              </details>
+              </div>
             )}
           </div>
         )
       })}
       <p>
-        内置 ACP 桥接。请在运行 DSH 的电脑上安装并登录所需的
-        CLI，启动时自动检查，点击「重新扫描」可重试。若仍找不到命令，请检查 PATH 或重启 DSH。
+        在 DSH 所在电脑安装并登录所需的 CLI。版本来自 ACP 握手，可能显示桥接程序的版本。扫描不会发送消息。
       </p>
-      <p>版本来自 ACP 握手，可能是桥接程序版本。检查连接不会恢复或重发聊天消息。</p>
     </section>
   )
 }

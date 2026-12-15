@@ -7,7 +7,7 @@ import { type Team, type Task, type Row, engine, names } from '../shared/schema.
 import { AgentIcon } from './icons.tsx'
 import { Glyph } from './glyph.tsx'
 import { actionable, nodeMessage, linkPreview, taskState } from './presentation.ts'
-import { card, dependencyLayout, memberGraph } from './layout.ts'
+import { card, dependencyLayout, memberGraph, rosterLayout } from './layout.ts'
 
 type Props = {
   remote: TeamRemote
@@ -16,7 +16,8 @@ type Props = {
   row: (sid: string) => Row | undefined
   who: (sid: string) => string
   dir: (wid: string) => string
-  inspect: (a: Task, member: boolean, side: boolean) => void
+  inspect: (id: string, view: '执行会话' | '任务详情' | '会话请求', side: boolean) => void
+  includeRoster: boolean
   approve: (task: Task, side: boolean) => void
   inspectingMember: boolean
   active: string
@@ -32,6 +33,7 @@ export function Canvas({
   who,
   dir,
   inspect,
+  includeRoster,
   approve,
   active,
   inspectingMember,
@@ -45,7 +47,8 @@ export function Canvas({
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const [hover, preview] = useState<{ from: string; to: string }>()
   const [expanded, reveal] = useState(new Set<string>())
-  const { nodes, pairs } = memberGraph(team.tasks, expanded)
+  const roster = includeRoster ? [team.leader, ...team.members.map((m) => m.sid)] : []
+  const { nodes, pairs } = memberGraph(team.tasks, expanded, roster)
   const [folded, fold] = useState(new Set<string>())
   function toggleGroup(key: string) {
     const next = new Set(folded)
@@ -61,12 +64,12 @@ export function Canvas({
       return null
     }
   })
-  const sessions = Array.from(nodes.values(), (n) => n.tasks[0]!.sid).filter(
+  const sessions = Array.from(nodes.values(), (n) => n.sid).filter(
     (id) => id && row(id) && !row(id)?.archived,
   )
   const children = useDescendants(remote, sessions, sessions.filter((id) => row(id)?.running).join(','))
   for (const g of nodes.values()) {
-    const sid = g.tasks[0]!.sid
+    const sid = g.sid
     g.height =
       39 +
       23 +
@@ -77,11 +80,11 @@ export function Canvas({
   const topology = JSON.stringify(
     Array.from(nodes.values(), ({ id, deps, height }) => ({ id, deps, height })),
   )
-  const [across, down] = useMemo(
-    () =>
-      [dependencyLayout(JSON.parse(topology), false), dependencyLayout(JSON.parse(topology), true)] as const,
-    [topology],
-  )
+  const [across, down] = useMemo(() => {
+    const entries = JSON.parse(topology)
+    const arrange = pairs.size ? dependencyLayout : rosterLayout
+    return [arrange(entries, false), arrange(entries, true)] as const
+  }, [topology, pairs.size])
   const fit = (g: typeof across) => Math.min(1, size.w / g.width, (size.h - 48) / g.height)
   const vertical = direction ? direction === 'vertical' : size.w < 550 || fit(down) > fit(across) + 0.04
   const graph = vertical ? down : across
@@ -148,7 +151,7 @@ export function Canvas({
   useEffect(() => {
     const el = frame.current!
     function wheel(e: WheelEvent) {
-      if (!team.tasks.length) return
+      if (!nodes.size) return
       if (!e.ctrlKey && !e.metaKey && (e.target as Element).closest('.sat-node-tasks[data-scroll]')) return
       e.preventDefault()
       const b = el.getBoundingClientRect()
@@ -182,7 +185,7 @@ export function Canvas({
       }}
       onPointerDown={(e) => {
         if (
-          !team.tasks.length ||
+          !nodes.size ||
           e.button !== 0 ||
           (e.target as Element).closest('button,.sat-node-tasks[data-scroll]')
         )
@@ -199,7 +202,7 @@ export function Canvas({
         drag.current = null
       }}
     >
-      {!team.tasks.length ? (
+      {!nodes.size ? (
         empty
       ) : (
         <>
@@ -289,14 +292,16 @@ export function Canvas({
               })}
             </svg>
             {Array.from(nodes.values(), (group) => {
-              const { id, height, tasks } = group
+              const { id, sid, height, tasks } = group
               const pos = graph.positions.get(id)!
-              const a = tasks[0]!
-              const r = row(a.sid),
-                v = a.vacancy
+              const a = tasks[0]
+              const r = row(sid)
+              const v = a?.vacancy
+              const member = team.members.find((m) => m.sid === sid)
+              const lead = !!sid && sid === team.leader
               const workspace = v ? names[v.engine] : r ? dir(r.wid) : '不可用'
-              const label = r ? who(a.sid) : v?.role || '会话不可用'
-              const selected = tasks.find((t) => t.id === active)
+              const label = r ? who(sid) : v?.role || member?.role || '会话不可用'
+              const selected = active === id || tasks.some((t) => t.id === active)
               const side = x + (pos.x + card.width / 2) * k > w / 2
               const focusNode = (e: React.FocusEvent<HTMLElement>) => {
                 if (!(e.target as Element).matches(':focus-visible')) return
@@ -312,7 +317,7 @@ export function Canvas({
                     scale: k,
                   })
               }
-              const descendants = children[a.sid]
+              const descendants = children[sid]
               const childKey = 'children:' + id
               const groupButton = (key: string, name: string, count: string | number) => (
                 <Action
@@ -337,35 +342,48 @@ export function Canvas({
                 else next.add(id)
                 reveal(next)
               }
-              const note = shown ? nodeMessage(tasks, team.messages) : undefined
+              const note = shown ? nodeMessage(tasks, team.messages, sid) : undefined
               return (
                 <section
                   className="sat-node"
                   key={id}
                   data-void={!!v || undefined}
-                  data-current={!!selected || undefined}
+                  data-current={selected || undefined}
                   onFocus={focusNode}
                   style={{ left: pos.x, top: pos.y, width: card.width, height }}
                 >
                   <div className="sat-node-head">
                     <Action
                       className="sat-person"
-                      aria-expanded={!!r && !!selected && inspectingMember}
-                      onClick={() => inspect(selected ?? a, !!r, side)}
-                      title={(r ? '查看成员 · ' : '确认分配 · ') + label + ' · ' + workspace}
-                      aria-label={label}
+                      aria-expanded={!!r && selected && inspectingMember}
+                      aria-disabled={!r && !a}
+                      onClick={() => {
+                        if (r) inspect(id, '执行会话', side)
+                        else if (a) inspect(a.id, '任务详情', side)
+                      }}
+                      title={
+                        (r ? (lead ? '查看主控 · ' : '查看成员 · ') : v ? '确认分配 · ' : '会话不可用 · ') +
+                        label +
+                        ' · ' +
+                        workspace
+                      }
+                      aria-label={lead ? '主控 · ' + label : label}
                     >
-                      {v ? <Glyph name="plus" /> : <AgentIcon agent={engine(r?.provider ?? '')} />}
+                      {v ? (
+                        <Glyph name="plus" />
+                      ) : (
+                        <AgentIcon agent={engine(r?.provider ?? member?.provider ?? '')} />
+                      )}
                       <span>{label}</span>
-
+                      {lead && <small className="sat-lead">主控</small>}
                       <Glyph name="down" />
                     </Action>
-                    {decision && (
+                    {(decision || !!r?.pending) && (
                       <Action
                         className="sat-icon sat-approval"
                         aria-label={'处理审批 · ' + label}
-                        title={'处理审批或待输入 · ' + (r?.pending ? label : decision.title)}
-                        onClick={() => approve(decision, side)}
+                        title={'处理审批或待输入 · ' + (r?.pending ? label : decision?.title)}
+                        onClick={() => (decision ? approve(decision, side) : inspect(id, '会话请求', side))}
                       >
                         <Glyph name="审批" />
                       </Action>
@@ -379,8 +397,25 @@ export function Canvas({
                       <Glyph name="消息" />
                     </Action>
                   </div>
-                  {groupButton(id, '任务', tasks.length)}
-                  {!folded.has(id) && (
+                  {tasks.length ? (
+                    groupButton(id, '任务', tasks.length)
+                  ) : (
+                    <div className="sat-node-idle">
+                      <span>
+                        {!r || r.archived
+                          ? '不可用'
+                          : r.pending
+                            ? '待确认'
+                            : r.running
+                              ? '运行中'
+                              : '暂无任务'}
+                      </span>
+                      <small>
+                        {member?.role && member.role !== label && !lead ? member.role : workspace}
+                      </small>
+                    </div>
+                  )}
+                  {!!tasks.length && !folded.has(id) && (
                     <div className="sat-node-tasks" data-scroll={tasks.length > 4 || undefined}>
                       {tasks.map((task) => {
                         const state = taskState(task)
@@ -390,7 +425,7 @@ export function Canvas({
                             className="sat-body"
                             data-phase={task.phase}
                             aria-expanded={task.id === active && !inspectingMember}
-                            onClick={() => inspect(task, false, side)}
+                            onClick={() => inspect(task.id, '任务详情', side)}
                             title={['查看任务', task.title, state.label, workspace].join(' · ')}
                             aria-label={[task.title, state.label, workspace].join(' ')}
                           >
@@ -404,7 +439,7 @@ export function Canvas({
                       })}
                     </div>
                   )}
-                  {a.sid &&
+                  {sid &&
                     groupButton(
                       childKey,
                       '子代理',

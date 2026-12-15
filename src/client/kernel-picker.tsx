@@ -2,7 +2,7 @@ import { Choice } from './choice.tsx'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { ModelDirectory, ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Adapter } from './panel.tsx'
-import { kernelName, modelChoices, routeFor } from './kernels.ts'
+import { agentModelLabel, kernelName, modelChoices, modelGroup, routeFor } from './kernels.ts'
 
 type Props = {
   directory: ModelDirectory
@@ -23,6 +23,8 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
   const choices = useMemo(() => modelChoices(state.groups), [state.groups])
   const currentKey = JSON.stringify([current, state.current?.model])
   const selected = choices.find((x) => x.id === currentKey)
+  const delegated = agentModelLabel(current, state.current?.model ?? '')
+  const online = state.groups.some((g) => g.id === current && g.models.length)
   async function change(id: string) {
     const choice = choices.find((x) => x.id === id)
     if (!choice) return
@@ -53,6 +55,7 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
   return (
     <div className="sat-kernel">
       <Choice
+        grouped
         label="选择内核"
         title={state.error || '选择内核与模型 · ' + (selected?.label ?? kernelName(current))}
         value={currentKey}
@@ -63,7 +66,16 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
           state.status === 'loading' ||
           (!state.groups.length && !state.failures.length)
         }
-        placeholder={current ? kernelName(current) + '（不可用）' : '选择内核'}
+        placeholder={
+          !current
+            ? '选择内核'
+            : kernelName(current) +
+              (delegated && online
+                ? ' · ' + delegated
+                : state.status === 'loading'
+                  ? ' · 加载中'
+                  : '（不可用）')
+        }
         onChange={(id) => void change(id)}
         items={[
           ...choices,
@@ -73,11 +85,13 @@ export function KernelPicker({ directory, sid, blank, locked, adapter }: Props) 
               id: g.id + '-empty',
               disabled: true,
               provider: g.id,
+              group: modelGroup(g),
               caption: '暂无可用模型',
               label: kernelName(g.id, g.name) + ' · 暂无可用模型',
             })),
           ...state.failures.map((g) => ({
             id: g.id + '-failed',
+            group: modelGroup(g),
             provider: g.id,
             caption: '不可用',
             detail: g.message,

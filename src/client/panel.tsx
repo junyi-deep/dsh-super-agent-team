@@ -2,7 +2,7 @@ import { TaskOutline } from './outline.tsx'
 import { missionsOf } from '../shared/missions.ts'
 import { MissionItem, StepRecords } from './missions.tsx'
 import { MemberFields, RemoveMember, SessionName } from './member.tsx'
-import { PendingCard, type DecisionHost } from './approval.tsx'
+import { PendingCard, PlanApproval, type DecisionHost } from './approval.tsx'
 import { Action, Disclosure } from './action.tsx'
 import { Post } from './post.tsx'
 import { roundTasks } from './layout.ts'
@@ -30,6 +30,9 @@ import { Glyph, IconAction } from './glyph.tsx'
 import { needsPlan, participant, taskState } from './presentation.ts'
 import { AgentIcon } from './icons.tsx'
 import { Editor, LimitsForm, roleNames, modeNames, reviewNames, type Modal, type Run } from './forms.tsx'
+import { activeTeam, teamDraft, type Formation } from './team-flow.ts'
+import { FormationActions, TeamStart } from './team-start.tsx'
+import { SessionDirectory } from './session-directory.tsx'
 
 type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string } }
 export type Adapter = HealthAdapter & {
@@ -38,12 +41,15 @@ export type Adapter = HealthAdapter & {
 export type Props = {
   catalog: () => Promise<readonly ModelProviderGroup[]>
   decisionHost: DecisionHost
-  start: (team?: string, mission?: string) => boolean
+  start: (prefix: string) => boolean
+  initialTeam?: string
+  openTeam?: (sid: string, team: string) => void
   sid: string
   remote: TeamRemote
   open: (sid: string) => void
 }
-type Flyout = '任务' | '成员' | '消息' | '审批' | '设置' | '执行会话' | '任务详情' | '会话请求' | ''
+type Flyout =
+  '任务' | '成员' | '消息' | '审批' | '设置' | '执行会话' | '任务详情' | '会话请求' | '编队选项' | ''
 const buttonLabel = (button: HTMLButtonElement) =>
   button.getAttribute('aria-label') || button.textContent || ''
 const picked = new Map<string, string>()
@@ -165,11 +171,15 @@ function MessageList({ last, children }: { last?: string; children: React.ReactN
     </div>
   )
 }
-export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props) {
+export function Panel({ sid, remote, open, start, decisionHost, catalog, initialTeam, openTeam }: Props) {
   const [s, set] = useState<Snapshot>()
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
-  const [selection, choose] = useState('')
+  const [selection, choose] = useState(initialTeam ?? picked.get(sid))
+  const [search, setSearch] = useState('')
+  useEffect(() => {
+    if (initialTeam) choose(initialTeam)
+  }, [initialTeam])
 
   const [tab, page] = useState<Flyout>('')
   const [focus, expand] = useState('')
@@ -182,9 +192,11 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   const [options, setOptions] = useState(false)
   const trigger = useRef<HTMLElement | null>(null)
   function show(next: Flyout, side = false) {
+    notify('')
     if (!tab || root.current?.querySelector('aside')?.contains(document.activeElement) === false)
       trigger.current = document.activeElement as HTMLElement
     if (next !== tab) {
+      setSearch('')
       setWide(false)
       setOptions(false)
       more('')
@@ -198,8 +210,15 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
     trigger.current?.focus({ preventScroll: true })
   }
   useEffect(() => {
-    if (tab && !modal)
-      root.current?.querySelector<HTMLButtonElement>('.sat-fly .sat-close')?.focus({ preventScroll: true })
+    if (tab && !modal) {
+      const selector =
+        tab === '消息' && target
+          ? '.sat-compose textarea'
+          : tab === '成员' && window.matchMedia('(pointer: fine)').matches
+            ? '.sat-directory-search input'
+            : '.sat-fly .sat-close'
+      root.current?.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true })
+    }
   }, [tab, tab === '执行会话' || tab === '任务详情' || tab === '会话请求' ? focus : ''])
 
   const [modal, edit] = useState<Modal>()
@@ -324,10 +343,12 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
           confirmScope: '已确认范围',
           acceptMission: q.flag ? '主任务已完成，可归档或保留' : '主任务已重新打开',
           plan: '计划已批准',
+          autoApprovePlans: q.flag ? '新计划将自动放行' : '新计划需手动批准',
           limits: '限制已保存',
           memberProvider: '新成员默认内核已更新',
           message: '消息已发送',
           member: '成员已更新',
+          queue: q.flag ? '队列已暂停' : '队列已恢复',
           pause: q.flag ? '已暂停派发' : '已恢复派发',
           remove: '已移除团队引用',
           assign: '分工已更新',
@@ -342,18 +363,16 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
       lock(false)
     }
   }
-  const wid = s?.sessions.find((r) => r.id === sid)?.wid ?? ''
-  const teams = s?.data.teams.filter((t) => t.wid === wid || t.members.some((m) => m.wid === wid)) ?? []
-  const latest = teams.filter((t) => t.chatAt && t.leader === sid).sort((a, b) => b.chatAt! - a.chatAt!)[0]
-  const t =
-    teams.find((t) => t.id === selection) ??
-    latest ??
-    teams.find((t) => t.id === picked.get(wid)) ??
-    teams.find((t) => t.leader === sid) ??
-    teams[0]
+  const self = s?.sessions.find((r) => r.id === sid && !r.archived && !r.child)
+  const wid = self?.wid ?? ''
+  const teams =
+    s?.data.teams.filter((t) => wid && (t.wid === wid || t.members.some((m) => m.wid === wid))) ?? []
+  const led = teams.filter((x) => x.leader === sid)
+  const t = activeTeam(teams, sid, selection)
   useEffect(() => showAll(true), [t?.id, t?.chatAt])
   useEffect(() => {
     setScope('')
+    setSearch('')
     setTree(false)
     address('')
     compose('')
@@ -377,14 +396,15 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   const dir = (id: string) => workspaces.find((w) => w.id === id)?.title ?? '不可用'
   const select = (id: string) => {
     choose(id)
-    picked.set(wid, id)
+    picked.set(sid, id)
     edit(undefined)
     page('')
     expand('')
   }
   const cmd = (q: Command) => run({ team: t?.id, ...q })
-  const form = (type: Modal['type'], id?: string) => {
+  const form = (type: Modal['type'], id?: string, reference?: string) => {
     warn('')
+    notify('')
     const active = document.activeElement
     const label = active instanceof HTMLButtonElement ? buttonLabel(active) : ''
     const buttons = Array.from(root.current?.querySelectorAll('button') ?? []).filter(
@@ -398,7 +418,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
       ),
       top: root.current?.scrollTop ?? 0,
     }
-    edit({ type, id })
+    edit({ type, id, reference })
   }
   const members = t?.members ?? []
   const roots = t ? missionsOf(t) : []
@@ -422,7 +442,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
   const count = decisions.length + approvals.length
   const recent = roundTasks(tasks, t?.chatAt ? t.chatAt - 5 : undefined)
   const visible = scopeRoot?.steps ?? (all ? tasks : recent)
-  function session(r: Row) {
+  function session(r: Row, suffix?: string) {
     const m = member(r.id),
       e = engine(r.provider),
       paused = data.paused.includes(r.id)
@@ -435,14 +455,14 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
           : paused
             ? '队列暂停'
             : '空闲'
-    const info = [names[e], r.model || '默认', dir(r.wid), m && roleNames[m.level], health]
+    const info = [names[e], r.model || '默认', dir(r.wid), m && roleNames[m.level], health, suffix]
       .filter(Boolean)
       .join(' · ')
-    const role = t?.leader === r.id ? '主代理' : m?.role !== r.title ? m?.role : ''
+    const role = t?.leader === r.id ? '主代理' : m && m.role !== r.title ? m.role : suffix
     const expanded = expandedMember === r.id
     return (
       <div className="sat-item sat-member" key={'member:' + r.id}>
-        <SessionName r={r} info={info} cmd={cmd} open={open} wid={wid} />
+        <SessionName r={r} info={info} cmd={cmd} open={open} wid={r.wid} />
         {role && <small title={role}>{role}</small>}
         <span
           className="sat-indicator"
@@ -457,6 +477,27 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
             }
           />
         </span>
+        {m && m.level !== 'read' && !r.archived && (
+          <IconAction
+            name="消息"
+            label={'发消息给 ' + who(r.id)}
+            onClick={() => {
+              show('消息')
+              if (draft.trim() && target !== r.id) {
+                notify('已有消息草稿，请先选择收件人')
+                return
+              }
+              address(r.id)
+            }}
+          />
+        )}
+        {!m && !r.archived && (
+          <IconAction
+            name="plus"
+            label={['引用会话', r.title, suffix].filter(Boolean).join(' · ')}
+            onClick={() => form('member', undefined, r.id)}
+          />
+        )}
         <Action
           className="sat-icon sat-options"
           aria-expanded={expanded}
@@ -637,20 +678,57 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
       </section>
     )
   }
+  const planApproval = t && (
+    <PlanApproval
+      key={t.id}
+      team={t}
+      busy={busy}
+      change={(flag) => void cmd({ action: 'autoApprovePlans', flag, revision: data.revision })}
+    />
+  )
   const current = tasks.find((a) => a.id === focus)
-  const person = current && row(current.sid)
-  const begin = () => {
-    if (t?.leader === sid && (t.paused || t.mode === 'manual')) {
-      show('设置')
-      warn('请恢复派发并选择协作或自主模式。')
-      return
+  const person = current ? row(current.sid) : focus.startsWith('session:') ? row(focus.slice(8)) : undefined
+  const receipt = t?.messages.at(-1)
+  const leader = t && row(t.leader)
+  function nextAction() {
+    if (t && t.leader !== sid) {
+      if (leader && !leader.archived)
+        return { label: '打开主控会话 · ' + leader.title, action: () => (openTeam ?? open)(leader.id, t.id) }
+      return { label: '请在设置中指定主代理', action: () => show('设置') }
     }
-    if (!start(t?.leader === sid ? t?.name : undefined))
-      warn('请保留当前草稿，在要求前加上「编排：」再发送。')
-    else {
-      dismiss()
-      notify('在下方原生对话输入目标，发送后自动拆分')
+    if (t?.paused || t?.mode === 'manual')
+      return {
+        label: t.paused ? '在设置中恢复派发' : '在设置中启用协作或自主模式',
+        action: () => show('设置'),
+      }
+    if (t && (t.name.includes('】') || led.filter((x) => x.name === t.name).length > 1))
+      return { label: '团队名称无法唯一识别，请修改', action: () => form('rename') }
+    if (data.paused.includes(sid))
+      return { label: '恢复当前会话队列', action: () => void cmd({ action: 'queue', sid, flag: false }) }
+  }
+  const redirect = nextAction()
+  const begin = (options: Formation = {}, mission?: string) => {
+    if (redirect) {
+      redirect.action()
+      return false
     }
+    const prefix = teamDraft(t?.name, options, mission)
+    if (!start(prefix)) {
+      warn('已保留草稿。如需继续，请在原生输入框开头添加「' + prefix + '」')
+      return false
+    }
+    // Let the native composer retain focus instead of focusing the closed drawer trigger.
+    page('')
+    expand('')
+    warn('')
+    notify(
+      mission
+        ? '在下方补充主任务要求'
+        : options.only
+          ? '在下方描述所需成员，发送后只编队'
+          : '在下方补充目标，发送后开始编排',
+    )
+    return true
   }
   const waitingPlan =
     !!t && data.jobs.some((j) => j.tid === t.id && j.plan && ['queued', 'sent'].includes(j.phase))
@@ -712,16 +790,19 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
               <Glyph name="folder" />
               <span>{dir(wid)}</span> /
             </small>
-            {t ? (
+            {teams.length ? (
               <Choice
                 label="选择团队"
                 disabled={!!modal || busy}
-                value={t.id}
+                value={t?.id ?? ''}
                 onChange={select}
-                items={teams.map((x) => ({
-                  id: x.id,
-                  label: x.name + (x.wid !== wid ? ' · 来自 ' + dir(x.wid) : ''),
-                }))}
+                items={[
+                  ...(!led.length ? [{ id: '', label: '当前会话 · 发起编队' }] : []),
+                  ...teams.map((x) => ({
+                    id: x.id,
+                    label: x.name + (x.wid !== wid ? ' · 来自 ' + dir(x.wid) : ''),
+                  })),
+                ]}
               />
             ) : (
               <span>会话协作</span>
@@ -755,7 +836,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                     <Glyph name="pause" />
                   </span>
                 )}
-                {done}/{total}
+                {total ? done + '/' + total : t.members.length + ' 人'}
               </small>
             )}
           </div>
@@ -789,20 +870,35 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                     {label === '任务' && pendingRoots.length > 0 && <b>{pendingRoots.length}</b>}
                   </Action>
                 ))}
-              <Action
-                className="main"
-                aria-label={t && t.leader !== sid ? '发起新编排' : '对话编排'}
-                title={
-                  t && t.leader !== sid
-                    ? '发起新编排 · 当前会话将作为主代理'
-                    : '对话编排 · 在原生对话提出要求'
-                }
-                disabled={!wid || busy}
-                onClick={begin}
-              >
-                <Glyph name="chat" />
-                <span>{t && t.leader !== sid ? '发起新编排' : '对话编排'}</span>
-              </Action>
+              {t && (!!visible.length || !!members.length) && (
+                <>
+                  <Action
+                    className="main"
+                    aria-label={redirect?.label ?? '对话编排'}
+                    title={redirect?.label ?? '在原生对话中继续编排 · ' + t.name}
+                    disabled={!wid || busy}
+                    onClick={() => begin()}
+                  >
+                    <Glyph name={redirect ? 'arrow' : 'chat'} />
+                    <span>
+                      {redirect
+                        ? leader && leader.id !== sid && !leader.archived
+                          ? '打开主控'
+                          : '调整设置'
+                        : '对话编排'}
+                    </span>
+                  </Action>
+                  {!redirect && (
+                    <IconAction
+                      name="down"
+                      label="编队选项"
+                      title="只编队、复用历史会话或自动补齐成员"
+                      aria-expanded={tab === '编队选项'}
+                      onClick={() => (tab === '编队选项' ? dismiss() : show('编队选项'))}
+                    />
+                  )}
+                </>
+              )}
             </div>
           )}
         </header>
@@ -824,6 +920,28 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
           </div>
         )}
         {!wid && <p>请从工作区的主会话打开编排。</p>}
+        {!modal && t && !tasks.length && !!members.length && (
+          <div className="sat-ready" role="status">
+            <Glyph name={waitingPlan ? 'running' : '成员'} />
+            <span>
+              {waitingPlan
+                ? '主代理正在规划'
+                : receipt?.from === 'system' && receipt.to === 'user'
+                  ? receipt.text
+                  : t.goal || '尚未派发任务，可在主控对话中继续编排'}
+            </span>
+            {t.goal && !waitingPlan && !redirect && (
+              <Action
+                className="link"
+                title={'按团队目标规划 · ' + t.goal}
+                disabled={busy}
+                onClick={() => cmd({ action: 'propose' })}
+              >
+                <Glyph name="plan" /> 按目标规划
+              </Action>
+            )}
+          </div>
+        )}
         {modal ? (
           <Editor
             key={modal.type}
@@ -834,15 +952,17 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
             }}
           />
         ) : !t ? (
-          <div className="sat-zero">
-            <Glyph name="关系" />
-            <h3>想让团队一起完成什么？</h3>
-            <p>在下方发送「编排：前后端一起完成登录联调，再独立验收」。</p>
-            <Action className="main" onClick={begin}>
-              从对话开始
-            </Action>
-            <Action onClick={() => form('team')}>手动建队</Action>
-          </div>
+          self &&
+          wid && (
+            <TeamStart
+              self={self}
+              row={row}
+              start={begin}
+              redirect={redirect}
+              manage={() => show('成员')}
+              manual={() => form('team')}
+            />
+          )
         ) : (
           <div
             key={t.id}
@@ -870,6 +990,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                 remote={remote}
                 open={open}
                 team={{ ...t, tasks: visible }}
+                includeRoster={!scopeRoot && all}
                 row={row}
                 dir={dir}
                 who={who}
@@ -890,28 +1011,28 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                     </Action>
                   )
                 }
-                inspect={(a, person, side) => {
-                  const next = person ? '执行会话' : '任务详情'
-                  if (tab === next && focus === a.id) return dismiss()
-                  if (focus !== a.id) more('')
-                  expand(a.id)
+                inspect={(id, next, side) => {
+                  if (tab === next && focus === id) return dismiss()
+                  if (focus !== id) more('')
+                  expand(id)
                   show(next, side)
                 }}
                 empty={
-                  <div className="sat-zero">
-                    <Glyph name="关系" />
-                    <h3>{waitingPlan ? '正在规划…' : '从对话生成任务图'}</h3>
-                    <p>{t.goal || '描述目标，AI 会匹配执行者和前置任务。'}</p>
-                    <Action onClick={begin}>输入要求</Action>
-                    {t.goal && t.leader && t.mode !== 'manual' && (
-                      <Action
-                        disabled={busy || waitingPlan || t.paused}
-                        onClick={() => cmd({ action: 'propose' })}
-                      >
-                        按团队目标规划
-                      </Action>
-                    )}
-                  </div>
+                  self && (
+                    <TeamStart
+                      team={t}
+                      self={self}
+                      row={row}
+                      start={begin}
+                      manage={() => show('成员')}
+                      manual={() => form('team')}
+                      redirect={redirect}
+                      waiting={waitingPlan}
+                      propose={
+                        t.goal && !busy && !redirect ? () => void cmd({ action: 'propose' }) : undefined
+                      }
+                    />
+                  )
                 }
               />
             )}
@@ -929,7 +1050,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                         {!!total && (
                           <span className="sat-completion">
                             <small aria-label={'已交付 ' + done + ' / ' + total}>
-                              {done}/{total}
+                              {total ? done + '/' + total : t.members.length + ' 人'}
                             </small>
                             <progress aria-label="任务完成进度" value={done} max={total} />
                           </span>
@@ -983,17 +1104,18 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                       <Glyph name="close" />
                     </Action>
                   </div>
-                  {tab === '会话请求' && current && (
+                  {tab === '编队选项' && <FormationActions team={t} start={begin} />}
+                  {tab === '会话请求' && person && (
                     <>
                       <strong>
-                        {who(current.sid)} · {person && dir(person.wid)}
+                        {who(person.id)} · {dir(person.wid)}
                       </strong>
-                      {person?.pending || current.phase === 'waiting' ? (
+                      {person.pending || current?.phase === 'waiting' ? (
                         <PendingCard
-                          key={current.sid}
-                          id={current.sid}
+                          key={person.id}
+                          id={person.id}
                           host={decisionHost}
-                          open={() => open(current.sid)}
+                          open={() => open(person.id)}
                         />
                       ) : (
                         <p>此会话已没有待处理的请求。</p>
@@ -1039,6 +1161,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                       {session(person)}
                       <Children sid={person.id} query={query} open={open} />
                       <h3>负责的任务</h3>
+                      {!tasks.some((a) => a.sid === person.id) && <small>暂无分配给此成员的任务</small>}
                       {tasks
                         .filter((a) => a.sid === person.id)
                         .map((a) => (
@@ -1062,9 +1185,10 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                     <>
                       {!roots.length && (
                         <div className="sat-empty">
-                          <h3>{members.length ? '准备分工' : '先选择协作会话'}</h3>
-                          <p>为每项任务指定执行者与验收方式。没有前置依赖的成员可以并行工作。</p>
-                          <Action onClick={() => page('成员')}>管理成员</Action>
+                          <h3>还没有任务</h3>
+                          <p>在主控对话中描述目标，团队会拆分任务并匹配成员。</p>
+                          <Action onClick={() => begin()}>{redirect?.label ?? '输入目标'}</Action>
+                          <Action onClick={() => show('成员')}>管理成员</Action>
                         </div>
                       )}
                       {roots.map((root) => (
@@ -1074,11 +1198,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                           showProgress={roots.length > 1}
                           supplement={
                             t.leader === sid && !t.paused && t.mode !== 'manual'
-                              ? () => {
-                                  if (!start(t.name, root.id)) return warn('当前输入框已有草稿，未改动')
-                                  dismiss()
-                                  notify('在原生输入框补充要求 · ' + root.title)
-                                }
+                              ? () => begin({}, root.id)
                               : undefined
                           }
                           task={task}
@@ -1105,28 +1225,18 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                     </>
                   )}
                   {tab === '成员' && (
-                    <>
-                      <div className="sat-line">
-                        <strong className="sat-grow">参与会话</strong>
-                        <IconAction name="handoff" label="引用会话" onClick={() => form('member')} />
-                        <IconAction name="plus" label="新建成员" onClick={() => form('spawn')} />
-                      </div>
-                      {members.map((m) => {
-                        const r = row(m.sid)
-                        return r ? (
-                          session(r)
-                        ) : (
-                          <div className="sat-item" key={m.sid}>
-                            {m.role} · 不可用
-                            <RemoveMember sid={m.sid} cmd={cmd} />
-                          </div>
-                        )
-                      })}
-                      <h3>本工作区其他会话</h3>
-                      {sessions
-                        .filter((r) => r.wid === wid && !r.child && !r.archived && !member(r.id))
-                        .map(session)}
-                    </>
+                    <SessionDirectory
+                      members={members}
+                      sessions={sessions}
+                      wid={wid}
+                      dir={dir}
+                      session={session}
+                      search={search}
+                      setSearch={setSearch}
+                      cmd={cmd}
+                      onReference={() => form('member')}
+                      onCreate={() => form('spawn')}
+                    />
                   )}
                   {tab === '消息' && (
                     <>
@@ -1292,9 +1402,10 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                   )}
                   {tab === '审批' && (
                     <>
-                      <p>{count ? '逐项检查分配或交付内容。' : '暂无待处理事项。'}</p>
+                      {planApproval}
+                      {!count && <p>暂无待处理事项。</p>}
                       {currentRoots
-                        .filter((r) => !r.hold && r.steps.some(needsPlan))
+                        .filter((r) => !r.hold && r.steps.filter((a) => !a.vacancy && needsPlan(a)).length > 1)
                         .map((r) => (
                           <Action
                             key={r.id}
@@ -1302,7 +1413,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                             disabled={busy}
                             onClick={() => cmd({ action: 'plan', mission: r.id, revision: data.revision })}
                           >
-                            批准计划 · {r.title}
+                            <span className="sat-plan-label">批准计划 · {r.title}</span>
                           </Action>
                         ))}
                       {approvals.map((r) => (
@@ -1336,7 +1447,16 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                             value={t.mode}
                             disabled={busy}
                             onChange={(mode) => cmd({ action: 'mode', mode: mode as Team['mode'] })}
-                            items={modes.map((id) => ({ id, label: modeNames[id] }))}
+                            items={modes.map((id) => ({
+                              id,
+                              label: modeNames[id],
+                              detail:
+                                id === 'auto'
+                                  ? '默认自动放行新计划，允许主控创建成员'
+                                  : id === 'plan'
+                                    ? '默认先确认计划，可开启自动审批'
+                                    : '由你派发和批准',
+                            }))}
                           />
                         </label>
                         <label>
@@ -1359,6 +1479,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog }: Props
                           />
                         </label>
                       </div>
+                      {planApproval}
                       <label>
                         新成员默认内核
                         <Choice

@@ -28,6 +28,7 @@ export interface Handle {
 }
 export interface Host {
   catalog(): Promise<Catalog>
+  defaultModel?(): { provider: string; model: string }
   models(provider: string): Promise<string[]>
   create(q: Command): Promise<string>
   history(id: string): Promise<string>
@@ -61,17 +62,38 @@ function textParts(content: readonly { type: string; text?: string }[]) {
     .map((p) => p.text)
     .join('\n')
 }
-// ACP startup notices can share an assistant message with the final answer.
-// Preserve all ordinary text blocks. Omit only known, isolated startup notices.
+// pi-acp may concatenate buildStartupInfo() and the answer in a single block.
+// Strip its generated sections, not the entire block or an ordinary list answer.
+function withoutPiStartup(value: string) {
+  const header = /^pi v\d+\.\d+\.\d+[^\n]*\r?\n---(?:\r?\n|$)/i.exec(value)
+  if (!header) return value
+  const lines = value.slice(header[0].length).split(/\r?\n/)
+  let i = 0
+  while (i < lines.length) {
+    if (!lines[i]?.trim()) {
+      i++
+      continue
+    }
+    if (lines[i] === '---' && lines[i + 1]?.startsWith('New version available: v')) {
+      i += 2
+      continue
+    }
+    if (!/^## (Context|Skills|Extensions|Prompts|Prompt templates)$/.test(lines[i]!)) break
+    i++
+    while (/^\s*- /.test(lines[i] ?? '')) i++
+  }
+  return lines.slice(i).join('\n')
+}
 export function deliveryText(content: readonly { type: string; text?: string }[]) {
-  const clean = content.filter((p) => {
-    const value = p.text?.trim() ?? ''
-    return (
-      !/^pi v\d+\.\d+\.\d+[^\n]*\r?\n---\s*## (Skills|Extensions|Prompt templates)\b/i.test(value) &&
-      !/^> \*\*Warning:\*\* Auto mode's built-in safety check/.test(value)
+  const clean = content
+    .filter(
+      (p) =>
+        p.type === 'text' &&
+        !/^> \*\*Warning:\*\* Auto mode's built-in safety check/.test(p.text?.trim() ?? ''),
     )
-  })
-  return cleanReport(textParts(clean).trim())
+    .map((p) => withoutPiStartup(p.text || ''))
+    .filter(Boolean)
+  return cleanReport(clean.join('\n').trim())
 }
 export function route(s: string) {
   return s.startsWith('acp-') ? s : 'dsh'
@@ -100,17 +122,109 @@ export function readTurn(events: readonly SessionEvent[], messageId: string): Ou
       if (!v.isError && checks.has(v.toolCallId)) out.proof = textParts(v.content).slice(-4000)
     }
     if (e.type === 'turn/end') {
-      if (denied) return { ...out, status: denied, text: '本轮有操作未获批准，请核对原生对话。' + out.text }
+      if (denied) return withheld(out, denied)
       out.status =
         e.data.reason.kind === 'completed'
           ? 'completed'
           : e.data.reason.kind === 'aborted'
             ? 'cancelled'
             : 'failed'
+      if (out.status !== 'completed') {
+        out.proof = ''
+        out.text =
+          out.status === 'cancelled' ? '原生会话已中止本轮操作。' : '原生回合执行失败，请查看原生对话。'
+      }
       break
     }
   }
   return out
+}
+
+function withheld(out: Output, status: 'failed' | 'cancelled' | 'unknown'): Output {
+  return {
+    status,
+    tokens: out.tokens,
+    proof: '',
+    text:
+      status === 'unknown'
+        ? '无法核对本轮工具授权，请查看原生对话。'
+        : '本轮有操作未获批准，请核对原生对话。',
+  }
+}
+
+type PermissionJournal = {
+  auditTimeline(
+    sid: string,
+    request: {
+      view: 'operations'
+      newestFirst: true
+      limit: number
+      beforeSeq?: number
+      snapshotHead?: number
+    },
+  ): Promise<{
+    sessionId: string
+    entries: readonly { kind: string; summaryCode: string; status: string | null; time: number }[]
+    snapshotHead: number | null
+    nextCursor: number | null
+    unreadableRecords: number
+    hasMore: boolean
+  }>
+}
+
+// ACP may use a native question card instead of DSH approval/decided. A normal
+// turn/end then only confirms that the model stopped. Check this exact session
+// and turn before forwarding any output, including during restart recovery.
+export async function verifyPermissions(
+  journal: PermissionJournal | undefined,
+  sid: string,
+  events: readonly SessionEvent[],
+  messageId: string,
+  out: Output,
+): Promise<Output> {
+  if (out.status === 'unknown' || out.status === 'cancelled') return out
+  const unverified = () => (out.status === 'failed' ? out : withheld(out, 'unknown'))
+  const start = events.findIndex((e) => e.type === 'user/message' && e.data.id === messageId)
+  const from = events[start]?.time
+  const to = events.find((e, i) => i > start && e.type === 'turn/end')?.time
+  if (!journal?.auditTimeline || from === undefined || to === undefined || from > to) return unverified()
+  let beforeSeq: number | undefined, snapshotHead: number | undefined
+  for (let n = 0; n < 32; n++) {
+    const page = await journal
+      .auditTimeline(sid, {
+        view: 'operations',
+        newestFirst: true,
+        limit: 100,
+        beforeSeq,
+        snapshotHead,
+      })
+      .catch(() => undefined)
+    if (
+      !page ||
+      page.sessionId !== sid ||
+      page.unreadableRecords ||
+      page.snapshotHead === null ||
+      (snapshotHead !== undefined && snapshotHead !== page.snapshotHead)
+    )
+      return unverified()
+    for (const e of page.entries) {
+      if (e.kind !== 'permission' || e.time < from || e.time > to) continue
+      if (
+        e.status === 'reject_once' ||
+        e.status === 'reject_always' ||
+        e.status === 'deny' ||
+        e.summaryCode === 'permission.pre-tool-denied'
+      )
+        return withheld(out, 'failed')
+      if (e.status === 'cancelled' || e.summaryCode === 'permission.decision-withdrawn')
+        return withheld(out, 'cancelled')
+    }
+    if (!page.hasMore || page.entries.some((e) => e.time < from)) return out
+    if (page.nextCursor === null || page.nextCursor >= (beforeSeq ?? Infinity)) break
+    snapshotHead = page.snapshotHead
+    beforeSeq = page.nextCursor
+  }
+  return unverified()
 }
 
 export class NativeHost implements Host {
@@ -119,6 +233,9 @@ export class NativeHost implements Host {
     private signal: AbortSignal,
     private projections?: import('./projection.ts').NativeChildren,
   ) {}
+  defaultModel() {
+    return this.ctx.agentDefaultModel.currentSelection()
+  }
   async catalog(): Promise<Catalog> {
     const { workspaceRegistry: ws, sessionController: ctrl } = this.ctx
     const { items } = await ctrl.list({}, this.signal)
@@ -140,6 +257,7 @@ export class NativeHost implements Host {
         provider: selection?.provider ?? '',
         model: selection?.model ?? '',
         running: r.running,
+        blank: r.blank,
         archived: ws.archivedSessionIds.includes(r.sessionId),
         pending: 0,
         child: r.origin === 'subagent',
@@ -221,11 +339,23 @@ export class NativeHost implements Host {
         ),
     )
   }
+  async result(id: string, events: readonly SessionEvent[], messageId: string, provider?: string) {
+    const out = readTurn(events, messageId)
+    if (!provider?.startsWith('acp-')) return out
+    const journal = this.ctx.get('dshAcp' as never, false) as PermissionJournal | undefined
+    return verifyPermissions(journal, id, events, messageId, out)
+  }
   async receipt(id: string, run: string) {
-    const events = (await this.agent(id)).session.snapshotEvents()
+    const agent = await this.agent(id)
+    const events = agent.session.snapshotEvents()
     for (const e of events)
       if (e.type === 'user/message' && e.data.source.kind === 'super-agent-team' && e.data.source.run === run)
-        return readTurn(events, e.data.id)
+        return this.result(
+          id,
+          events,
+          e.data.id,
+          agent.session.requestHeader()?.config.provider ?? agent.model.current()?.provider,
+        )
   }
   async send(
     id: string,
@@ -237,10 +367,8 @@ export class NativeHost implements Host {
   ): Promise<Handle | undefined> {
     const agent = await this.agent(id)
     this.signal.throwIfAborted()
-    need(
-      !provider || route(agent.model.current()?.provider ?? '') === route(provider),
-      '会话已切换内核，需重新确认',
-    )
+    const selected = agent.model.current()?.provider
+    need(!provider || route(selected ?? '') === route(provider), '会话已切换内核，需重新确认')
     if (!valid() || agent.status !== 'idle' || agent.inbox.nextTurn.length || agent.inbox.nextStep.length)
       return
     const message = createUserMessage({
@@ -263,7 +391,7 @@ export class NativeHost implements Host {
         agent.cancel({ kind: 'parent' }, { keepInbox: true })
         return true
       },
-      finished: agent.whenIdle().then(() => readTurn(tail(), message.id)),
+      finished: agent.whenIdle().then(() => this.result(id, tail(), message.id, selected ?? provider)),
     }
   }
 }

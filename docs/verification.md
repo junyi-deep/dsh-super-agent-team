@@ -1,5 +1,26 @@
 # 兼容性与验证
 
+## 0.8.0 正式版
+
+在 macOS DSH Tauri 0.3.0-rc.1 运行的核心上，从本机 Web 页面操作原生会话，核对插件前端与后端版本。使用独立验收工作区、已有独立 ACP Adapter 及 Claude Code、OpenCode 对接的真实模型。测试过程未接管工具授权策略。
+
+- Claude Code 普通对话记录一组代号。换一个 Claude Code 会话作为主控，只编队时按名称复用历史会话并补齐 OpenCode。确认 3 人、0 步、无派发。继续编排后核对两个成员的交付及主控汇总。新建主控后再用一句话编队并执行，复用同一历史会话，核对事先未向主控提供的数字。
+- 双向测试 Claude Code 和 OpenCode 通过团队通讯录提问。逐条检查一次请求、一次回信及最终答复。重启后能继续既有会话，未重复唤醒。
+- 关闭自动审批后，新计划等待人工确认。重新开启后，旧计划仍待确认，新计划直接派发。检查手动批准旧计划后的交付。工具权限验证使用专用的临时文件，在审批卡拒绝 OpenCode 原生读取请求，检查该步骤失败且不保留中间输出。另回放原生回合正常结束但记录了拒绝的情况。已拒绝的回合不会污染后续成功回合。
+- 两种内核输入框的斜杠菜单均显示相同的 23 个 DSH 条目。「Agent 命令」目录分别显示 95 和 8 项。数量随版本、会话、登录和本地配置变化。仅核对目录展示，不推断每一项均可由斜杠菜单执行。
+- 本轮实际模型验收只覆盖 Claude Code 和 OpenCode。Windows 的 CLI 发现测试使用临时目录，不代表 Windows 上的真实模型验收。
+
+### 独立 Web 环境和界面回归
+
+在 macOS 使用独立 DSH_HOME 和 0.3.0-rc.1 Web 核心，Chrome 打开本机 DSH 原生页面。编译和类型检查使用项目锁定的 rc.2 接口。真实模型仅覆盖 Claude Code 和 OpenCode。
+
+- 从左侧 Agent 团队入口搜索工作区及内核，键盘切换总览、设置，点击团队进入主会话编排。在 420 × 680 下检查设置、新会话编队入口。空白会话选择「只编队」仅预填草稿，追加文字后切换方式保留原稿。
+- 在 Claude Code 主会话正常对话，验证不建队。随后发出只编队要求，复用同工作区已存在的 Claude Code 会话、补齐 OpenCode。核对 3 人、0 步和无派发，点击输入框上方的回执进入编排，成员显示待命。
+- 既有团队继续派发和首轮编队并执行均完成。检查主控表格、各自返回的不同标记和最终汇总。用回归测试覆盖编号与标题冲突时整轮不派发。
+- 从 Claude Code 定向询问 OpenCode，核对工具调用、目标会话收到请求、回复自动返回和发起方单次汇总。自动化测试另覆盖回复去重、暂停、权限和重启后恢复。
+
+通信设计参考 [T3 Code 的外部会话工具](https://github.com/pingdotgg/t3code/blob/main/docs/user/outside-agents.md) 和 [Orca 的会话通信讨论](https://github.com/stablyai/orca/issues/22034)。本插件通过 DSH 已有的工具通道传递消息，按会话提供当前获授权的成员目录。独立终端聊天记录不在目录内。
+
 ## 0.7.0 兼容范围与自动连接
 
 - 在隔离的 DSH 0.3.0-rc.1 Web 配置中从 v0.6.2 升级，保留了手动改名的 Pi。0.3.0-rc.2 使用全新配置。两组启动均自动发现 Claude Code、Codex、OpenCode 和 Pi。延迟 18 秒读取模型目录，分别得到 5、2、15、6 项，已命中后台探测缓存。数量取决于本机账号。没有发送付费对话。
@@ -194,3 +215,22 @@ DSH 的默认配置使用 `autoInstallPeers: false`。显式提供 Claude Agent 
         command: node
         args: [/absolute/path/to/test/fixture.mjs, --children]
 ```
+
+## 新会话设置与模型分组回归
+
+在隔离 Web 配置中选择 Claude Code，首轮发送前切换 Manual、Plan，刷新页面，确认预选仍为 Plan，再选择「使用 Agent 当前设置」。Codex 验证只读模式，OpenCode 验证 plan，Pi 验证思考等级。操作不发送对话。
+
+- DSH 的 Session 包含私有字段。旧版把另一份 `@deepseek-ai/dsh-session-store` 装进 profile 后，ACP 的 `appendPluginRecord` 无法写入宿主实例。核心会话包仅供编译，适配器的 Host JS、worker、注册表和许可证随构建一起导出，避免可选 peer 再次锁定本地会话库。
+- 验证 rc.2 内置适配器升级，以及 rc.1 同时安装独立适配器的旧配置。后者需检查下方迁移步骤。保留独立适配器、补丁和原 Agent 配置。
+- 打开内核菜单，验证默认折叠、同名模型分属不同服务、键盘展开、跨组搜索、Esc 关闭和重新打开。窄屏检查模型名、当前选择和数量。
+
+### 独立 ACP 旧配置的一次性修复
+
+仅同时安装独立 ACP 和新版团队插件、仍然出现首轮设置保存失败的用户需要检查。完全退出 DSH，进入对应 profile 目录（例如 `~/.dsh/profiles/tauri`）。使用与宿主兼容的 Node.js 和 pnpm 12。先预检，再执行。
+
+```sh
+node node_modules/dsh-super-agent-team/scripts/repair-acp-peers.mjs .
+node node_modules/dsh-super-agent-team/scripts/repair-acp-peers.mjs . --apply
+```
+
+工具在临时副本中离线重建独立 ACP 的 peer 关系。若仍有其他插件要求独立会话库或需要新增依赖，工具会停止。执行时会备份原锁文件并使用冻结锁文件安装，不修改会话、插件列表和 Agent 设置。重新启动后，若旧标签页仍提示「确认 Agent 设置」，重新选择预期模式或使用 Agent 当前设置。

@@ -18,3 +18,18 @@ test('the DSH install gate matches the SDK used to compile the plugin', () => {
     }
   }
 })
+
+test('the runtime cannot pin a second Session class via the profile lock', () => {
+  const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  for (const name of [...Object.keys(pkg.dependencies), ...Object.keys(pkg.peerDependencies)]) {
+    assert.doesNotMatch(
+      name,
+      /^@deepseek-ai\/dsh-(session|storage|llm|subagent)|^@zaimokuza\/dsh-acp-adapter$/,
+    )
+  }
+  const adapter = JSON.parse(
+    readFileSync(new URL(import.meta.resolve('@zaimokuza/dsh-acp-adapter/package.json')), 'utf8'),
+  )
+  assert.equal(pkg.devDependencies[adapter.name], adapter.version)
+  for (const [name, spec] of Object.entries(adapter.dependencies)) assert.equal(pkg.dependencies[name], spec)
+})

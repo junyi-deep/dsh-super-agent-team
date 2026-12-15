@@ -1,6 +1,7 @@
 import { attach, control, record, downstream } from './missions.ts'
 import { randomUUID } from 'node:crypto'
 import {
+  autoApproves,
   defaults,
   engines,
   levels,
@@ -44,6 +45,15 @@ export function limit(s: State, t: Team, k: keyof Limits) {
 export function requireLevel(m: Member, level: Member['level']) {
   need(levels.indexOf(m.level) >= levels.indexOf(level), '成员权限不足')
 }
+export function planApprovalVersion(t: Team) {
+  return autoApproves(t) ? (t.planApprovalVersion ?? 0) : undefined
+}
+// Even an off/on cycle invalidates in-flight approval. Older proposals with
+// no recorded grant are safely imported as drafts in the same transaction.
+export function guardPlanApproval(t: Team, start: number, version?: number) {
+  if (version !== undefined && version === planApprovalVersion(t)) return
+  for (const a of t.tasks.slice(start)) a.approved = false
+}
 export function live(c: Catalog, id?: string) {
   return need(
     c.sessions.find((r) => r.id === id && !r.archived && !r.child && r.wid),
@@ -63,7 +73,7 @@ export function notify(
   body: string,
   task = '',
   hop = 1,
-  refs?: string[],
+  { refs, replyMode, inReplyTo }: Pick<Job, 'refs' | 'replyMode' | 'inReplyTo'> = {},
 ) {
   if (!sid || from === sid || hop > limit(s, t, 'hops')) return
   const recipient = member(t, sid)
@@ -75,6 +85,8 @@ export function notify(
         j.tid === t.id &&
         j.sid === sid &&
         j.from === from &&
+        j.replyMode === replyMode &&
+        j.inReplyTo === inReplyTo &&
         j.task === task &&
         j.body === body &&
         JSON.stringify(j.refs) === JSON.stringify(refs),
@@ -84,6 +96,8 @@ export function notify(
   s.jobs.push({
     id: uid(),
     refs,
+    replyMode,
+    inReplyTo,
     tid: t.id,
     sid,
     from,
@@ -94,6 +108,36 @@ export function notify(
     phase: 'queued',
     run: '',
   })
+}
+
+export const readOnlyDelivery = (job?: Job) => job?.replyMode === 'receipt' || job?.replyMode === 'notice'
+
+// A dispatched turn settles when it ends. A later reply cannot resume its
+// task or replace an answer already returned to the original caller.
+export const canRequestReply = (s: State, t: Team, run?: string) => !run && limit(s, t, 'hops') >= 2
+
+export function deliveryAllowed(t: Team, j: Job, catalog?: Catalog) {
+  const granted = (sid: string) => {
+    const m = t.members.find((m) => m.sid === sid)
+    return (
+      !!m &&
+      m.level !== 'read' &&
+      (!catalog || catalog.sessions.some((r) => r.id === sid && !r.child && !r.archived && r.wid === m.wid))
+    )
+  }
+  return granted(j.sid) && (!j.replyMode || (t.mode !== 'manual' && granted(j.from)))
+}
+
+// A point-to-point question gets exactly one return trip. An explicit answer
+// sent via the tool supersedes the implicit answer from the assistant's final
+// message. Never interpret the body as a command, a destination or a grant.
+export function acceptReply(s: State, t: Team, j: Job, text: string) {
+  if (j.phase !== 'sent') return
+  j.phase = 'received'
+  if (j.replyMode === 'answered' || readOnlyDelivery(j) || !text.trim()) return
+  message(t, j.sid, text, j.from, j.task, j.hop)
+  if (j.replyMode === 'request' && !t.paused && deliveryAllowed(t, j))
+    notify(s, t, j.sid, j.from, text, j.task, j.hop + 1, { replyMode: 'receipt', inReplyTo: j.id })
 }
 export function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: string, notifyLeader = true) {
   a.phase = phase
@@ -170,12 +214,19 @@ export function refresh(s: State, now = Date.now()) {
         (ended ? '等待条件已满足' : '等待超时') +
         '\n' +
         matches.map((a) => a.title + ' ' + a.phase + ' ' + a.result.slice(0, 1000)).join('\n')
-      notify(s, t, 'system', w.sid, body, '', (w.hop ?? 0) + 1, w.ids)
+      notify(s, t, 'system', w.sid, body, '', (w.hop ?? 0) + 1, { refs: w.ids })
       return false
     })
   }
 }
-export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', hop = 0): string {
+export function applyCommand(
+  s: State,
+  c: Catalog,
+  q: Command,
+  actor = 'user',
+  hop = 0,
+  run?: string,
+): string {
   const owner = actor === 'user'
   const admin = () => need(owner, '仅工作区所有者可操作')
   if (q.revision !== undefined) need(q.revision === s.revision, '数据已更新，请刷新后重试')
@@ -258,10 +309,15 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
     return ''
   }
   const t = findTeam(s, q.team)
+  const inbox =
+    run && !owner
+      ? s.jobs.find((j) => j.run === run && j.tid === t.id && j.sid === actor && j.phase === 'sent')
+      : undefined
   const caller = owner ? undefined : member(t, actor)
   const manages = owner || caller?.level === 'manage'
   const manage = () => need(manages, '需要团队管理权限')
   if (!owner) {
+    need(!readOnlyDelivery(inbox), '本轮只接收消息，不能继续自动派发')
     need(!t.paused || q.action === 'report', '团队已暂停')
     need(live(c, actor).wid === caller?.wid, '工作区已改变')
     requireLevel(need(caller), 'chat')
@@ -347,11 +403,27 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       if (sid) worker(sid).level = 'manage'
       t.leader = sid
       break
-    case 'mode':
+    case 'autoApprovePlans':
       admin()
-      t.mode = need(q.mode)
-      need(t.leader || t.mode !== 'auto', '自主模式需要负责人')
+      need(q.revision !== undefined && q.flag !== undefined, '请先核对团队计划自动放行设置')
+      need(!q.flag || t.mode !== 'manual', '手动模式不能自动放行团队计划')
+      if (autoApproves(t) !== q.flag) t.planApprovalVersion = (t.planApprovalVersion ?? 0) + 1
+      t.autoApprovePlans = q.flag
       break
+    case 'mode': {
+      admin()
+      const mode = need(q.mode)
+      need(t.leader || mode !== 'auto', '自主模式需要负责人')
+      if (mode !== t.mode) {
+        delete t.autoApprovePlans
+        t.planApprovalVersion = (t.planApprovalVersion ?? 0) + 1
+      }
+      t.mode = mode
+      if (t.mode === 'manual')
+        for (const j of s.jobs)
+          if (j.tid === t.id && j.replyMode && j.phase === 'queued') j.phase = 'cancelled'
+      break
+    }
     case 'template':
       admin()
       s.templates.push({
@@ -387,7 +459,10 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       else t.members.push(m)
       if (level === 'read') {
         t.waits = t.waits.filter((w) => w.sid !== sid)
-        s.jobs = s.jobs.filter((j) => j.tid !== t.id || j.sid !== sid || j.phase !== 'queued')
+        s.jobs = s.jobs.filter(
+          (j) =>
+            j.tid !== t.id || j.phase !== 'queued' || (j.sid !== sid && (!j.replyMode || j.from !== sid)),
+        )
       }
       break
     }
@@ -431,7 +506,7 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
         note: '',
         result: '',
         proof: '',
-        approved: t.mode === 'auto' || (owner && !!q.flag),
+        approved: autoApproves(t) || (owner && !!q.flag),
         expect: q.proof ?? '',
         attempt: 0,
         hop: owner ? 0 : hop + 1,
@@ -451,6 +526,8 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       const a = task()
       if (a.vacancy) admin()
       need(['blocked', 'ready', 'failed'].includes(a.phase), '已开始的任务不能改派')
+      const reassigned = !!sid && sid !== a.sid
+      const changedDeps = q.deps && JSON.stringify(q.deps) !== JSON.stringify(a.deps)
       if (sid) {
         worker(sid)
         need(sid !== a.reviewer, '负责人不能自审')
@@ -459,7 +536,8 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
       }
       if (q.deps) a.deps = q.deps
       need(!hasCycle(t.tasks), '依赖不能成环')
-      a.approved = t.mode === 'auto' || (owner && !!q.flag && a.approved)
+      if (reassigned || changedDeps)
+        a.approved = (autoApproves(t) && (reassigned || a.approved)) || (owner && !!q.flag && a.approved)
       break
     }
     case 'priority':
@@ -478,8 +556,13 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
           a.run = a.proof = ''
           a.description += '\n修改意见：' + (q.text ?? '请复核并修正')
           a.result = ''
-          a.approved = t.mode === 'auto'
-          settle(s, t, a, 'ready', '验收驳回')
+          // Attempt 1 is the initial run. Gate automatic rework using the same
+          // budget as retry, while preserving an explicit owner's decision.
+          const automatic = autoApproves(t)
+          const exhausted = !owner && automatic && a.attempt > limit(s, t, 'retries')
+          a.approved = automatic && !exhausted
+          if (exhausted) settle(s, t, a, 'failed', '验收驳回，已达自动重试上限，请核对后手动重试')
+          else settle(s, t, a, 'ready', '验收驳回')
         }
       } else {
         admin()
@@ -541,12 +624,25 @@ export function applyCommand(s: State, c: Catalog, q: Command, actor = 'user', h
           sid === '*' ? t.members.filter((m) => m.level !== 'read' && m.sid !== actor) : [member(t, sid)]
         need(sid !== actor, '不能唤醒自己')
         if (sid === '*') manage()
-        for (const m of targets) notify(s, t, actor, m.sid, body, q.task, next)
+        const answering = inbox?.from === sid && !!inbox.replyMode
+        if (answering) need(inbox.replyMode === 'request', '本轮已经答复过该成员')
+        let replyMode: Job['replyMode']
+        if (answering) replyMode = 'receipt'
+        else if (!owner && (run || sid !== '*')) replyMode = canRequestReply(s, t, run) ? 'request' : 'notice'
+        for (const m of targets) {
+          need(live(c, m.sid).wid === m.wid, '接收成员目录已改变')
+          notify(s, t, actor, m.sid, body, q.task, next, {
+            replyMode,
+            inReplyTo: answering ? inbox.id : undefined,
+          })
+        }
+        if (answering) inbox.replyMode = 'answered'
       }
       message(t, actor, body, sid, q.task, next)
       break
     }
     case 'wait': {
+      need(!run || (inbox && !inbox.replyMode), '任务执行和答复期间不能挂起等待，请完成本轮工作')
       need(owner || hop < limit(s, t, 'hops'), '等待已达到自动唤醒上限')
       const target = owner ? id() : actor
       requireLevel(member(t, target), 'chat')

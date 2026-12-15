@@ -24,7 +24,9 @@ const codex = (spawn: boolean) =>
       senderThreadId: binding,
       receiverThreadIds: [id],
       prompt: spawn ? 'Check the contract' : null,
-      agentsStates: { [id]: { status: spawn ? 'pendingInit' : 'completed', message: spawn ? null : 'Verified' } },
+      agentsStates: {
+        [id]: { status: spawn ? 'pendingInit' : 'completed', message: spawn ? null : 'Verified' },
+      },
     },
   })
 const oc = (parentSessionId = binding, child = id) =>
@@ -94,6 +96,15 @@ test('Pi startup and Claude status notices do not become cross-workspace task re
     ]),
     'answer',
   )
-  assert.equal(deliveryText([v("> **Warning:** Auto mode's built-in safety check ..."), v('a'), v('b')]), 'a\nb')
+  assert.equal(
+    deliveryText([v("> **Warning:** Auto mode's built-in safety check ..."), v('a'), v('b')]),
+    'a\nb',
+  )
   assert.equal(deliveryText([v('pi version information')]), 'pi version information')
+  assert.equal(
+    deliveryText([
+      v('pi v1.10.0\n---\n\n## Context\n- /private/AGENTS.md\n\n## Skills\n- /private/paths\nOK'),
+    ]),
+    'OK',
+  )
 })

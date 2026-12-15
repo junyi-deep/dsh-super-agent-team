@@ -138,6 +138,69 @@ test('confirmed missing member never dispatches before dependencies and the plan
   refresh(d)
   assert.equal(d.jobs.filter((j) => j.sid === 'lead').length, 1)
 })
+test('chat receipts reflect the imported steps when approval changes during planning', async () => {
+  for (const [mode, initial, final] of [
+    ['plan', true, true],
+    ['auto', false, false],
+    ['plan', false, true],
+    ['auto', true, false],
+  ] as const) {
+    const { e, create } = setup()
+    const team = create(mode).id
+    await e.command({ action: 'autoApprovePlans', team, flag: initial, revision: 0 })
+    const p = await e.prepare('lead', 'review')
+    await e.command({ action: 'autoApprovePlans', team, flag: final, revision: 1 })
+    await e.complete(p, output('1. 页面 | W2 | - | 测试'))
+    const data = (await e.snapshot()).data
+    assert.equal(data.teams[0]!.tasks[0]!.approved, initial && final)
+    assert.equal(!!next(data, new Set()), initial && final)
+    assert.match(e.planResult(team, p).note, initial && final ? /已安排/ : /待确认/)
+    await e.close()
+  }
+})
+test('automatic plan approval preserves separate vacancy, scope, final acceptance and rework decisions', async () => {
+  const { s, c, create, e } = setup()
+  const t = create('plan')
+  const set = { action: 'autoApprovePlans', team: t.id, flag: true, revision: 0 } as const
+  applyCommand(s, c, set)
+  const p = prepareChat(s, c, 'lead', 'large')
+  commitChat(
+    s,
+    c,
+    p,
+    Array.from({ length: 9 }, (_, i) => i + 1 + '. 【交付' + i + '】测试 | W2 | - | 测试').join('\n'),
+  )
+  assert.equal(
+    t.tasks.every((a) => a.approved),
+    true,
+  )
+  assert.equal(next(s, new Set()), undefined)
+  assert.match(e.planResult(t.id, p).note, /待确认/)
+  const mission = t.tasks[0]!.mission
+  applyCommand(s, c, { action: 'confirmScope', team: t.id, mission, revision: 0 })
+  assert.ok(next(s, new Set()))
+  for (const a of t.tasks) a.phase = 'done'
+  assert.ok(!t.missions?.[0]?.accepted)
+  const unfilled = prepareChat(s, c, 'lead', 'vacancy')
+  commitChat(s, c, unfilled, '1. 验证 | +pi:检查 | - | 测试')
+  assert.equal(t.tasks.at(-1)?.phase, 'blocked')
+  assert.match(e.planResult(t.id, unfilled).note, /待补齐/)
+  applyCommand(s, c, { ...set, flag: false })
+  applyCommand(s, c, { action: 'rework', team: t.id, mission, revision: 0, task: t.tasks[0]!.id })
+  assert.equal(t.tasks[0]!.approved, false)
+  await e.close()
+})
+test('switching approval off and back on cannot release an earlier chat plan', async () => {
+  const { create, e } = setup()
+  const team = create('auto').id
+  const p = await e.prepare('lead', 'test')
+  await e.command({ action: 'autoApprovePlans', team, flag: false, revision: 0 })
+  await e.command({ action: 'autoApprovePlans', team, flag: true, revision: 1 })
+  await e.complete(p, output('1. 测试 | W2 | - | 验收'))
+  assert.match(e.planResult(team, p).note, /待确认/)
+  assert.equal(next((await e.snapshot()).data, new Set()), undefined)
+  await e.close()
+})
 test('malformed or stale plan cannot import a prefix, invoke tools or increase authorization', async () => {
   const { create, e, c } = setup(),
     t = create()
