@@ -1,3 +1,4 @@
+import { type AssignmentScope } from './missions.ts';
 import { quotaUntil } from './workflow.ts';
 import { type ChatPlan } from './chat.ts';
 import type { Host, Output } from './runtime.ts';
@@ -85,6 +86,10 @@ export declare class Engine {
                 title: string;
                 request: string;
                 created: number;
+                source?: {
+                    sid: string;
+                    key: string;
+                } | undefined;
                 hold?: boolean | undefined;
                 holdReason?: "approval-timeout" | undefined;
                 accepted?: boolean | undefined;
@@ -179,7 +184,7 @@ export declare class Engine {
             }[];
         }[];
     }>;
-    command(q: Command, actor?: string): Promise<Result>;
+    command(q: Command, actor?: string, scope?: AssignmentScope): Promise<Result>;
     private deliver;
     private finish;
     tick(): Promise<void>;

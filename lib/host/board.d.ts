@@ -8,6 +8,10 @@ export declare const findTeam: (s: State, id?: string) => {
         title: string;
         request: string;
         created: number;
+        source?: {
+            sid: string;
+            key: string;
+        } | undefined;
         hold?: boolean | undefined;
         holdReason?: "approval-timeout" | undefined;
         accepted?: boolean | undefined;

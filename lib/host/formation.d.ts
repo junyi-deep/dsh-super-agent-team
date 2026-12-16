@@ -32,7 +32,7 @@ export interface Slot {
     engine: Engine;
 }
 export declare const slotKey: (slot: Slot) => string;
-export declare function allowedProviders(lead: Row, team: Team | undefined, policy: Policy, fallback?: {
+export declare function allowedProviders(lead: Row, team: Team | undefined, policy: Policy, providers: Catalog['providers'], fallback?: {
     provider: string;
     model: string;
 }): {

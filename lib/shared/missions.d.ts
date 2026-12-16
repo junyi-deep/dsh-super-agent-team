@@ -52,6 +52,10 @@ export declare function missionsOf(team: Team): {
     title: string;
     request: string;
     created: number;
+    source?: {
+        sid: string;
+        key: string;
+    } | undefined;
     hold?: boolean | undefined;
     holdReason?: "approval-timeout" | undefined;
     accepted?: boolean | undefined;
@@ -143,6 +147,7 @@ export declare function missionsOf(team: Team): {
         expect: string;
         run: string;
     }[];
+    completedSteps: number;
     ready: boolean;
     status: string;
     rank: number;

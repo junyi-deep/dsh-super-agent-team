@@ -94,6 +94,10 @@ export declare const state: z.ZodObject<{
             title: z.ZodString;
             request: z.ZodString;
             created: z.ZodNumber;
+            source: z.ZodOptional<z.ZodObject<{
+                sid: z.ZodString;
+                key: z.ZodString;
+            }, z.core.$strip>>;
             hold: z.ZodOptional<z.ZodBoolean>;
             holdReason: z.ZodOptional<z.ZodLiteral<"approval-timeout">>;
             accepted: z.ZodOptional<z.ZodBoolean>;
@@ -439,6 +443,7 @@ export type Child = z.infer<typeof child>;
 export declare const result: z.ZodObject<{
     ok: z.ZodBoolean;
     note: z.ZodString;
+    retryDraft: z.ZodOptional<z.ZodString>;
     id: z.ZodOptional<z.ZodString>;
     models: z.ZodOptional<z.ZodArray<z.ZodString>>;
     children: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -544,6 +549,10 @@ export declare const snapshot: z.ZodObject<{
                 title: z.ZodString;
                 request: z.ZodString;
                 created: z.ZodNumber;
+                source: z.ZodOptional<z.ZodObject<{
+                    sid: z.ZodString;
+                    key: z.ZodString;
+                }, z.core.$strip>>;
                 hold: z.ZodOptional<z.ZodBoolean>;
                 holdReason: z.ZodOptional<z.ZodLiteral<"approval-timeout">>;
                 accepted: z.ZodOptional<z.ZodBoolean>;

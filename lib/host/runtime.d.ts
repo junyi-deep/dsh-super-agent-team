@@ -12,6 +12,7 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 export interface Output {
     quotaUntil?: number;
+    failureHint?: string;
     status: 'completed' | 'failed' | 'unknown' | 'cancelled';
     text: string;
     tokens: number;

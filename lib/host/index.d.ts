@@ -32,7 +32,7 @@ declare class TeamService extends TypertRemoteService {
     private parallelRuns;
     private threadsService;
     private notices;
-    constructor(ctx: Context, engine: Engine, histories: SessionHistory, parallelRuns: Parallel, threadsService: Threads, notices: Map<string, Promise<Result>>);
+    constructor(ctx: Context, engine: Engine, histories: SessionHistory, parallelRuns: Parallel, threadsService: Threads, notices: Map<string, Promise<Result | null>>);
     private owner;
     history(request: HistoryRequest): Promise<{
         kind: "list";
@@ -200,6 +200,14 @@ declare class TeamService extends TypertRemoteService {
         found: boolean;
         path: string | undefined;
     }[]>;
+    claudeUsage({ sid }: {
+        sid: string;
+    }): Promise<{
+        input: number;
+        read: number;
+        write: number;
+        output: number;
+    } | null>;
     commandPreview({ sid, provider }: {
         sid: string;
         provider: string;
@@ -325,6 +333,10 @@ declare class TeamService extends TypertRemoteService {
                     title: string;
                     request: string;
                     created: number;
+                    source?: {
+                        sid: string;
+                        key: string;
+                    } | undefined;
                     hold?: boolean | undefined;
                     holdReason?: "approval-timeout" | undefined;
                     accepted?: boolean | undefined;

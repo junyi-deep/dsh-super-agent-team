@@ -30,7 +30,17 @@ declare const commandPreview: z.ZodArray<z.ZodObject<{
     }>;
 }, z.core.$strict>>;
 export type LocalCommand = z.infer<typeof commandPreview>[number];
+declare const claudeUsage: z.ZodObject<{
+    input: z.ZodNumber;
+    read: z.ZodNumber;
+    write: z.ZodNumber;
+    output: z.ZodNumber;
+}, z.core.$strict>;
+export type ClaudeUsage = z.infer<typeof claudeUsage>;
 export interface TeamRemote {
+    claudeUsage(input: {
+        sid: string;
+    }, signal?: AbortSignal): Promise<RemoteResult<ClaudeUsage | null>>;
     threads(input: ThreadsRequest, signal?: AbortSignal): Promise<RemoteResult<ThreadsResult>>;
     parallel(input: ParallelRequest, signal?: AbortSignal): Promise<RemoteResult<ParallelResult>>;
     workflow(input: WorkflowRequest, signal?: AbortSignal): Promise<RemoteResult<WorkflowResult>>;
@@ -59,6 +69,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         'superAgentTeam/workflow': TeamRemote['workflow'];
         'superAgentTeam/history': TeamRemote['history'];
         'superAgentTeam/commandPreview': TeamRemote['commandPreview'];
+        'superAgentTeam/claudeUsage': TeamRemote['claudeUsage'];
         'superAgentTeam/setDefault': TeamRemote['setDefault'];
         'superAgentTeam/scanAgents': TeamRemote['scanAgents'];
         'superAgentTeam/hostVersion': TeamRemote['hostVersion'];

@@ -1,5 +1,6 @@
 import { type Slot } from './formation.ts';
-import { type State, type Catalog, type Team } from '../shared/schema.ts';
+import { type State, type Catalog, type Result, type Team } from '../shared/schema.ts';
+import type { Output } from './runtime.ts';
 export declare function chatGoal(source: {
     kind: string;
     principal?: {
@@ -51,6 +52,8 @@ export declare function prepareChat(s: State, c: Catalog, sid: string, goal: str
     prompt: string;
 };
 export type ChatPlan = ReturnType<typeof prepareChat>;
+export declare function failedPlanNotice(plan: ChatPlan, out?: Output, draft?: string): Result;
+export declare function continuationNotice(previous: Result | null, input: string): Result | null;
 export declare function parseRows(p: ChatPlan, reply: string): {
     unit: string | undefined;
     title: string;
@@ -80,6 +83,10 @@ export declare function openChat(s: State, c: Catalog, p: ChatPlan, rows?: Retur
         title: string;
         request: string;
         created: number;
+        source?: {
+            sid: string;
+            key: string;
+        } | undefined;
         hold?: boolean | undefined;
         holdReason?: "approval-timeout" | undefined;
         accepted?: boolean | undefined;
