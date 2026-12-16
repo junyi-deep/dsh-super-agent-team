@@ -1,5 +1,5 @@
 import { missionsOf } from '../src/shared/missions.ts'
-import { record } from '../src/host/missions.ts'
+import { assignmentScope, record } from '../src/host/missions.ts'
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { applyCommand, findTeam, next, refresh } from '../src/host/board.ts'
@@ -54,6 +54,49 @@ function setup() {
 const three =
   '1. 页面 | W2 | - | 返回前端结果\n2. 接口 | W3 | - | 返回后端结果\n3. 独立验收 | +pi:验收 | 1,2 | 核对交付'
 const output = (text: string) => ({ status: 'completed' as const, tokens: 4, proof: '', text })
+test('parallel tool assignments share a goal root and need only one final acceptance', async () => {
+  const { create, e } = setup()
+  const team = create().id
+  const scope = assignmentScope([
+    { type: 'goal/change', data: { goal: { id: 'g', phase: 'active', objective: '项目：具体描述' } } },
+    { type: 'turn/start', data: { turn: 5 } },
+  ])
+  assert.deepEqual(scope, { key: 'goal:g', title: '项目' })
+  const q = { action: 'task', team, title: '调研', sid: 'front', unit: 'phase0-research' } as const
+  await Promise.all(
+    ['front', 'api', 'front'].map((sid, i) => e.command({ ...q, title: '调研' + i, sid }, 'lead', scope)),
+  )
+  const t = findTeam(state.parse((await e.snapshot()).data), team)
+  assert.equal(t.missions?.length, 1)
+  assert.equal(t.tasks.length, 3)
+  t.tasks[0]!.phase = 'done'
+  const root = missionsOf(t)[0]!
+  assert.equal(root.completedSteps, 1)
+  assert.equal(root.steps.length, 3)
+  assert.equal(root.units.length, 1)
+  assert.equal(root.ready, false)
+  for (const a of t.tasks) a.phase = 'done'
+  assert.deepEqual(
+    missionsOf(t).map((r) => r.status),
+    ['待终验'],
+  )
+  const other = { key: 'goal:h', title: '另一项目' }
+  await e.command(q, 'lead', other)
+  await e.command({ ...q, mission: root.id }, 'lead', other)
+  await e.command(q, 'user', scope)
+  const roots = missionsOf(findTeam((await e.snapshot()).data, team))
+  assert.equal(roots.length, 3)
+  assert.equal(roots.find((r) => r.id === root.id)?.steps.length, 4)
+})
+test('a closed goal does not capture a new turn and finished turns are not reused', () => {
+  const events = [
+    { type: 'goal/change', data: { goal: { id: 'g', phase: 'active' } } },
+    { type: 'goal/change', data: { goal: null } },
+    { type: 'turn/start', data: { turn: 6 } },
+  ]
+  assert.equal(assignmentScope(events)?.key, 'turn:6')
+  assert.equal(assignmentScope([...events, { type: 'turn/end', data: { turn: 6 } }]), undefined)
+})
 test('only direct owner requests opt into conversation orchestration', () => {
   const u = { kind: 'user' }
   assert.equal(chatGoal(u, '编排：实现登录'), '实现登录')

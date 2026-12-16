@@ -1,5 +1,6 @@
 import { Action } from './action.tsx'
 const paths = {
+  preview: 'M2 12Q6 5 12 5T22 12Q18 19 12 19T2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z',
   back: 'M20 12H4m6-6-6 6 6 6',
   link: 'M10 14a5 5 0 0 0 7.1 0l3-3a5 5 0 0 0-7-7l-1.8 1.8M14 10a5 5 0 0 0-7.1 0l-3 3a5 5 0 0 0 7 7l1.8-1.8',
   plan: 'M4 19l11-11 3 3L7 22zM13 10l3 3M6 3v6M3 6h6m10-4v5m-2.5-2.5h5M18 16v5m-2.5-2.5h5',

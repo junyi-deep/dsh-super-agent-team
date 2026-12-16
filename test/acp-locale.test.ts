@@ -37,14 +37,46 @@ test('legacy modes and select options use identical labels without rewriting ACP
   assert.equal(zh.pendingModeId, 'acceptEdits')
   assert.deepEqual(
     zh.modes?.map((m) => m.name),
-    ['手动确认', '自动接受编辑', '规划', '自动判断', '跳过权限确认'],
+    ['手动确认', '自动接受编辑', '规划', '自动判断', '跳过内核确认'],
   )
-  assert.equal(zh.modes?.at(-1)?.description, '自动允许所有权限请求')
+  assert.match(zh.modes?.at(-1)?.description ?? '', /内核工具.*DSH 工具仍按宿主策略审批/)
   assert.deepEqual(
     mode.options,
     zh.modes?.map(({ id, ...entry }) => ({ ...entry, value: id })),
   )
   assert.deepEqual(snapshot, before)
+})
+
+test('Ultracode shows next-turn choices without changing current values or unlocking a busy session', () => {
+  for (const editable of [true, false]) {
+    const translated = chineseAcpControls({
+      ...snapshot,
+      editable,
+      configOptions: [
+        {
+          id: 'ultracode',
+          name: editable ? 'Ultracode' : 'Ultracode · Next: On',
+          description: 'Dynamic workflows on every task, at any effort level',
+          type: 'select',
+          currentValue: 'off',
+          options: [
+            { value: 'on', name: 'On' },
+            { value: 'off', name: 'Off' },
+          ],
+        },
+      ],
+    })
+    const option = translated.configOptions![0]
+    assert.ok(option?.type === 'select')
+    assert.equal(translated.editable, editable)
+    assert.equal(option.name, editable ? '动态工作流' : '动态工作流 · 下轮开启')
+    assert.match(option.description ?? '', /按需调用子代理/)
+    assert.equal(option.currentValue, 'off')
+    assert.deepEqual(option.options, [
+      { value: 'on', name: '开启' },
+      { value: 'off', name: '关闭' },
+    ])
+  }
 })
 
 test('grouped modes, booleans and collaboration options preserve provider values and custom labels', () => {

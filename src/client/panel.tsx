@@ -438,8 +438,8 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
   const chosen = currentRoots.find((r) => r.id === scope)
   const focusedRoot = currentRoots.find((r) => r.steps.some((a) => a.id === focus))
   const scopeRoot = chosen
-  const total = currentRoots.reduce((n, r) => n + r.units.length, 0)
-  const done = currentRoots.reduce((n, r) => n + r.done, 0)
+  const total = currentRoots.reduce((n, r) => n + r.steps.length, 0)
+  const done = currentRoots.reduce((n, r) => n + r.completedSteps, 0)
   const canAssign = members.some((m) => m.level === 'work' || m.level === 'manage')
   const member = (id: string) => members.find((m) => m.sid === id)
   const who = (id: string) => participant(id, members, row, dir)
@@ -861,7 +861,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
             {t && (
               <small
                 className="sat-metrics"
-                title={modeNames[t.mode] + ' · 已完成 ' + done + '/' + total + ' 个子任务'}
+                title={modeNames[t.mode] + ' · 已完成 ' + done + '/' + total + ' 个步骤'}
               >
                 <span>{modeNames[t.mode]}</span>
                 {t.paused && (
@@ -1228,7 +1228,7 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
                         <MissionItem
                           key={root.id}
                           root={root}
-                          showProgress={roots.length > 1}
+                          showProgress={roots.length > 1 || root.steps.length > 1}
                           supplement={
                             t.leader === sid && !t.paused && t.mode !== 'manual'
                               ? () => begin({}, root.id)

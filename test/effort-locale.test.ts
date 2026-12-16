@@ -2,6 +2,30 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import { chineseEffortName, effortLabels } from '../src/client/effort-labels.ts'
+import { acpWarningRows } from '../src/client/model-warnings.ts'
+
+test('the native model menu hides only matching ACP failures, even with identical provider captions', () => {
+  const failure = { id: 'acp-custom', name: 'Local', message: 'offline' }
+  const failures = [failure, { ...failure, id: 'native' }]
+  const warning = (previousElementSibling?: Element) =>
+    ({
+      tagName: 'DIV',
+      childElementCount: 2,
+      firstElementChild: { tagName: 'SPAN', textContent: 'Local: offline' },
+      lastElementChild: { tagName: 'BUTTON' },
+      previousElementSibling,
+    }) as unknown as Element
+  const acp = warning()
+  const native = warning(acp)
+  const menu = { querySelector: () => ({ previousElementSibling: native }) } as unknown as Element
+  const t = (key: string, args?: Record<string, unknown>) => {
+    assert.equal(key, 'warning.groupLoad')
+    return args?.name + ': ' + args?.message
+  }
+  assert.deepEqual(acpWarningRows(menu, failures, t), [acp])
+  assert.deepEqual(acpWarningRows(menu, [], t), [])
+  assert.deepEqual(acpWarningRows(menu, [{ ...failure, message: 'changed' }], t), [])
+})
 
 const efforts = [
   { id: 'none', name: 'None' },

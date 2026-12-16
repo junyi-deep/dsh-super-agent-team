@@ -209,16 +209,22 @@ export function allowedProviders(
   lead: Row,
   team: Team | undefined,
   policy: Policy,
+  providers: Catalog['providers'],
   fallback?: { provider: string; model: string },
 ) {
   const preferred = team?.memberProvider || lead.provider || fallback?.provider
   const enabled = policy.engines.length ? policy.engines : preferred ? [engine(preferred)] : []
+  // Unknown ACP profiles are not native DSH providers. Never choose between
+  // different accounts by registry order.
+  const native = providers.filter((p) => !p.id.startsWith('acp-'))
+  const soleNative = native.length === 1 && policy.engines.includes('dsh') ? native[0]?.id : undefined
   return enabled
     .filter((e) => !policy.forbidden.includes(e))
     .flatMap((e) => {
       const provider =
-        [preferred, lead.provider, fallback?.provider].find((v) => v && engine(v) === e) ??
-        (e === 'dsh' ? undefined : 'acp-' + e)
+        [preferred, lead.provider, fallback?.provider].find(
+          (v) => v && (e === 'dsh' ? !v.startsWith('acp-') : engine(v) === e),
+        ) ?? (e === 'dsh' ? soleNative : 'acp-' + e)
       if (!provider) return []
       const model =
         provider === lead.provider ? lead.model : provider === fallback?.provider ? fallback.model : undefined
@@ -233,11 +239,11 @@ export function workerRequest(
   role: string,
 ): Command {
   need(models.length, '没有可用模型')
-  // The ACP catalog is not sorted by the user's default. Keep the native
-  // agent's current selection when it advertises several models.
+  // Match NativeHost.create's default for a native provider. ACP directories
+  // are not ordered by preference, so keep the agent's own current selection.
   const model =
     route.model ||
-    (models.length === 1
+    (route.engine === 'dsh' || models.length === 1
       ? models[0]
       : route.provider.startsWith('acp-')
         ? 'dsh-acp:current-config'

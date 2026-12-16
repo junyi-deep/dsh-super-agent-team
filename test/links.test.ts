@@ -1,12 +1,44 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { dependencyLayout, memberGraph, rosterLayout } from '../src/client/layout.ts'
+import { dependencyLayout, memberGraph, memberTopology, rosterLayout } from '../src/client/layout.ts'
 import { linkPreview, nodeMessage } from '../src/client/presentation.ts'
 
 const first = { id: 'api', sid: 'codex', phase: 'done', result: 'ready', created: 10, started: 14 } as const
 const last = { ...first, id: 'join', sid: 'pi', created: 11 }
 const sent = { from: 'codex', to: 'pi', id: 'm1', task: 'api', text: 'message', at: 20, hop: 1 }
 const receipt = { ...sent, from: 'system', to: '', text: 'delivered', at: 18 }
+test('parallel members connect to the leader without creating prerequisites or message pairs', () => {
+  const roster = ['lead', 'codex', 'pi', 'tester']
+  const tasks = [first, last].map((item) => ({ ...item, deps: [] }))
+  const { nodes, pairs } = memberGraph(tasks, new Set(), roster)
+  const entries = memberTopology(nodes.values(), 'lead', roster)
+  for (const vertical of [true, false]) {
+    const graph = dependencyLayout(entries, vertical)
+    assert.equal(graph.edges.length, 3)
+    assert.ok(graph.edges.every((e) => e.from === 'session:lead'))
+    const axis = vertical ? 'y' : 'x'
+    for (const edge of graph.edges)
+      assert.ok(graph.positions.get(edge.from)![axis] < graph.positions.get(edge.to)![axis])
+  }
+  assert.equal(pairs.size, 0)
+  assert.ok([...nodes.values(), ...tasks].every((n) => !n.deps.length))
+})
+test('membership does not reverse a real dependency or connect a vacancy', () => {
+  const { nodes, pairs } = memberGraph(
+    [
+      { ...first, deps: [] },
+      { ...last, deps: [first.id] },
+      { ...last, id: 'empty', sid: '', deps: [] },
+    ],
+    new Set(),
+  )
+  const entries = memberTopology(nodes.values(), 'pi', ['pi', 'codex'])
+  assert.deepEqual(
+    dependencyLayout(entries, true).edges.map(({ from, to }) => [from, to]),
+    [['session:codex', 'session:pi']],
+  )
+  assert.equal(pairs.get('session:codex')?.get('session:pi')?.length, 1)
+})
 test('link shows latest communication in either direction and rejects unrelated messages', () => {
   const latest = { ...sent, from: 'pi', to: 'codex', at: 21, task: 'join', text: 'reply' }
   const unrelated = [

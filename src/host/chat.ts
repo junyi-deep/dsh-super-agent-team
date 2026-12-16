@@ -16,8 +16,10 @@ import {
   type State,
   type Engine,
   type Catalog,
+  type Result,
   type Team,
 } from '../shared/schema.ts'
+import type { Output } from './runtime.ts'
 
 // Only a direct owner prompt may request a plan. Never scan transcripts,
 // assistant replies, ACP events, tool results, deferred messages or retries.
@@ -61,7 +63,7 @@ export function prepareChat(
   need(request && request.length <= 6000, '要求为空或超过 6000 字')
   need(!sessionPaused(s, sid), '请先恢复当前会话的队列')
   const { selected, allowed } = sessionAccess(s, c, team, r, policy)
-  const routes = policy.create ? allowedProviders(r, team, policy, fallback) : []
+  const routes = policy.create ? allowedProviders(r, team, policy, c.providers, fallback) : []
   const candidates = [
     ...(team?.members ?? [{ sid, wid: r.wid, role: '负责人', level: 'manage', instructions: '' }]),
     ...Array.from(selected).map((x) => ({
@@ -128,7 +130,7 @@ export function prepareChat(
     routes.length
       ? '本次授权自动补齐的内核为 ' +
         routes.map((x) => x.engine).join('、') +
-        '。缺人时优先用 +' +
+        '。每个角色必须保留用户指定的内核，即使该内核待补齐。未指定内核时优先用 +' +
         routes[0]!.engine +
         ':角色。'
       : '缺人时用 +内核名:角色，等待用户确认。',
@@ -165,6 +167,28 @@ export function prepareChat(
   }
 }
 export type ChatPlan = ReturnType<typeof prepareChat>
+
+export function failedPlanNotice(plan: ChatPlan, out?: Output, draft?: string): Result {
+  if (out?.failureHint)
+    return {
+      ok: false,
+      id: plan.tid,
+      note: (plan.setupOnly ? '编队未完成。' : '未派发任务。') + out.failureHint,
+      retryDraft: plan.setupOnly && draft && draft.length <= 6500 ? draft : undefined,
+    }
+  return {
+    ok: false,
+    id: plan.tid,
+    note: out?.status === 'completed' ? '计划未导入，请查看编排消息' : '规划未完成，没有派发新任务',
+  }
+}
+
+// A follow-up can ask the model to finish a table, but cannot renew a
+// previous grant. Offer the owner's draft for review without importing it.
+export function continuationNotice(previous: Result | null, input: string): Result | null {
+  if (!previous?.retryDraft || !/^(?:continue|继续)[。.!！]?$/i.test(input.trim())) return null
+  return { ...previous, note: '本轮仅对话，未重新编队。请核对上次结果后重发编队指令。' }
+}
 
 // Accept cosmetic Markdown wrappers from ACP without clipping invalid rows.
 export function parseRows(p: ChatPlan, reply: string) {
@@ -308,6 +332,7 @@ export function commitChat(
   const started = Date.now()
   const unfilled = new Set<string>()
   let unavailable = false
+  let missingNative = false
   for (const line of parsed) {
     const { worker, slot } = line
     const created = slot && filled.get(slotKey(slot))
@@ -350,6 +375,8 @@ export function commitChat(
     if (!sid && slot) {
       unfilled.add(slotKey(slot))
       if (p.routes.some((x) => x.engine === slot.engine)) unavailable = true
+      else if (slot.engine === 'dsh' && p.policy.create && p.policy.engines.includes('dsh'))
+        missingNative = true
     }
     if (p.setupOnly) continue
     const keys = line.deps === '-' ? [] : line.deps.split(/[,，]/).map((k) => k.trim())
@@ -385,8 +412,13 @@ export function commitChat(
         ? '待补齐 ' +
           [...unfilled].join('、') +
           '。' +
+          (missingNative ? '无法确定 DSH 提供商，请在团队设置中指定或在成员列表选择 DSH 模型。' : '') +
           (unavailable ? '未能自动创建会话，请检查内核连接及模型。' : '') +
-          (p.setupOnly ? '请在成员列表添加，或指定可用内核并授权自动补齐。' : '请在任务中确认分配。')
+          (p.setupOnly
+            ? p.policy.create
+              ? ''
+              : '请在成员列表添加，或重发指令并注明「缺员自动补齐」。'
+            : '请在任务中确认分配。')
         : '',
     ].join('')
     t.messages.push({ id: randomUUID(), from: 'system', to: 'user', text, at: t.chatAt, task: '', hop: 0 })

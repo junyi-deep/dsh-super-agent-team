@@ -27,7 +27,15 @@ const commandPreview = z.array(
   }),
 )
 export type LocalCommand = z.infer<typeof commandPreview>[number]
+const claudeUsage = z.strictObject({
+  input: z.number().int().nonnegative(),
+  read: z.number().int().nonnegative(),
+  write: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+})
+export type ClaudeUsage = z.infer<typeof claudeUsage>
 export interface TeamRemote {
+  claudeUsage(input: { sid: string }, signal?: AbortSignal): Promise<RemoteResult<ClaudeUsage | null>>
   threads(input: ThreadsRequest, signal?: AbortSignal): Promise<RemoteResult<ThreadsResult>>
   parallel(input: ParallelRequest, signal?: AbortSignal): Promise<RemoteResult<ParallelResult>>
   workflow(input: WorkflowRequest, signal?: AbortSignal): Promise<RemoteResult<WorkflowResult>>
@@ -54,6 +62,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'superAgentTeam/workflow': TeamRemote['workflow']
     'superAgentTeam/history': TeamRemote['history']
     'superAgentTeam/commandPreview': TeamRemote['commandPreview']
+    'superAgentTeam/claudeUsage': TeamRemote['claudeUsage']
     'superAgentTeam/setDefault': TeamRemote['setDefault']
     'superAgentTeam/scanAgents': TeamRemote['scanAgents']
     'superAgentTeam/hostVersion': TeamRemote['hostVersion']
@@ -90,6 +99,7 @@ export const contribution: TypertRemoteContribution = {
     method('parallel', parallelRequest, parallelResult),
     method('workflow', workflowRequest, workflowResult),
     method('history', historyRequest, historyResult),
+    method('claudeUsage', z.strictObject({ sid: z.string().min(1).max(256) }), claudeUsage.nullable()),
     method(
       'commandPreview',
       z.strictObject({

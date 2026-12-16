@@ -129,7 +129,7 @@ function project(roots: HistoryRoots, dir: unknown) {
   return roots.get(resolve(dir))
 }
 
-async function regular(path: string) {
+export async function regular(path: string) {
   const stat = await lstat(path)
   return stat.isFile() && stat.nlink === 1 && (await realpath(path)) === path ? stat : undefined
 }
@@ -137,7 +137,7 @@ async function regular(path: string) {
 // The host assembles all paths from its own conventional roots. Neither a
 // directory nor a filename is accepted over the RPC. Ignore oversized rows
 // (e.g. embedded images), and never allocate an entire rollout file.
-async function* records(path: string, limit: number) {
+export async function* records(path: string, limit: number) {
   const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK)
   try {
     const stat = await handle.stat()

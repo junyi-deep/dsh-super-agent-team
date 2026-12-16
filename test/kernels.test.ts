@@ -3,15 +3,26 @@ import { test } from 'node:test'
 import {
   scanHealth,
   connectionAction,
+  diagnostics,
   type Health,
   type HealthAdapter,
   agentRows,
   kernelName,
+  kernelChoices,
   routeFor,
   modelChoices,
   groupedModels,
   providerOption,
 } from '../src/client/kernels.ts'
+
+test('Claude sign-in diagnostics cover both CLI and API configuration', () => {
+  assert.match(
+    diagnostics({ id: 'claude', name: 'Claude Code', version: null, state: 'auth-required', probe: {} }).join(
+      ' ',
+    ),
+    /claude auth login.*API.*登录后重试/,
+  )
+})
 
 const groups = [
   { id: 'account', name: 'Account', models: [{ id: 'native', name: 'Native' }] },
@@ -36,6 +47,29 @@ test('kernel selection respects opaque provider ids, saved models and provider e
     reasoningEffort: 'high',
   })
   assert.equal(routeFor(groups, 'acp-custom', { provider: 'acp-custom', model: 'two' })?.model, 'two')
+})
+
+test('kernel picker omits failed and empty ACP routes but keeps native errors and reconnected agents', () => {
+  const missing = { id: 'acp-opencode', name: 'OpenCode', message: 'not found on PATH' }
+  const offline = { id: 'acp-custom', name: 'Local', message: 'disconnected' }
+  const failures = [missing, offline, { id: 'api', name: 'API', message: 'disconnected' }]
+  const rows = kernelChoices(
+    [groups[0]!, { id: 'acp-pi', name: 'Pi', models: [] }, { id: 'empty', name: 'Empty', models: [] }],
+    failures,
+  )
+  assert.deepEqual(
+    rows.map((row) => row.provider),
+    ['account', 'empty', 'api'],
+  )
+  assert.deepEqual(kernelChoices([], [missing, offline]), [])
+  assert.deepEqual(
+    kernelChoices(groups, [missing]).map((row) => row.provider),
+    ['account', 'acp-custom', 'acp-custom'],
+  )
+  assert.deepEqual(
+    failures.map((f) => f.id),
+    ['acp-opencode', 'acp-custom', 'api'],
+  )
 })
 
 test('settings distinguish unavailable, unconfigured and unknown agents and prefer the handshake version', () => {

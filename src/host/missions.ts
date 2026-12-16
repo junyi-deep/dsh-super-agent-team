@@ -2,6 +2,35 @@ import { randomUUID } from 'node:crypto'
 import { autoApproves, type Command, type Task, type State, type Team, type Job } from '../shared/schema.ts'
 import { unitsOf } from '../shared/missions.ts'
 
+export type AssignmentScope = { key: string; title: string }
+
+// Use the host's structured goal, or the current turn if there is no goal.
+// Unit names alone are not unique across projects or even across requests.
+export function assignmentScope(
+  events: readonly { type: string; data: unknown }[],
+): AssignmentScope | undefined {
+  const change = events.findLast((e) => e.type === 'goal/change')
+  const goal = (change?.data as { goal?: { id?: string; phase?: string; objective?: string } })?.goal
+  if (goal?.phase === 'active' && typeof goal.id === 'string' && goal.id && goal.id.length <= 240) {
+    const heading = typeof goal.objective === 'string' ? goal.objective.split(/[：。\r\n]/, 1)[0]?.trim() : ''
+    return { key: 'goal:' + goal.id, title: heading?.slice(0, 60) || '团队目标' }
+  }
+  const event = events.findLast((e) => e.type === 'turn/start' || e.type === 'turn/end')
+  const turn = (event?.data as { turn?: number })?.turn
+  if (event?.type === 'turn/start' && Number.isInteger(turn))
+    return { key: 'turn:' + turn, title: '第 ' + turn + ' 轮团队任务' }
+}
+
+export function assignmentMission(t: Team, sid: string, scope: AssignmentScope) {
+  const existing = t.missions?.find(
+    (m) => m.source?.sid === sid && m.source.key === scope.key && !m.archived && !m.accepted,
+  )
+  if (existing) return existing.id
+  const id = addMission(t, scope.title)
+  rootOf(t, id).source = { sid, key: scope.key }
+  return id
+}
+
 export function addMission(t: Team, request: string) {
   const root = {
     id: randomUUID(),

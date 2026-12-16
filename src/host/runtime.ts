@@ -19,6 +19,7 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 export interface Output {
   quotaUntil?: number
+  failureHint?: string
   status: 'completed' | 'failed' | 'unknown' | 'cancelled'
   text: string
   tokens: number
@@ -128,6 +129,19 @@ export function readTurn(events: readonly SessionEvent[], messageId: string): Ou
       if (e.data.reason.kind === 'error') {
         const until = quotaUntil(e.data.reason.error, e.time)
         if (until !== undefined) out.quotaUntil = until
+        // Only structured errors may describe dispatch. Never echo agent output
+        // or infer that an in-flight prompt is safe to repeat.
+        switch (e.data.reason.error.code) {
+          case 'ACP_CLAUDE_SIGN_IN_REQUIRED':
+            out.failureHint = 'Claude Code 未登录，消息未发送。请登录或配置 API 后重发。'
+            break
+          case 'ACP_AUTH_REQUIRED':
+            out.failureHint = '请先完成登录。如有「恢复选项」，请重新连接原会话并核对上次结果。'
+            break
+          case 'ACP_RECOVERY_REQUIRED':
+            out.failureHint = '请打开「恢复选项」，重新连接原会话并核对上次结果。'
+            break
+        }
       }
       out.status =
         e.data.reason.kind === 'completed'
@@ -138,7 +152,8 @@ export function readTurn(events: readonly SessionEvent[], messageId: string): Ou
       if (out.status !== 'completed') {
         out.proof = ''
         out.text =
-          out.status === 'cancelled' ? '原生会话已中止本轮操作。' : '原生回合执行失败，请查看原生对话。'
+          out.failureHint ??
+          (out.status === 'cancelled' ? '原生会话已中止本轮操作。' : '原生回合执行失败，请查看原生对话。')
       }
       break
     }

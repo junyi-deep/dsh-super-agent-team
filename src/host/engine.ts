@@ -1,4 +1,4 @@
-import { record } from './missions.ts'
+import { assignmentMission, record, type AssignmentScope } from './missions.ts'
 import { pauseQuota, quotaUntil, tickWorkflows, workflowDue } from './workflow.ts'
 import { incomingMessage, memberDirectory } from './communication.ts'
 import {
@@ -178,8 +178,8 @@ export class Engine {
     let out: Output | undefined
     try {
       out = await result
+      need(out.status === 'completed', out.failureHint ?? '规划回合未完成')
       let c = await this.catalog(true)
-      need(out.status === 'completed', '规划回合未完成')
       const rows = parseRows(p, out.text)
       const slots = new Map(
         rows.flatMap(({ slot }) => {
@@ -277,7 +277,7 @@ export class Engine {
       teams: teams.map((t) => ({ ...t, messages: t.messages.slice(-12) })),
     }
   }
-  async command(q: Command, actor = 'user'): Promise<Result> {
+  async command(q: Command, actor = 'user', scope?: AssignmentScope): Promise<Result> {
     const user = actor === 'user'
     const c = await this.catalog(true)
     const lease = this.leases.get(actor)
@@ -490,7 +490,13 @@ export class Engine {
             findTeam(s, q.team).tasks.some((a) => a.id === q.task && a.vacancy && a.phase === 'blocked'),
           '任务已变更',
         )
-      return applyCommand(s, c, q, actor, lease?.hop ?? 0, lease?.run)
+      // Choose the root inside the serialized draft so parallel tool calls
+      // from one goal see the root committed by the first call.
+      const request =
+        !user && q.action === 'task' && !q.mission && scope
+          ? { ...q, mission: assignmentMission(findTeam(s, q.team), actor, scope) }
+          : q
+      return applyCommand(s, c, request, actor, lease?.hop ?? 0, lease?.run)
     })
     if (!user && q.action === 'message' && q.sid && q.sid !== '*') {
       let note = '单向通知已入队，请继续完成本轮工作，勿等待回信'

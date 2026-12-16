@@ -40,6 +40,9 @@ function NativeTranscript({
       if (!el.clientHeight) return
       const following = lastHeight > 0 && el.scrollHeight - el.scrollTop - lastHeight < 4
       lastHeight = el.clientHeight
+      // Count the two reserved gutters toward the host's horizontal padding.
+      // Overlay scrollbars consume no layout width.
+      el.style.setProperty('--sat-gutter', (el.offsetWidth - el.clientWidth) / 2 + 'px')
       el.style.setProperty('--dsh-conversation-viewport-height', el.clientHeight + 'px')
       if (following) el.scrollTop = el.scrollHeight
     })

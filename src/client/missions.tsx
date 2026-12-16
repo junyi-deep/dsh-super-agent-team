@@ -55,10 +55,10 @@ export function MissionItem({
           <strong>{r.title}</strong>
           {showProgress && (
             <small>
-              {r.done}/{r.units.length}
+              {r.completedSteps}/{r.steps.length}
             </small>
           )}
-          <small className="sat-mission-state">{r.status}</small>
+          <small className="sat-mission-state">{r.status === '待终验' ? '主任务待终验' : r.status}</small>
         </Action>
         {!r.archived && <IconAction name="outline" label="在任务树中查看" onClick={locate} />}
         {(!legacy || !!pending) && (

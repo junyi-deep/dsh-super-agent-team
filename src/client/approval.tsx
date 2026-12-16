@@ -68,7 +68,8 @@ export function PlanApproval({
         </p>
         {providers.has('claude') && (
           <p>
-            <AgentIcon agent="claude" /> Claude Code 可手动确认、自动接受编辑、先规划或自动判断权限。选择「跳过权限确认」会直接允许操作。
+            <AgentIcon agent="claude" /> Claude Code 的「跳过内核确认」仅适用于 Claude 自身的工具。通过 DSH
+            运行 PowerShell 等工具时，超出会话权限的操作仍可能要求单独批准。
           </p>
         )}
         {providers.has('opencode') && (

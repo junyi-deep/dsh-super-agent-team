@@ -95,6 +95,7 @@ const team = z.object({
         title,
         request: z.string(),
         created: z.number(),
+        source: z.object({ sid: id, key: id }).optional(),
         hold: z.boolean().optional(),
         holdReason: z.literal('approval-timeout').optional(),
         accepted: z.boolean().optional(),
@@ -280,6 +281,7 @@ export type Child = z.infer<typeof child>
 export const result = z.object({
   ok: z.boolean(),
   note: z.string(),
+  retryDraft: z.string().max(6500).optional(),
   id: z.string().optional(),
   models: z.array(z.string()).optional(),
   children: z.array(child).optional(),

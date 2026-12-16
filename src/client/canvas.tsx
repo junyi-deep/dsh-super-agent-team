@@ -7,7 +7,7 @@ import { type Team, type Task, type Row, engine, names } from '../shared/schema.
 import { AgentIcon } from './icons.tsx'
 import { Glyph } from './glyph.tsx'
 import { actionable, nodeMessage, linkPreview, taskState } from './presentation.ts'
-import { card, dependencyLayout, memberGraph, rosterLayout } from './layout.ts'
+import { card, dependencyLayout, memberGraph, memberTopology, rosterLayout } from './layout.ts'
 
 type Props = {
   remote: TeamRemote
@@ -47,7 +47,8 @@ export function Canvas({
   const drag = useRef<{ id: number; x: number; y: number } | null>(null)
   const [hover, preview] = useState<{ from: string; to: string }>()
   const [expanded, reveal] = useState(new Set<string>())
-  const roster = includeRoster ? [team.leader, ...team.members.map((m) => m.sid)] : []
+  const members = team.members.map((m) => m.sid)
+  const roster = includeRoster ? [team.leader, ...members] : team.tasks.length ? [team.leader] : []
   const { nodes, pairs } = memberGraph(team.tasks, expanded, roster)
   const [folded, fold] = useState(new Set<string>())
   function toggleGroup(key: string) {
@@ -77,14 +78,12 @@ export function Canvas({
       (sid ? 23 + (folded.has('children:' + g.id) ? 0 : Math.min(4, children[sid]?.length ?? 0) * 29) : 0) +
       (expanded.has(g.id) ? 64 : 0)
   }
-  const topology = JSON.stringify(
-    Array.from(nodes.values(), ({ id, deps, height }) => ({ id, deps, height })),
-  )
+  const topology = JSON.stringify(memberTopology(nodes.values(), team.leader, members))
   const [across, down] = useMemo(() => {
-    const entries = JSON.parse(topology)
-    const arrange = pairs.size ? dependencyLayout : rosterLayout
+    const entries: ReturnType<typeof memberTopology> = JSON.parse(topology)
+    const arrange = entries.some((n) => n.deps.length) ? dependencyLayout : rosterLayout
     return [arrange(entries, false), arrange(entries, true)] as const
-  }, [topology, pairs.size])
+  }, [topology])
   const fit = (g: typeof across) => Math.min(1, size.w / g.width, (size.h - 48) / g.height)
   const vertical = direction ? direction === 'vertical' : size.w < 550 || fit(down) > fit(across) + 0.04
   const graph = vertical ? down : across
@@ -166,7 +165,7 @@ export function Canvas({
       className="sat-surface"
       ref={frame}
       role="region"
-      aria-label="任务依赖图"
+      aria-label="成员关系和任务依赖图"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && hover) {
@@ -219,7 +218,7 @@ export function Canvas({
               height={graph.height}
               className="sat-edges"
               role="group"
-              aria-label="任务依赖"
+              aria-label="实线表示主控与成员的关系，箭头表示任务依赖"
             >
               <defs>
                 <marker
@@ -242,8 +241,21 @@ export function Canvas({
                 </marker>
               </defs>
               {graph.edges.map((e, i) => {
+                const links = pairs.get(e.from)?.get(e.to)
+                if (!links) {
+                  const member = nodes.get(e.to)!
+                  return (
+                    <path
+                      key={e.from + ':' + e.to}
+                      d={e.path}
+                      className="sat-member-link"
+                      data-hot={active === e.to || member.tasks.some((a) => a.id === active) || undefined}
+                    >
+                      <title>{'主控成员 · ' + who(member.sid)}</title>
+                    </path>
+                  )
+                }
                 const { source: src, target: dst } = previews[i]!
-                const links = pairs.get(e.from)!.get(e.to)!
                 const hot = hover?.from === e.from && hover.to === e.to
                 const activeLink = hot || links.some((l) => l.source.id === active || l.target.id === active)
                 const running = links.some(
@@ -394,8 +406,18 @@ export function Canvas({
                       aria-pressed={shown}
                       onClick={toggleMessage}
                     >
-                      <Glyph name="消息" />
+                      <Glyph name="preview" />
                     </Action>
+                    {sid && r && !r.archived && (
+                      <Action
+                        className="sat-icon sat-open-session"
+                        aria-label={'打开 DSH 对话 · ' + label}
+                        title={'打开 DSH 对话 · ' + label}
+                        onClick={() => open(sid)}
+                      >
+                        <Glyph name="chat" />
+                      </Action>
+                    )}
                   </div>
                   {tasks.length ? (
                     groupButton(id, '任务', tasks.length)

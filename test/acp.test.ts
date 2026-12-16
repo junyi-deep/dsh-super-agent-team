@@ -8,6 +8,37 @@ import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 import { test } from 'node:test'
 import { launchAgent, seedAgents } from '../src/host/acp-defaults.ts'
 
+const { claudeSignedOut } = await import(new URL('../scripts/acp-command-bridge.mjs', import.meta.url).href)
+
+test('only an explicit signed-out Claude status blocks the advertised model route', async () => {
+  const signal = new AbortController().signal
+  let state = 'unauthenticated'
+  let calls = 0
+  const connection = {
+    agentInfo: { name: '@agentclientprotocol/claude-agent-acp' },
+    agentCapabilities: { auth: { status: {} } },
+    rpc(method: string, send: (agent: unknown) => unknown, options: { signal: AbortSignal }, ms: number) {
+      assert.equal(method, 'auth/status')
+      assert.equal(options.signal, signal)
+      assert.ok(ms > 0 && ms < 10000)
+      return send({
+        request(name: string, params: unknown) {
+          calls++
+          assert.equal(name, method)
+          assert.deepEqual(params, {})
+          return { state }
+        },
+      })
+    },
+  }
+  assert.equal(await claudeSignedOut({ ...connection, agentInfo: { name: 'other' } }, signal), false)
+  assert.equal(await claudeSignedOut({ ...connection, agentCapabilities: {} }, signal), false)
+  assert.equal(calls, 0)
+  assert.equal(await claudeSignedOut(connection, signal), true)
+  for (state of ['unknown', 'authenticated']) assert.equal(await claudeSignedOut(connection, signal), false)
+  assert.equal(calls, 3)
+})
+
 test('the first profile edit seeds four editable agents without touching other settings', () => {
   const current = Object.freeze({ aiApproval: false })
   const seeded = seedAgents(current)

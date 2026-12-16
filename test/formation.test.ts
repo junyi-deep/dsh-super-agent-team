@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { chatGoal, prepareChat } from '../src/host/chat.ts'
+import { chatGoal, continuationNotice, failedPlanNotice, prepareChat } from '../src/host/chat.ts'
+import { readTurn } from '../src/host/runtime.ts'
 import { applyCommand, findTeam, next } from '../src/host/board.ts'
 import { Engine } from '../src/host/engine.ts'
 import { fresh, type Row, type Catalog, type Command } from '../src/shared/schema.ts'
@@ -22,7 +23,7 @@ function row(id: string, extra: Partial<Row> = {}): Row {
     ...extra,
   }
 }
-function setup() {
+function setup(native?: { provider: string; model: string }) {
   const s = fresh()
   const c: Catalog = {
     sessions: [row('lead'), row('前端'), row('review', { provider: 'acp-pi' })],
@@ -34,11 +35,16 @@ function setup() {
   }
   const created: Command[] = []
   const sent: string[] = []
+  const catalogs: Record<string, string[]> = {
+    'acp-claude': ['claude-m'],
+    'acp-pi': ['pi-a', 'pi-b'],
+    'kimi-coding': ['k3', 'kimi-for-coding'],
+  }
   const e = new Engine(
     {
       catalog: async () => c,
-      models: async (provider) =>
-        provider === 'acp-claude' ? ['claude-m'] : provider === 'acp-pi' ? ['pi-a', 'pi-b'] : [],
+      ...(native ? { defaultModel: () => native } : {}),
+      models: async (provider) => catalogs[provider] ?? (native?.provider === provider ? [native.model] : []),
       create: async (q) => {
         created.push(q)
         const id = 'new-' + created.length
@@ -60,6 +66,91 @@ function setup() {
   const prepare = (input: string) => e.prepare('lead', chatGoal(owner, input)!)
   return { s, c, e, created, sent, prepare }
 }
+
+const request =
+  '只编队：leader(1个，本会话)，前端开发（2个，claude code 内核），后端开发（1个，claude code 内核），测试（1个，DSH内核）'
+const roster = out(
+  [
+    '| 角色 | 执行会话 | 依赖 | 职责 |',
+    '| --- | --- | --- | --- |',
+    '| 1. 前端开发一 | +claude:前端开发一 | - | 前端页面与交互开发 |',
+    '| 2. 前端开发二 | +claude:前端开发二 | - | 前端组件与样式开发 |',
+    '| 3. 后端开发 | +claude:后端开发 | - | 后端接口与逻辑开发 |',
+    '| 4. 测试 | +dsh:测试 | - | 测试执行与质量验证 |',
+  ].join('\n'),
+)
+
+test('Claude auth failure offers only an editable draft, never grants a continuation authority', async () => {
+  for (const [code, hint] of [
+    ['ACP_CLAUDE_SIGN_IN_REQUIRED', /未发送/],
+    ['ACP_AUTH_REQUIRED', /登录/],
+    ['ACP_RECOVERY_REQUIRED', /重新连接原会话/],
+  ] as const) {
+    const { e, created, sent, prepare } = setup()
+    const plan = await prepare(request)
+    const failed = readTurn(
+      [
+        { type: 'user/message', data: { id: 'm' } },
+        { type: 'turn/end', data: { reason: { kind: 'error', error: { code, message: 'private' } } } },
+      ] as unknown as Parameters<typeof readTurn>[0],
+      'm',
+    )
+    assert.doesNotMatch(failed.text, /private/)
+    await assert.rejects(e.complete(plan, failed), hint)
+    const notice = failedPlanNotice(plan, failed, request)
+    assert.match(notice.note, hint)
+    assert.equal(continuationNotice(notice, '你好'), null)
+    assert.equal(continuationNotice(failedPlanNotice(plan, failed), 'continue'), null)
+    for (const text of ['continue', '继续']) {
+      assert.equal(chatGoal(owner, text), undefined)
+      const followup = continuationNotice(notice, text)!
+      assert.match(followup.note, /未重新编队/)
+      assert.equal(followup.retryDraft, request)
+    }
+    assert.equal((await e.snapshot()).data.teams.length, 0)
+    const retry = await prepare(notice.retryDraft!)
+    const id = await e.complete(retry, roster)
+    assert.match(e.planResult(id, retry).note, /现有 1 名成员.*待补齐.*缺员自动补齐/)
+    assert.equal(created.length + sent.length, 0)
+  }
+})
+
+test('explicit setup fills three Claude seats and only a configured native DSH seat', async () => {
+  for (const native of [undefined, { provider: 'account', model: 'native' }]) {
+    const { e, created, sent, prepare } = setup(native)
+    const plan = await prepare(request.replace('只编队：', '只编队：缺员自动补齐，'))
+    const id = await e.complete(plan, roster)
+    const result = e.planResult(id, plan)
+    const team = findTeam((await e.snapshot()).data, id)
+    assert.equal(team.members.length, native ? 5 : 4)
+    assert.equal(result.ok, !!native)
+    if (!native) assert.match(result.note, /待补齐 dsh:测试.*DSH 模型/)
+    assert.deepEqual(
+      created.map((q) => q.provider),
+      ['acp-claude', 'acp-claude', 'acp-claude', ...(native ? ['account'] : [])],
+    )
+    assert.equal(team.tasks.length + sent.length, 0)
+  }
+})
+
+test('a Claude default can fill a native tester from the sole DSH provider, including an existing team', async () => {
+  const { e, created, c, prepare, sent } = setup({ provider: 'acp-claude', model: 'claude-m' })
+  const plan = await prepare(request.replace('只编队：', '只编队：缺员自动补齐，'))
+  const id = await e.complete(plan, roster)
+  assert.equal(created.length, 3)
+  c.providers.push({ id: 'acp-custom', name: 'Custom' }, { id: 'kimi-coding', name: 'Kimi' })
+  const fill = await prepare('只编队：缺员自动补齐，保留现有成员，只增加 1 名 DSH 内核测试')
+  assert.equal(fill.tid, id)
+  await e.complete(fill, out('1. 测试 | +dsh:测试 | - | 测试'))
+  assert.equal(created.length, 4)
+  assert.equal(created[3]?.provider, 'kimi-coding')
+  assert.equal(created[3]?.model, 'k3')
+  assert.equal(findTeam((await e.snapshot()).data, id).members.length, 5)
+  assert.equal(sent.length, 0)
+  assert.equal((await prepare('只编队：DSH 测试')).routes.length, 0)
+  c.providers.push({ id: 'other', name: 'Other' })
+  assert.equal((await prepare('只编队：缺员自动补齐，DSH 测试')).routes.length, 0)
+})
 
 test('only deliberate owner requests enter formation, including natural setup-only phrasing', async () => {
   const { prepare } = setup()

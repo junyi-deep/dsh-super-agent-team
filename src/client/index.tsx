@@ -1,4 +1,6 @@
 import { installThreads } from './threads.tsx'
+import { ClaudeUsagePanel } from './claude-usage.tsx'
+import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MainPanelId, UsePanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -60,6 +62,28 @@ export async function apply(ctx: Context) {
     const remote = scope.remote.superAgentTeam
     installNativeCommands(scope, remote)
     installThreads(scope, remote)
+    scope.slots.inject('conversation.session.panel.section', () =>
+      scope.slots.register(
+        {
+          name: 'conversation.session.panel.section',
+          id: 'sat-claude-usage',
+          order: 30,
+          label: () => 'Token 用量 · Claude Code',
+        },
+        function Usage({
+          sessionId,
+          useSessions,
+          useSession,
+        }: PropsRuntime<'conversation.session.panel.section'>) {
+          const selection = useSessions(
+            (s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection,
+          )
+          const running = useSession((s: SessionSnapshot) => s.running)
+          if ((selection?.lastUsed?.provider ?? selection?.next?.provider) !== 'acp-claude') return null
+          return <ClaudeUsagePanel key={sessionId} remote={remote} sid={sessionId} running={running} />
+        },
+      ),
+    )
     let acp: Adapter | undefined
     const listeners = new Set<() => void>()
     const subscribe = (listener: () => void) => {
@@ -202,6 +226,7 @@ export async function apply(ctx: Context) {
           return (
             <PlanNotice
               key={sessionId}
+              start={start}
               remote={remote}
               sid={sessionId}
               running={running}
@@ -345,7 +370,7 @@ export async function apply(ctx: Context) {
                 key={sessionId}
                 sid={sessionId}
                 remote={remote}
-                open={open}
+                open={navigate}
               />
             </SplitView>
           )

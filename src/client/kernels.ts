@@ -1,4 +1,5 @@
 import type {
+  ModelCatalogFailure,
   ModelCatalogSelection,
   ModelProviderGroup,
 } from '@deepseek-ai/dsh-api-settings-controller/types'
@@ -165,7 +166,11 @@ export function diagnostics(agent: Health) {
   if (agent.local?.found === false) {
     lines.push('未找到可执行文件，请确认宿主已安装 ' + agent.local.cli + ' CLI 或配置绝对路径。')
   } else if (agent.state === 'auth-required') {
-    lines.push('请先在宿主终端登录，再点击「登录后重试」。')
+    lines.push(
+      agent.id === 'claude' || agent.local?.cli === 'claude'
+        ? '运行 claude auth login 或配置 Claude Code 的 API，再点击「登录后重试」。'
+        : '请先在宿主终端登录，再点击「登录后重试」。',
+    )
   } else if (agent.state === 'unavailable' || agent.state === 'incompatible') {
     const failure = [agent.probe.phase, agent.probe.failureKind, agent.probe.message].filter(Boolean)
     if (failure.length) lines.push(failure.join(' · '))
@@ -274,6 +279,37 @@ export function modelChoices(groups: readonly ModelProviderGroup[]) {
       }
     }),
   )
+}
+
+// Keep diagnostics in Settings. Native providers retain their disabled rows.
+export function kernelChoices(
+  groups: readonly ModelProviderGroup[],
+  failures: readonly ModelCatalogFailure[],
+) {
+  return [
+    ...modelChoices(groups),
+    ...groups
+      .filter((g) => !g.models.length && !g.id.startsWith('acp-'))
+      .map((g) => ({
+        id: g.id + '-empty',
+        disabled: true,
+        provider: g.id,
+        group: modelGroup(g),
+        caption: '暂无可用模型',
+        label: kernelName(g.id, g.name) + ' · 暂无可用模型',
+      })),
+    ...failures
+      .filter((g) => !g.id.startsWith('acp-'))
+      .map((g) => ({
+        id: g.id + '-failed',
+        group: modelGroup(g),
+        provider: g.id,
+        caption: '不可用',
+        detail: g.message,
+        disabled: true,
+        label: kernelName(g.id, g.name) + '（不可用）',
+      })),
+  ]
 }
 
 export function modelGroup(provider: { id: string; name: string }) {

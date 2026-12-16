@@ -183,6 +183,23 @@ function rank(t: Work) {
         : 2
 }
 
+// Roster links are layout-only. Never turn the lead into a task prerequisite
+// or use a membership line for a task/message preview.
+export function memberTopology(
+  nodes: Iterable<{ id: string; sid: string; deps: string[]; height: number }>,
+  leader: string,
+  members: readonly string[],
+) {
+  const rows = Array.from(nodes)
+  const lead = rows.find((n) => n.sid && n.sid === leader)
+  const roster = new Set(members)
+  return rows.map(({ id, sid, deps, height }) => {
+    const connect =
+      lead && sid && sid !== leader && roster.has(sid) && !deps.includes(lead.id) && !lead.deps.includes(id)
+    return { id, height, deps: connect ? [...deps, lead.id] : deps }
+  })
+}
+
 // Disconnected sessions have no task ranks. Lay them out as a compact roster,
 // keeping the first (lead) node in view without inventing dependency edges.
 export function rosterLayout(

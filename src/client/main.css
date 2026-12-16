@@ -1,3 +1,26 @@
+/* Leave other sessions and standalone panel providers alone. */
+[data-session-panel]:has(.sat-claude-usage) [data-session-panel-section="claude-style-tokens"],
+[data-session-panel]:has([data-session-panel-section="dsh-context"]) [data-session-panel-section="claude-style-context"]:has(.dsh-claude-panel-context[aria-hidden="true"]) {
+  display: none !important;
+}
+.sat-claude-usage {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 13px;
+}
+.sat-claude-usage dl {
+  margin: 0;
+}
+.sat-claude-usage dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 2px;
+}
+.sat-claude-usage dd {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
 /* Scope component roles locally. The active DSH theme owns all colors. */
 .sat {
   --panel: var(--dsw-alias-bg-base, Canvas);
@@ -1487,6 +1510,11 @@
 
 /* Sibling of the graph, so no .sat button or typography rules reach Chat. */
 .sat-split {
+  /* Capture the main conversation's live widths before the embedded
+     conversation replaces them with its wider, frame-relative defaults. */
+  --sat-chat-width: var(--dsh-chat-content-width, 680px);
+  --sat-card-width: var(--dsh-composer-card-max-width, 712px);
+  --sat-clearance: var(--dsh-composer-side-clearance, 16px);
   position: relative;
   z-index: 1;
   display: flex;
@@ -1521,7 +1549,10 @@
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  scrollbar-gutter: stable;
+  scrollbar-gutter: stable both-edges;
+  --dsh-chat-content-width: var(--sat-chat-width);
+  --dsh-composer-card-max-width: var(--sat-card-width);
+  --dsh-composer-side-clearance: max(0px, calc(var(--sat-clearance) - var(--sat-gutter, 0px)));
   --dsh-composer-height: 0px;
   overflow-anchor: none;
 }
@@ -1532,10 +1563,7 @@
   z-index: 2;
   background: none;
   border: 0;
-  width: min(
-    var(--dsh-composer-card-max-width, 712px),
-    calc(100% - 2 * var(--dsh-composer-side-clearance, 16px))
-  );
+  width: min(var(--sat-card-width), calc(100% - 2 * var(--sat-clearance)));
   padding: 0;
   height: 26px;
   flex: none;
@@ -1613,6 +1641,17 @@
     animation: none !important;
     transition: none !important;
   }
+}
+.sat-map .sat-member-link {
+  pointer-events: stroke;
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 62%, var(--sub));
+  stroke-width: 1.75;
+  vector-effect: non-scaling-stroke;
+}
+.sat-map .sat-member-link[data-hot] {
+  stroke: var(--accent);
+  stroke-width: 2.5;
 }
 .sat-map .sat-edge {
   fill: none;

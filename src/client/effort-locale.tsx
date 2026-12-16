@@ -7,6 +7,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { effortLabels } from './effort-labels.ts'
+import { acpWarningRows } from './model-warnings.ts'
 
 // Shadowing conversation.input.model would unregister the ACP member picker
 // guard. Its label slot only receives model names. Stay in the current picker's
@@ -39,24 +40,32 @@ function observePicker(
   }
   function sync() {
     reset()
-    if (!/^zh(?:-|$)/i.test(locale.getLocale().active)) {
-      tips([])
-      return
-    }
     const trigger = slot.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')
     const route = trigger?.querySelector<HTMLElement>('[data-provider-id][data-model-id]')
     const state = directory.getSnapshot()
+    const id = trigger?.getAttribute('aria-controls')
+    const panel = id && slot.ownerDocument.getElementById(id)
+    const menu = panel && panel.matches('[data-model-menu]') ? panel : null
+    // The model list can open without a current selection, in any locale.
+    if (menu) {
+      for (const row of acpWarningRows(menu, state.failures, locale.bind('model'))) {
+        if (!(row instanceof HTMLElement)) continue
+        const display = row.style.display
+        row.style.display = 'none'
+        restore.push(() => {
+          if (row.style.display === 'none') row.style.display = display
+        })
+      }
+    }
     const buttons: HTMLElement[] = []
     if (
+      /^zh(?:-|$)/i.test(locale.getLocale().active) &&
       trigger &&
       route &&
       state.current &&
       route.dataset.providerId === state.current.provider &&
       route.dataset.modelId === state.current.model
     ) {
-      const id = trigger.getAttribute('aria-controls')
-      const panel = id && trigger.ownerDocument.getElementById(id)
-      const menu = panel && panel.matches('[data-model-menu]') ? panel : null
       if (!id) buttons.push(trigger)
       show(trigger.getAttributeNode('title'), trigger.title, '')
       const labels = effortLabels(state)
@@ -91,9 +100,9 @@ function observePicker(
           }
         }
       }
-      if (menu) observer.observe(menu, options)
     }
     tips(buttons)
+    if (menu) observer.observe(menu, options)
     observer.observe(slot, options)
   }
   const unwatch = locale.subscribe(sync)

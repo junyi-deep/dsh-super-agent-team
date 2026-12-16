@@ -3,7 +3,7 @@ import { Choice } from './choice.tsx'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { ModelDirectory, ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type { Adapter } from './panel.tsx'
-import { agentModelLabel, kernelName, modelChoices, modelGroup, routeFor } from './kernels.ts'
+import { agentModelLabel, kernelChoices, kernelName, routeFor } from './kernels.ts'
 
 type Props = {
   actions: ThreadActions
@@ -23,14 +23,14 @@ export function KernelPicker({ directory, sid, blank, locked, adapter, actions }
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const current = state.current?.provider ?? ''
-  const choices = useMemo(() => modelChoices(state.groups), [state.groups])
+  const choices = useMemo(() => kernelChoices(state.groups, state.failures), [state.groups, state.failures])
   const currentKey = JSON.stringify([current, state.current?.model])
   const selected = choices.find((x) => x.id === currentKey)
   const delegated = agentModelLabel(current, state.current?.model ?? '')
   const online = state.groups.some((g) => g.id === current && g.models.length)
   async function change(id: string) {
     const choice = choices.find((x) => x.id === id)
-    if (!choice) return
+    if (!choice || !('model' in choice)) return
     const model = state.groups
       .find((g) => g.id === choice.provider)
       ?.models.find((m) => m.id === choice.model)
@@ -68,11 +68,7 @@ export function KernelPicker({ directory, sid, blank, locked, adapter, actions }
         title={state.error || '选择内核与模型 · ' + (selected?.label ?? kernelName(current))}
         value={currentKey}
         disabled={
-          locked ||
-          pending ||
-          state.status === 'selecting' ||
-          state.status === 'loading' ||
-          (!state.groups.length && !state.failures.length)
+          locked || pending || state.status === 'selecting' || state.status === 'loading' || !choices.length
         }
         placeholder={
           !current
@@ -85,28 +81,7 @@ export function KernelPicker({ directory, sid, blank, locked, adapter, actions }
                   : '（不可用）')
         }
         onChange={(id) => void change(id)}
-        items={[
-          ...choices,
-          ...state.groups
-            .filter((g) => !g.models.length)
-            .map((g) => ({
-              id: g.id + '-empty',
-              disabled: true,
-              provider: g.id,
-              group: modelGroup(g),
-              caption: '暂无可用模型',
-              label: kernelName(g.id, g.name) + ' · 暂无可用模型',
-            })),
-          ...state.failures.map((g) => ({
-            id: g.id + '-failed',
-            group: modelGroup(g),
-            provider: g.id,
-            caption: '不可用',
-            detail: g.message,
-            disabled: true,
-            label: kernelName(g.id, g.name) + '（不可用）',
-          })),
-        ]}
+        items={choices}
       />
       <ThreadPicker
         sid={sid}

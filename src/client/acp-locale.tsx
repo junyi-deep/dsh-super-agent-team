@@ -19,7 +19,7 @@ const modes = new Map([
   ['acceptedits/accept edits', '自动接受编辑'],
   ['accept-edits/accept edits', '自动接受编辑'],
   ['auto/auto', '自动判断'],
-  ['bypasspermissions/bypass permissions', '跳过权限确认'],
+  ['bypasspermissions/bypass permissions', '跳过内核确认'],
   ['plan/plan', '规划'],
   ['build/build', '执行'],
   ['read-only/read-only', '只读'],
@@ -49,6 +49,8 @@ const settings = new Map([
   ['ultrafast mode', '极速模式'],
   ['speed', '速度'],
   ['ultracode', '动态工作流'],
+  ['ultracode · next: on', '动态工作流 · 下轮开启'],
+  ['ultracode · next: off', '动态工作流 · 下轮关闭'],
 ])
 
 const groups = new Map([
@@ -62,10 +64,13 @@ const descriptions = new Map([
   ['Automatically accept all file edits', '自动接受所有文件编辑'],
   ['Create a plan before making changes', '修改前先制定计划'],
   ['Claude handles permission decisions', '由 Claude 判断是否需要批准'],
-  ['Accepts all permissions', '自动允许所有权限请求'],
+  ['Accepts all permissions', '跳过内核工具的权限确认，DSH 工具仍按宿主策略审批'],
   ['Main-thread agent persona', '主会话使用的智能体角色'],
   ['Standard Claude Code agent', 'Claude Code 默认智能体'],
-  ['Dynamic workflows on every task, at any effort level', '在所有推理强度下为每个任务启用动态工作流'],
+  [
+    'Dynamic workflows on every task, at any effort level',
+    '适用于所有推理强度，由 Claude 按需调用子代理。',
+  ],
   [
     'The default agent. Executes tools based on configured permissions.',
     '默认智能体，按已配置的权限执行工具',

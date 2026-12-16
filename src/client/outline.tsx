@@ -44,7 +44,7 @@ export function TaskOutline({ roots, focus, row, who, inspect }: Props) {
           ),
         }))
         .filter((u) => u.tasks.length)
-      return { ...r, total: r.units.length, units, count: units.reduce((sum, u) => sum + u.tasks.length, 0) }
+      return { ...r, units, count: units.reduce((sum, u) => sum + u.tasks.length, 0) }
     })
     .filter((r) => r.count)
   const keys = visible.map((r) => r.id)
@@ -151,10 +151,10 @@ export function TaskOutline({ roots, focus, row, who, inspect }: Props) {
             >
               <Glyph name="down" />
               <strong className="sat-outline-name">{r.title}</strong>
-              <small>{r.status}</small>
-              <progress aria-label="子任务交付进度" max={r.total} value={r.done} />
+              <small>{r.status === '待终验' ? '主任务待终验' : r.status}</small>
+              <progress aria-label="步骤完成进度" max={r.steps.length} value={r.completedSteps} />
               <small>
-                {r.done}/{r.total}
+                {r.completedSteps}/{r.steps.length}
               </small>
             </Action>
             {!closed.has(r.id) && (
