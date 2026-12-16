@@ -18,3 +18,12 @@ jobs:
         with:
           node-version: 24
       - run: node --test test/windows.test.ts
+      - name: Test source install and prepack with DSH Tauri's pnpm
+        shell: pwsh
+        run: |
+          npm install --global pnpm@11.7.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((pnpm --version) -ne '11.7.0') { throw 'Unexpected pnpm version switch' }
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pnpm run prepack

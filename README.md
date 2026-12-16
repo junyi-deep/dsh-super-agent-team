@@ -2,7 +2,9 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。从左侧栏上方的 **Agent 团队** 进入「总览」或「设置」。在总览按团队、工作区、会话名、内核或模型搜索，待答复和待确认的团队优先显示。点击团队直达编排，点击会话继续聊天，点击会话右侧的编排图标从该会话发起协作。
 
-**v0.9.0 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，本版在 rc.1 完成真实模型验收，使用 rc.2 接口构建。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+**v0.9.1 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，使用 rc.2 接口构建。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+
+**0.9.1 修复了 Windows 版 DSH Tauri 从 GitHub 安装源码时的 `ERR_PNPM_PREPARE_PACKAGE` 错误。** 构建时沿用宿主提供的 pnpm，避免切换到 pnpm 12.6.0 时启动失败。常规安装可直接使用[插件索引](#从-github-安装和更新)获取预编译版。
 
 ## 0.9.0 新增的本机会话操作
 
@@ -90,7 +92,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
-| 0.3.0-rc.1 至 0.3.x | [v0.9.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.9.0) | 内置 0.3.0-rc.2.2 |
+| 0.3.0-rc.1 至 0.3.x | [v0.9.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.9.1) | 内置 0.3.0-rc.2.2 |
 | 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
@@ -108,16 +110,18 @@
 https://github.com/junyi-deep/dsh-super-agent-team
 ```
 
-「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。上面的地址用于「添加索引源」，直接安装源码分支缺少编译产物。
+「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。
+
+**Windows 版 DSH Tauri** 推荐用上面的「添加索引源」。在「从 GitHub 安装」中直接填仓库地址会下载源码，需要允许构建并安装开发依赖。若旧提交报 `ERR_PNPM_PREPARE_PACKAGE`，且日志显示 `pnpm-install` 无法启动 pnpm 12.6.0，可通过索引或下方固定提交安装预编译版，无需清理 pnpm 缓存。
 
 ### 旧安装迁移或命令行安装
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-下方命令固定安装 v0.9.0。退出宿主，使用相同版本和 DSH_HOME 的 CLI。Web 用 `web`，官方 Desktop 首次启动并完全退出后用 `desktop`，已有 Tauri 配置用 `tauri`。
+下方命令固定安装 v0.9.1。退出宿主，使用相同版本和 DSH_HOME 的 CLI。将 `--profile web` 中的 `web` 替换为实际配置名。例如 Tauri 报错路径以 `profiles\desktop` 结尾时用 `desktop`，以 `profiles\tauri` 结尾时用 `tauri`。
 
 ```sh
-dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#19c8c5e7c2c91327d2d22c165168609421fe67d3' --save-exact
+dsh plugin --profile web add 'github:junyi-deep/dsh-super-agent-team#a9803ede8d70a50f16cd627f041c928318c38f60' --save-exact
 ```
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。

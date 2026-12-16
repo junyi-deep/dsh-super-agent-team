@@ -1,3 +1,7 @@
+# DSH Tauri uses pnpm 11 to prepare Git dependencies. On Windows its
+# version switch generates a .cmd shim that cannot launch pnpm 12.
+pmOnFail: warn
+
 allowBuilds:
   esbuild: true
   '@tailwindcss/oxide': true
