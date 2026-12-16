@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { lstat, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import type { Repository } from '../shared/parallel.ts'
 
@@ -15,6 +15,7 @@ export function fingerprint(value: unknown) {
 
 // No shell, user-provided flags, inherited Git directory, hooks, pager or
 // external diff viewer. Only operate on DSH workspaces resolved by the host.
+// Git for Windows recognizes /dev/null but rejects Node's Windows device path.
 async function git(cwd: string, args: string[], input?: string, index?: string): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)))
   return new Promise((ok, fail) => {
@@ -24,7 +25,7 @@ async function git(cwd: string, args: string[], input?: string, index?: string):
         '--no-pager',
         '--literal-pathspecs',
         '-c',
-        'core.hooksPath=' + devNull,
+        'core.hooksPath=/dev/null',
         '-c',
         'core.fsmonitor=false',
         '-c',
@@ -48,7 +49,7 @@ async function git(cwd: string, args: string[], input?: string, index?: string):
           LC_ALL: 'C',
           GIT_OPTIONAL_LOCKS: '0',
           GIT_TERMINAL_PROMPT: '0',
-          GIT_CONFIG_GLOBAL: devNull,
+          GIT_CONFIG_GLOBAL: '/dev/null',
           GIT_CONFIG_NOSYSTEM: '1',
           GIT_NO_LAZY_FETCH: '1',
           ...(index ? { GIT_INDEX_FILE: index } : {}),

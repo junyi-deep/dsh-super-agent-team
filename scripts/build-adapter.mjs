@@ -37,7 +37,44 @@ await buildStandalone(root, dest)
 // Only the bundled adapter owns these recovery controls. Keep this preamble
 // out of the method shim for installations managed by a separate adapter.
 const registry = join(dest, 'lib/host/composition/installed-profile-registry.js')
-const source = await readFile(registry, 'utf8')
+function insert(text, anchor, replacement) {
+  assert.equal(text.split(anchor).length, 2, 'Unexpected ACP adapter binding: ' + anchor)
+  return text.replace(anchor, replacement)
+}
+await cp('scripts/claude-settings.mjs', join(dirname(registry), 'claude-settings.mjs'))
+let source = "import { ClaudeSettings } from './claude-settings.mjs';\n" + (await readFile(registry, 'utf8'))
+source = insert(
+  source,
+  'profileAdapters.set(id, routeAdapter);',
+  `$&
+                    if (localExecution && config.args?.[1] === 'claude-agent-acp') {
+                        routeAdapter.satSettings = new ClaudeSettings(routeAdapter,
+                            route => ctx.emit('llm/models-updated', route),
+                            message => ctx.logger.warn(message));
+                        routeAdapter.satSettings.start();
+                    }`,
+)
+source = insert(
+  source,
+  "ctx.on('session/event', (session, event) => {",
+  `$&
+        if (event.type === 'turn/start')
+            for (const adapter of profileAdapters.values()) adapter.satSettings?.begin(session.id);`,
+)
+const controls = join(dirname(registry), 'session-controls.js')
+const mode = insert(
+  await readFile(controls, 'utf8'),
+  'markConfirmedUserModeForRestore(sessionId, runtime) {\n        if (runtime.cancelledSessionRefreshPending !== true)',
+  'markConfirmedUserModeForRestore(sessionId, runtime, settingsChanged = false) {\n        if (!settingsChanged && runtime.cancelledSessionRefreshPending !== true)',
+)
+await writeFile(
+  controls,
+  insert(
+    mode,
+    'selection.agentSessionId !== runtime.cancelledSessionRefreshBindingId',
+    'selection.agentSessionId !== (settingsChanged ? runtime.acpSessionId : runtime.cancelledSessionRefreshBindingId)',
+  ),
+)
 const anchor = 'let visibleState = fallback ?? (await sidecar.readRecoveryState(sessionId));'
 assert.equal(source.split(anchor).length, 2, 'ACP recovery view changed')
 await writeFile(
@@ -53,7 +90,30 @@ ${interruptedRecovery.toString()}
     ),
 )
 const adapter = join(dest, 'lib/host/composition/profile-adapter.js')
-const profile = await readFile(adapter, 'utf8')
+let profile = await readFile(adapter, 'utf8')
+profile = insert(profile, 'async closeOwnedResources() {', '$&\n        this.satSettings?.close();')
+profile = insert(
+  profile,
+  'async prepareCall(provider, model, signal) {',
+  '$&\n        this.satSettings?.scan();',
+)
+profile = insert(
+  profile,
+  'const runtimeKey = `${sessionKey}:${generation.id}`;',
+  `$&
+            if (self.satSettings && admissionProof && self.runtimes.has(runtimeKey))
+                await self.satSettings.beforeUse(sessionKey, self.runtimes.get(runtimeKey), admissionProof);`,
+)
+profile = insert(
+  profile,
+  'await this.recovery.restoreBinding(sessionId, runtime, binding, signal, { requireFreshConfig: true });',
+  `if (this.satSettings) {
+                    this.satSettings.scan();
+                    await this.satSettings.beforeUse(sessionId, runtime);
+                    await assertRuntime();
+                }
+                $&`,
+)
 const retry = 'const priorRecovery = await this.sidecar.readRecoveryState(sessionId);'
 const restore = 'const result = await this.recoverEditedLaunch(sessionId, binding, profile, {'
 assert.equal(profile.split(retry).length, 2)

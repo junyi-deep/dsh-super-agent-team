@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import type { Context } from '@deepseek-ai/cordis'
 import { join } from 'node:path'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { mkdtemp, realpath, writeFile, readFile, rm, stat } from 'node:fs/promises'
 import { Parallel } from '../src/host/parallel.ts'
 import type { Host, Output } from '../src/host/runtime.ts'
@@ -20,12 +20,12 @@ async function fixture(t: TestContext) {
   for (const id of ['api', 'web']) {
     const path = join(root, id)
     const git = (...args: string[]) =>
-      execFileSync('git', ['-c', 'core.hooksPath=' + devNull, ...args], {
+      execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
         cwd: root,
         env: {
           ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))),
           GIT_CONFIG_NOSYSTEM: '1',
-          GIT_CONFIG_GLOBAL: devNull,
+          GIT_CONFIG_GLOBAL: '/dev/null',
         },
       })
     git('init', '--quiet', path)

@@ -2,7 +2,7 @@ import { test } from 'node:test'
 import { strict as assert } from 'node:assert'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
-import { devNull, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import { mkdtemp, realpath, writeFile, readFile, rm, symlink, unlink } from 'node:fs/promises'
 import {
   addTree,
@@ -16,12 +16,12 @@ import {
 } from '../src/host/parallel-git.ts'
 
 function git(path: string, ...args: string[]) {
-  return execFileSync('git', ['-c', 'core.hooksPath=' + devNull, ...args], {
+  return execFileSync('git', ['-c', 'core.hooksPath=/dev/null', ...args], {
     cwd: path,
     encoding: 'utf8',
     env: {
       ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k))),
-      GIT_CONFIG_GLOBAL: devNull,
+      GIT_CONFIG_GLOBAL: '/dev/null',
       GIT_CONFIG_NOSYSTEM: '1',
     },
   })
@@ -124,6 +124,8 @@ test('a worktree redirected to another admin directory or custom filter is rejec
   const repo = { workspace: 'w', path, folder: '', base: await head(path) }
   await addTree(work, repo)
   await addTree(other, repo)
+  // Git for Windows hides this file. Replacing it works even when truncation fails.
+  await unlink(join(work, '.git'))
   await writeFile(join(work, '.git'), await readFile(join(other, '.git')))
   await assert.rejects(reviewTree(work, repo), /管理目录/)
   git(path, 'config', 'filter.test.clean', 'echo')
