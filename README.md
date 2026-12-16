@@ -2,18 +2,20 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。从左侧栏上方的 **Agent 团队** 进入「总览」或「设置」。在总览按团队、工作区、会话名、内核或模型搜索，待答复和待确认的团队优先显示。点击团队直达编排，点击会话继续聊天，点击会话右侧的编排图标从该会话发起协作。
 
-**v0.9.0 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，本版在 rc.1 完成真实模型验收，使用 rc.2 接口构建。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+**v0.9.1 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，使用 rc.2 接口构建。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+
+**0.9.1 修复了 Windows 版 DSH Tauri 从 GitHub 安装源码时的 `ERR_PNPM_PREPARE_PACKAGE` 错误。** 构建时沿用宿主提供的 pnpm，避免切换到 pnpm 12.6.0 时启动失败。常规安装可直接使用[插件索引](#从-github-安装和更新)获取预编译版。
 
 ## 0.9.0 新增的本机会话操作
 
 | 想做什么 | 从哪里开始 |
 | --- | --- |
-| 引用其他工作区的会话、只摘一条消息 | 输入 `@` 或点内核旁的链接图标，核对来源后[引用到草稿](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/threads.md) |
-| 用 Claude Code 接着做、从中途派生 | 选择目标内核并确认接续，或在[会话时间线](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/threads.md)选择消息派生。原会话保留 |
+| 引用其他工作区的会话、只摘一条消息 | 输入 `@` 或点内核旁的链接图标，核对来源后[引用到草稿](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/threads.md) |
+| 用 Claude Code 接着做、从中途派生 | 选择目标内核并确认接续，或在[会话时间线](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/threads.md)选择消息派生。原会话保留 |
 | 临时指定其他模型 | 输入 `@` 搜索模型，从「委派模型」选择。可在原生子代理页跟进 |
-| 找回外部 CLI 对话 | 总览 → [导入历史会话](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/session-import.md)。已有绑定直接打开，外部记录按预览摘录接续 |
-| 让多个模型独立尝试一个需求 | 总览 → [并行方案](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/parallel.md)。支持多仓工作树、并排差异、按文件采纳和撤回 |
-| 跨项目分组、暂缓派发、管理消息和定时任务 | 总览 → [工作流与队列](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/workflows.md)。支持任务、留言、定时和已鉴权 API 触发 |
+| 找回外部 CLI 对话 | 总览 → [导入历史会话](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/session-import.md)。已有绑定直接打开，外部记录按预览摘录接续 |
+| 让多个模型独立尝试一个需求 | 总览 → [并行方案](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/parallel.md)。支持多仓工作树、并排差异、按文件采纳和撤回 |
+| 跨项目分组、暂缓派发、管理消息和定时任务 | 总览 → [工作流与队列](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/workflows.md)。支持任务、留言、定时和已鉴权 API 触发 |
 
 ## 选择内核
 
@@ -22,7 +24,7 @@
 - 打开 **Agent 团队 → 设置**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
 - 启动时后台检测本地 CLI 并通过 ACP 获取模型。「重新扫描」会重新检查已发现的内核，也可单独重试或点击 Agent 名称展开连接详情。版本优先显示 ACP 握手结果，可能是桥接版本。个别外部内核不可用时仍可使用已配置的 DSH 原生提供商。
 
-[与 T3 Code 的会话管理能力对照](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/t3-session-comparison.md)
+[与 T3 Code 的会话管理能力对照](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/t3-session-comparison.md)
 
 ## 使用编排
 
@@ -81,7 +83,7 @@
 
 - 右上角切换成员图和任务树。任务树按主任务、交付物、步骤展开，可搜索任务与成员，按状态筛选。左下角保留缩放、排列、节点消息等画布操作。任务和原生子代理分别折叠，超过四条可独立滚动。成员和工作区其他会话均可原位改名，修改会同步至 DSH。展开成员行可编辑角色、指令和权限。移除需要再次点击实心确认图标，仅移除团队引用。
 - 每次提出新的派发目标会创建一个主任务。每个可验收的交付物算一个子任务，修改和复核可以是不同 Agent 负责的连续步骤。超过 8 项交付物时需确认范围。主代理会话可通过任务列表的对话图标向指定主任务追加要求。
-- 全部交付后，在任务列表完成终验，可归档、保留或确认删除。旧步骤保留在「历史任务」中，可逐项归组。详见[任务管理与验收](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/task-structure.md)。
+- 全部交付后，在任务列表完成终验，可归档、保留或确认删除。旧步骤保留在「历史任务」中，可逐项归组。详见[任务管理与验收](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/task-structure.md)。
 - 计划批准或拒绝决定是否执行。交付通过或退回决定是否验收。普通聊天使用当前会话内核的资源，同名斜杠命令可按来源选择。原生权限或问答由 DSH 和 ACP Adapter 呈现，具体可选项和自填能力取决于请求。拒绝工具授权不等于退回团队交付。
 
 ## 选择版本
@@ -90,7 +92,7 @@
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
-| 0.3.0-rc.1 至 0.3.x | [v0.9.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.9.0) | 内置 0.3.0-rc.2.2 |
+| 0.3.0-rc.1 至 0.3.x | [v0.9.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.9.1) | 内置 0.3.0-rc.2.2 |
 | 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
@@ -108,17 +110,19 @@
 https://github.com/junyi-deep/dsh-super-agent-team
 ```
 
-「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。上面的地址用于「添加索引源」，直接安装源码分支缺少编译产物。
+「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。
+
+**Windows 版 DSH Tauri** 推荐用上面的「添加索引源」。在「从 GitHub 安装」中直接填仓库地址会下载源码，需要允许构建并安装开发依赖。若旧提交报 `ERR_PNPM_PREPARE_PACKAGE`，且日志显示 `pnpm-install` 无法启动 pnpm 12.6.0，可通过索引或下方固定提交安装预编译版，无需清理 pnpm 缓存。
 
 ### 旧安装迁移或命令行安装
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-参见 [v0.9.0 源码的固定版本安装命令](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/README.md#旧安装迁移或命令行安装)。
+参见 [v0.9.1 源码的固定版本安装命令](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/README.md#旧安装迁移或命令行安装)。
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
 
-[维护者发布步骤与更新机制](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/releases.md) · [验证记录](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/verification.md)
+[维护者发布步骤与更新机制](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/releases.md) · [验证记录](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/verification.md)
 
 ## 适配器兼容性
 
@@ -169,6 +173,6 @@ ACP 是 DSH 与 Agent 交换消息的协议。OpenCode 原生支持 ACP。其他
 
 ## 开发与验证
 
-`pnpm check` 执行严格类型检查、调度测试和客户端/宿主构建。构建后，`pnpm test:codex` 通过内置桥接调用 PATH 中的 `codex`，使用临时目录和回环地址的测试模型。详见 [测试记录与复现步骤](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/verification.md) 和 [架构及工具协议](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.0/docs/architecture.md)。
+`pnpm check` 执行严格类型检查、调度测试和客户端/宿主构建。构建后，`pnpm test:codex` 通过内置桥接调用 PATH 中的 `codex`，使用临时目录和回环地址的测试模型。详见 [测试记录与复现步骤](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/verification.md) 和 [架构及工具协议](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.9.1/docs/architecture.md)。
 
 项目使用 [MIT 许可](LICENSE)。图标与复用代码见 [NOTICE](NOTICE)。第三方内核及适配器由各自项目独立发布。
