@@ -24,6 +24,102 @@ declare const limits: z.ZodObject<{
 export type Limits = z.infer<typeof limits>;
 export declare const defaults: Limits;
 export declare const state: z.ZodObject<{
+    intake: z.ZodOptional<z.ZodObject<{
+        routes: z.ZodArray<z.ZodObject<{
+            channel: z.ZodString;
+            tenant: z.ZodString;
+            account: z.ZodString;
+            kind: z.ZodEnum<{
+                dm: "dm";
+                group: "group";
+            }>;
+            conversation: z.ZodString;
+            thread: z.ZodOptional<z.ZodString>;
+            sender: z.ZodString;
+            id: z.ZodString;
+            botId: z.ZodString;
+            target: z.ZodString;
+            digest: z.ZodString;
+            paused: z.ZodBoolean;
+            revoked: z.ZodBoolean;
+        }, z.core.$strict>>;
+        tickets: z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            botId: z.ZodString;
+            routeId: z.ZodString;
+            thread: z.ZodOptional<z.ZodString>;
+            mission: z.ZodString;
+            code: z.ZodString;
+            replyRef: z.ZodString;
+            status: z.ZodString;
+            at: z.ZodNumber;
+        }, z.core.$strip>>;
+        receipts: z.ZodArray<z.ZodObject<{
+            key: z.ZodString;
+            fingerprint: z.ZodString;
+            ticketId: z.ZodString;
+        }, z.core.$strip>>;
+        outbox: z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            ticketId: z.ZodString;
+            routeId: z.ZodString;
+            botId: z.ZodString;
+            mission: z.ZodString;
+            state: z.ZodEnum<{
+                blocked: "blocked";
+                failed: "failed";
+                pending: "pending";
+                sending: "sending";
+                sent: "sent";
+                unknown: "unknown";
+            }>;
+            kind: z.ZodEnum<{
+                status: "status";
+                summary: "summary";
+            }>;
+            text: z.ZodString;
+            at: z.ZodNumber;
+            lease: z.ZodString;
+            expires: z.ZodNumber;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
+    projects: z.ZodOptional<z.ZodObject<{
+        items: z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            name: z.ZodString;
+            prefix: z.ZodString;
+            description: z.ZodString;
+            workspaces: z.ZodArray<z.ZodString>;
+            teams: z.ZodArray<z.ZodString>;
+        }, z.core.$strict>>;
+        notes: z.ZodArray<z.ZodObject<{
+            id: z.ZodString;
+            scope: z.ZodEnum<{
+                bot: "bot";
+                mission: "mission";
+                project: "project";
+                team: "team";
+            }>;
+            target: z.ZodString;
+            text: z.ZodString;
+            updated: z.ZodNumber;
+        }, z.core.$strict>>;
+        links: z.ZodArray<z.ZodObject<{
+            mid: z.ZodString;
+            after: z.ZodArray<z.ZodObject<{
+                mid: z.ZodString;
+                summary: z.ZodString;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+    }, z.core.$strict>>;
+    counters: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodInt>>;
+    botReceipts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        sid: z.ZodString;
+        key: z.ZodString;
+        tid: z.ZodString;
+        note: z.ZodString;
+        fingerprint: z.ZodOptional<z.ZodString>;
+    }, z.core.$strip>>>;
     workflows: z.ZodOptional<z.ZodObject<{
         groups: z.ZodArray<z.ZodObject<{
             sid: z.ZodString;
@@ -89,11 +185,37 @@ export declare const state: z.ZodObject<{
     }, z.core.$strict>>;
     revision: z.ZodInt;
     teams: z.ZodArray<z.ZodObject<{
+        bot: z.ZodOptional<z.ZodObject<{
+            handle: z.ZodString;
+            bio: z.ZodString;
+            avatar: z.ZodString;
+            accepting: z.ZodBoolean;
+        }, z.core.$strip>>;
         missions: z.ZodOptional<z.ZodArray<z.ZodObject<{
             id: z.ZodString;
             title: z.ZodString;
             request: z.ZodString;
             created: z.ZodNumber;
+            isolated: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                sid: z.ZodString;
+                member: z.ZodString;
+            }, z.core.$strip>>>;
+            code: z.ZodOptional<z.ZodString>;
+            project: z.ZodOptional<z.ZodString>;
+            acceptedAt: z.ZodOptional<z.ZodNumber>;
+            waitingAt: z.ZodOptional<z.ZodNumber>;
+            waitedMs: z.ZodOptional<z.ZodNumber>;
+            planning: z.ZodOptional<z.ZodString>;
+            pending: z.ZodOptional<z.ZodString>;
+            cancelRequested: z.ZodOptional<z.ZodBoolean>;
+            external: z.ZodOptional<z.ZodString>;
+            draft: z.ZodOptional<z.ZodBoolean>;
+            dismissed: z.ZodOptional<z.ZodBoolean>;
+            events: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                at: z.ZodNumber;
+                text: z.ZodString;
+                kind: z.ZodString;
+            }, z.core.$strip>>>;
             source: z.ZodOptional<z.ZodObject<{
                 sid: z.ZodString;
                 key: z.ZodString;
@@ -133,6 +255,7 @@ export declare const state: z.ZodObject<{
             depth: z.ZodInt;
         }, z.core.$strip>>;
         tasks: z.ZodArray<z.ZodObject<{
+            routed: z.ZodOptional<z.ZodString>;
             mission: z.ZodOptional<z.ZodString>;
             unit: z.ZodOptional<z.ZodString>;
             history: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -241,6 +364,8 @@ export declare const state: z.ZodObject<{
         members: z.ZodInt;
     }, z.core.$strip>;
     jobs: z.ZodArray<z.ZodObject<{
+        routed: z.ZodOptional<z.ZodString>;
+        mid: z.ZodOptional<z.ZodString>;
         refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
         plan: z.ZodOptional<z.ZodBoolean>;
         planApprovalVersion: z.ZodOptional<z.ZodInt>;
@@ -441,6 +566,7 @@ declare const child: z.ZodObject<{
 }, z.core.$strip>;
 export type Child = z.infer<typeof child>;
 export declare const result: z.ZodObject<{
+    leader: z.ZodOptional<z.ZodString>;
     ok: z.ZodBoolean;
     note: z.ZodString;
     retryDraft: z.ZodOptional<z.ZodString>;
@@ -479,6 +605,102 @@ export declare const snapshot: z.ZodObject<{
         name: z.ZodString;
     }, z.core.$strip>>;
     data: z.ZodObject<{
+        intake: z.ZodOptional<z.ZodObject<{
+            routes: z.ZodArray<z.ZodObject<{
+                channel: z.ZodString;
+                tenant: z.ZodString;
+                account: z.ZodString;
+                kind: z.ZodEnum<{
+                    dm: "dm";
+                    group: "group";
+                }>;
+                conversation: z.ZodString;
+                thread: z.ZodOptional<z.ZodString>;
+                sender: z.ZodString;
+                id: z.ZodString;
+                botId: z.ZodString;
+                target: z.ZodString;
+                digest: z.ZodString;
+                paused: z.ZodBoolean;
+                revoked: z.ZodBoolean;
+            }, z.core.$strict>>;
+            tickets: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                botId: z.ZodString;
+                routeId: z.ZodString;
+                thread: z.ZodOptional<z.ZodString>;
+                mission: z.ZodString;
+                code: z.ZodString;
+                replyRef: z.ZodString;
+                status: z.ZodString;
+                at: z.ZodNumber;
+            }, z.core.$strip>>;
+            receipts: z.ZodArray<z.ZodObject<{
+                key: z.ZodString;
+                fingerprint: z.ZodString;
+                ticketId: z.ZodString;
+            }, z.core.$strip>>;
+            outbox: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                ticketId: z.ZodString;
+                routeId: z.ZodString;
+                botId: z.ZodString;
+                mission: z.ZodString;
+                state: z.ZodEnum<{
+                    blocked: "blocked";
+                    failed: "failed";
+                    pending: "pending";
+                    sending: "sending";
+                    sent: "sent";
+                    unknown: "unknown";
+                }>;
+                kind: z.ZodEnum<{
+                    status: "status";
+                    summary: "summary";
+                }>;
+                text: z.ZodString;
+                at: z.ZodNumber;
+                lease: z.ZodString;
+                expires: z.ZodNumber;
+            }, z.core.$strip>>;
+        }, z.core.$strip>>;
+        projects: z.ZodOptional<z.ZodObject<{
+            items: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                name: z.ZodString;
+                prefix: z.ZodString;
+                description: z.ZodString;
+                workspaces: z.ZodArray<z.ZodString>;
+                teams: z.ZodArray<z.ZodString>;
+            }, z.core.$strict>>;
+            notes: z.ZodArray<z.ZodObject<{
+                id: z.ZodString;
+                scope: z.ZodEnum<{
+                    bot: "bot";
+                    mission: "mission";
+                    project: "project";
+                    team: "team";
+                }>;
+                target: z.ZodString;
+                text: z.ZodString;
+                updated: z.ZodNumber;
+            }, z.core.$strict>>;
+            links: z.ZodArray<z.ZodObject<{
+                mid: z.ZodString;
+                after: z.ZodArray<z.ZodObject<{
+                    mid: z.ZodString;
+                    summary: z.ZodString;
+                }, z.core.$strict>>;
+            }, z.core.$strict>>;
+        }, z.core.$strict>>;
+        counters: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodInt>>;
+        botReceipts: z.ZodOptional<z.ZodArray<z.ZodObject<{
+            sid: z.ZodString;
+            key: z.ZodString;
+            tid: z.ZodString;
+            note: z.ZodString;
+            fingerprint: z.ZodOptional<z.ZodString>;
+        }, z.core.$strip>>>;
         workflows: z.ZodOptional<z.ZodObject<{
             groups: z.ZodArray<z.ZodObject<{
                 sid: z.ZodString;
@@ -544,11 +766,37 @@ export declare const snapshot: z.ZodObject<{
         }, z.core.$strict>>;
         revision: z.ZodInt;
         teams: z.ZodArray<z.ZodObject<{
+            bot: z.ZodOptional<z.ZodObject<{
+                handle: z.ZodString;
+                bio: z.ZodString;
+                avatar: z.ZodString;
+                accepting: z.ZodBoolean;
+            }, z.core.$strip>>;
             missions: z.ZodOptional<z.ZodArray<z.ZodObject<{
                 id: z.ZodString;
                 title: z.ZodString;
                 request: z.ZodString;
                 created: z.ZodNumber;
+                isolated: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    sid: z.ZodString;
+                    member: z.ZodString;
+                }, z.core.$strip>>>;
+                code: z.ZodOptional<z.ZodString>;
+                project: z.ZodOptional<z.ZodString>;
+                acceptedAt: z.ZodOptional<z.ZodNumber>;
+                waitingAt: z.ZodOptional<z.ZodNumber>;
+                waitedMs: z.ZodOptional<z.ZodNumber>;
+                planning: z.ZodOptional<z.ZodString>;
+                pending: z.ZodOptional<z.ZodString>;
+                cancelRequested: z.ZodOptional<z.ZodBoolean>;
+                external: z.ZodOptional<z.ZodString>;
+                draft: z.ZodOptional<z.ZodBoolean>;
+                dismissed: z.ZodOptional<z.ZodBoolean>;
+                events: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                    at: z.ZodNumber;
+                    text: z.ZodString;
+                    kind: z.ZodString;
+                }, z.core.$strip>>>;
                 source: z.ZodOptional<z.ZodObject<{
                     sid: z.ZodString;
                     key: z.ZodString;
@@ -588,6 +836,7 @@ export declare const snapshot: z.ZodObject<{
                 depth: z.ZodInt;
             }, z.core.$strip>>;
             tasks: z.ZodArray<z.ZodObject<{
+                routed: z.ZodOptional<z.ZodString>;
                 mission: z.ZodOptional<z.ZodString>;
                 unit: z.ZodOptional<z.ZodString>;
                 history: z.ZodOptional<z.ZodArray<z.ZodObject<{
@@ -696,6 +945,8 @@ export declare const snapshot: z.ZodObject<{
             members: z.ZodInt;
         }, z.core.$strip>;
         jobs: z.ZodArray<z.ZodObject<{
+            routed: z.ZodOptional<z.ZodString>;
+            mid: z.ZodOptional<z.ZodString>;
             refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
             plan: z.ZodOptional<z.ZodBoolean>;
             planApprovalVersion: z.ZodOptional<z.ZodInt>;

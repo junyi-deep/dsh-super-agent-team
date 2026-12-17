@@ -14,6 +14,26 @@ export declare function rootOf(t: Team, id?: string): {
     title: string;
     request: string;
     created: number;
+    isolated?: {
+        sid: string;
+        member: string;
+    }[] | undefined;
+    code?: string | undefined;
+    project?: string | undefined;
+    acceptedAt?: number | undefined;
+    waitingAt?: number | undefined;
+    waitedMs?: number | undefined;
+    planning?: string | undefined;
+    pending?: string | undefined;
+    cancelRequested?: boolean | undefined;
+    external?: string | undefined;
+    draft?: boolean | undefined;
+    dismissed?: boolean | undefined;
+    events?: {
+        at: number;
+        text: string;
+        kind: string;
+    }[] | undefined;
     source?: {
         sid: string;
         key: string;

@@ -3,11 +3,37 @@ export declare function need<T>(v: T | null | undefined | false, error?: string)
 export declare const active: (t: Task) => boolean;
 export declare const terminal: (t: Task) => boolean;
 export declare const findTeam: (s: State, id?: string) => {
+    bot?: {
+        handle: string;
+        bio: string;
+        avatar: string;
+        accepting: boolean;
+    } | undefined;
     missions?: {
         id: string;
         title: string;
         request: string;
         created: number;
+        isolated?: {
+            sid: string;
+            member: string;
+        }[] | undefined;
+        code?: string | undefined;
+        project?: string | undefined;
+        acceptedAt?: number | undefined;
+        waitingAt?: number | undefined;
+        waitedMs?: number | undefined;
+        planning?: string | undefined;
+        pending?: string | undefined;
+        cancelRequested?: boolean | undefined;
+        external?: string | undefined;
+        draft?: boolean | undefined;
+        dismissed?: boolean | undefined;
+        events?: {
+            at: number;
+            text: string;
+            kind: string;
+        }[] | undefined;
         source?: {
             sid: string;
             key: string;
@@ -38,6 +64,7 @@ export declare const findTeam: (s: State, id?: string) => {
         depth: number;
     }[];
     tasks: {
+        routed?: string | undefined;
         mission?: string | undefined;
         unit?: string | undefined;
         history?: {
@@ -116,6 +143,7 @@ export declare const member: (t: Team, id?: string) => {
     depth: number;
 };
 export declare const getTask: (t: Team, id?: string) => {
+    routed?: string | undefined;
     mission?: string | undefined;
     unit?: string | undefined;
     history?: {

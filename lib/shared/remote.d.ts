@@ -1,3 +1,4 @@
+import { type BotDirectory, type DeskAction } from './desk.ts';
 import { type ThreadsRequest, type ThreadsResult } from './threads.ts';
 import { type ParallelRequest, type ParallelResult } from './parallel.ts';
 import { type WorkflowRequest, type WorkflowResult } from './workflow.ts';
@@ -38,6 +39,8 @@ declare const claudeUsage: z.ZodObject<{
 }, z.core.$strict>;
 export type ClaudeUsage = z.infer<typeof claudeUsage>;
 export interface TeamRemote {
+    bots(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<BotDirectory>>;
+    desk(input: DeskAction, signal?: AbortSignal): Promise<RemoteResult<Result>>;
     claudeUsage(input: {
         sid: string;
     }, signal?: AbortSignal): Promise<RemoteResult<ClaudeUsage | null>>;
@@ -64,6 +67,8 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         superAgentTeam: TeamRemote;
     }
     interface TypertRemoteMap {
+        'superAgentTeam/bots': TeamRemote['bots'];
+        'superAgentTeam/desk': TeamRemote['desk'];
         'superAgentTeam/threads': TeamRemote['threads'];
         'superAgentTeam/parallel': TeamRemote['parallel'];
         'superAgentTeam/workflow': TeamRemote['workflow'];

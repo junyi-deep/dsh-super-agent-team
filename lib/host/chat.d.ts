@@ -78,11 +78,37 @@ export type Filled = Map<string, {
     provider: string;
 }>;
 export declare function openChat(s: State, c: Catalog, p: ChatPlan, rows?: ReturnType<typeof parseRows>): {
+    bot?: {
+        handle: string;
+        bio: string;
+        avatar: string;
+        accepting: boolean;
+    } | undefined;
     missions?: {
         id: string;
         title: string;
         request: string;
         created: number;
+        isolated?: {
+            sid: string;
+            member: string;
+        }[] | undefined;
+        code?: string | undefined;
+        project?: string | undefined;
+        acceptedAt?: number | undefined;
+        waitingAt?: number | undefined;
+        waitedMs?: number | undefined;
+        planning?: string | undefined;
+        pending?: string | undefined;
+        cancelRequested?: boolean | undefined;
+        external?: string | undefined;
+        draft?: boolean | undefined;
+        dismissed?: boolean | undefined;
+        events?: {
+            at: number;
+            text: string;
+            kind: string;
+        }[] | undefined;
         source?: {
             sid: string;
             key: string;
@@ -113,6 +139,7 @@ export declare function openChat(s: State, c: Catalog, p: ChatPlan, rows?: Retur
         depth: number;
     }[];
     tasks: {
+        routed?: string | undefined;
         mission?: string | undefined;
         unit?: string | undefined;
         history?: {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.9.2",
+  "version": "0.10.0",
   "description": "Workspace teams, task dependencies and cross-session coordination for DeepSeek Harness and ACP agents",
   "license": "MIT",
   "type": "module",
@@ -12,6 +12,7 @@
   "exports": {
     ".": "./lib/host/index.js",
     "./client": "./lib/client.js",
+    "./intake": "./lib/shared/intake.js",
     "./icon": "./icon.svg",
     "./package.json": "./package.json",
     "./acp": "./lib/host/acp.js",
@@ -22,6 +23,8 @@
     "cordis.patch.yml",
     "icon.svg",
     "README.md",
+    "docs/intake.md",
+    "docs/desk.md",
     "LICENSE",
     "NOTICE",
     "examples",

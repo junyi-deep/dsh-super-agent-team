@@ -5,6 +5,7 @@ export declare function unitsOf(steps: Task[]): {
     id: string;
     title: string;
     tasks: {
+        routed?: string | undefined;
         mission?: string | undefined;
         unit?: string | undefined;
         history?: {
@@ -52,6 +53,26 @@ export declare function missionsOf(team: Team): {
     title: string;
     request: string;
     created: number;
+    isolated?: {
+        sid: string;
+        member: string;
+    }[] | undefined;
+    code?: string | undefined;
+    project?: string | undefined;
+    acceptedAt?: number | undefined;
+    waitingAt?: number | undefined;
+    waitedMs?: number | undefined;
+    planning?: string | undefined;
+    pending?: string | undefined;
+    cancelRequested?: boolean | undefined;
+    external?: string | undefined;
+    draft?: boolean | undefined;
+    dismissed?: boolean | undefined;
+    events?: {
+        at: number;
+        text: string;
+        kind: string;
+    }[] | undefined;
     source?: {
         sid: string;
         key: string;
@@ -64,6 +85,7 @@ export declare function missionsOf(team: Team): {
         id: string;
         title: string;
         tasks: {
+            routed?: string | undefined;
             mission?: string | undefined;
             unit?: string | undefined;
             history?: {
@@ -108,6 +130,7 @@ export declare function missionsOf(team: Team): {
     }[];
     done: number;
     steps: {
+        routed?: string | undefined;
         mission?: string | undefined;
         unit?: string | undefined;
         history?: {

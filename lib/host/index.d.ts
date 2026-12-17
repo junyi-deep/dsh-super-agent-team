@@ -1,3 +1,5 @@
+import { type DeskAction } from '../shared/desk.ts';
+import type { BotInbox } from '../shared/intake.ts';
 import { Threads } from './threads.ts';
 import { type ThreadsRequest } from '../shared/threads.ts';
 import { Parallel } from './parallel.ts';
@@ -221,6 +223,16 @@ declare class TeamService extends TypertRemoteService {
     planNotice({ sid }: {
         sid: string;
     }): Promise<Result | null>;
+    bots(): Promise<{
+        id: string;
+        leader: string;
+        name: string;
+        bio: string;
+        avatar: string;
+        handle: string;
+        provider: string;
+        reason: string;
+    }[]>;
     overview(): Promise<{
         sessions: {
             id: string;
@@ -253,7 +265,50 @@ declare class TeamService extends TypertRemoteService {
             attention: number;
             reason: string;
         }[];
+        desk: {
+            revision: number;
+            bots: {
+                handle: string;
+                bio: string;
+                avatar: string;
+                accepting: boolean;
+                tid: string;
+                activity: string;
+                available: boolean;
+                reason: string;
+                routes: number;
+            }[];
+            cards: {
+                tid: string;
+                mid: string;
+                code: string;
+                title: string;
+                project: string;
+                source: string;
+                at: number;
+                created: number;
+                done: number;
+                total: number;
+                status: string;
+                group: "archived" | "attention" | "done" | "running" | "todo";
+                reason: string;
+                activity: string;
+                pending: boolean;
+                deliveryError: boolean;
+                tokens: number;
+            }[];
+            issues: {
+                tid: string;
+                mid: string;
+                task: string;
+                taskTitle?: string | undefined;
+                sid: string;
+                reason: string;
+                at: number;
+            }[];
+        };
     }>;
+    desk(request: DeskAction): Promise<Result>;
     snapshot(): Promise<{
         sessions: {
             id: string;
@@ -277,6 +332,84 @@ declare class TeamService extends TypertRemoteService {
             name: string;
         }[];
         data: {
+            intake?: {
+                routes: {
+                    channel: string;
+                    tenant: string;
+                    account: string;
+                    kind: "dm" | "group";
+                    conversation: string;
+                    thread?: string | undefined;
+                    sender: string;
+                    id: string;
+                    botId: string;
+                    target: string;
+                    digest: string;
+                    paused: boolean;
+                    revoked: boolean;
+                }[];
+                tickets: {
+                    id: string;
+                    botId: string;
+                    routeId: string;
+                    thread?: string | undefined;
+                    mission: string;
+                    code: string;
+                    replyRef: string;
+                    status: string;
+                    at: number;
+                }[];
+                receipts: {
+                    key: string;
+                    fingerprint: string;
+                    ticketId: string;
+                }[];
+                outbox: {
+                    id: string;
+                    ticketId: string;
+                    routeId: string;
+                    botId: string;
+                    mission: string;
+                    state: "blocked" | "failed" | "pending" | "sending" | "sent" | "unknown";
+                    kind: "status" | "summary";
+                    text: string;
+                    at: number;
+                    lease: string;
+                    expires: number;
+                }[];
+            } | undefined;
+            projects?: {
+                items: {
+                    id: string;
+                    name: string;
+                    prefix: string;
+                    description: string;
+                    workspaces: string[];
+                    teams: string[];
+                }[];
+                notes: {
+                    id: string;
+                    scope: "bot" | "mission" | "project" | "team";
+                    target: string;
+                    text: string;
+                    updated: number;
+                }[];
+                links: {
+                    mid: string;
+                    after: {
+                        mid: string;
+                        summary: string;
+                    }[];
+                }[];
+            } | undefined;
+            counters?: Record<string, number> | undefined;
+            botReceipts?: {
+                sid: string;
+                key: string;
+                tid: string;
+                note: string;
+                fingerprint?: string | undefined;
+            }[] | undefined;
             workflows?: {
                 groups: {
                     sid: string;
@@ -328,11 +461,37 @@ declare class TeamService extends TypertRemoteService {
             } | undefined;
             revision: number;
             teams: {
+                bot?: {
+                    handle: string;
+                    bio: string;
+                    avatar: string;
+                    accepting: boolean;
+                } | undefined;
                 missions?: {
                     id: string;
                     title: string;
                     request: string;
                     created: number;
+                    isolated?: {
+                        sid: string;
+                        member: string;
+                    }[] | undefined;
+                    code?: string | undefined;
+                    project?: string | undefined;
+                    acceptedAt?: number | undefined;
+                    waitingAt?: number | undefined;
+                    waitedMs?: number | undefined;
+                    planning?: string | undefined;
+                    pending?: string | undefined;
+                    cancelRequested?: boolean | undefined;
+                    external?: string | undefined;
+                    draft?: boolean | undefined;
+                    dismissed?: boolean | undefined;
+                    events?: {
+                        at: number;
+                        text: string;
+                        kind: string;
+                    }[] | undefined;
                     source?: {
                         sid: string;
                         key: string;
@@ -363,6 +522,7 @@ declare class TeamService extends TypertRemoteService {
                     depth: number;
                 }[];
                 tasks: {
+                    routed?: string | undefined;
                     mission?: string | undefined;
                     unit?: string | undefined;
                     history?: {
@@ -440,6 +600,8 @@ declare class TeamService extends TypertRemoteService {
                 members: number;
             };
             jobs: {
+                routed?: string | undefined;
+                mid?: string | undefined;
                 refs?: string[] | undefined;
                 plan?: boolean | undefined;
                 planApprovalVersion?: number | undefined;
@@ -477,6 +639,7 @@ declare class TeamService extends TypertRemoteService {
 declare module '@deepseek-ai/cordis' {
     interface Context {
         superAgentTeamRemote: TeamService;
+        superAgentTeamInbox: BotInbox;
     }
 }
 export declare function apply(ctx: Context): Promise<void>;

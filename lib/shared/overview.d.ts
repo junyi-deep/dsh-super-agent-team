@@ -1,6 +1,54 @@
 import { z } from 'zod';
 import { type Snapshot } from './schema.ts';
 export declare const overview: z.ZodObject<{
+    desk: z.ZodOptional<z.ZodObject<{
+        revision: z.ZodInt;
+        bots: z.ZodArray<z.ZodObject<{
+            handle: z.ZodString;
+            bio: z.ZodString;
+            avatar: z.ZodString;
+            accepting: z.ZodBoolean;
+            tid: z.ZodString;
+            activity: z.ZodString;
+            available: z.ZodBoolean;
+            reason: z.ZodString;
+            routes: z.ZodInt;
+        }, z.core.$strip>>;
+        cards: z.ZodArray<z.ZodObject<{
+            tid: z.ZodString;
+            mid: z.ZodString;
+            code: z.ZodString;
+            title: z.ZodString;
+            project: z.ZodString;
+            source: z.ZodString;
+            at: z.ZodNumber;
+            created: z.ZodNumber;
+            done: z.ZodInt;
+            total: z.ZodInt;
+            status: z.ZodString;
+            group: z.ZodEnum<{
+                archived: "archived";
+                attention: "attention";
+                done: "done";
+                running: "running";
+                todo: "todo";
+            }>;
+            reason: z.ZodString;
+            activity: z.ZodString;
+            pending: z.ZodBoolean;
+            deliveryError: z.ZodBoolean;
+            tokens: z.ZodNumber;
+        }, z.core.$strip>>;
+        issues: z.ZodArray<z.ZodObject<{
+            tid: z.ZodString;
+            mid: z.ZodString;
+            task: z.ZodString;
+            taskTitle: z.ZodOptional<z.ZodString>;
+            sid: z.ZodString;
+            reason: z.ZodString;
+            at: z.ZodNumber;
+        }, z.core.$strip>>;
+    }, z.core.$strip>>;
     sessions: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         wid: z.ZodString;

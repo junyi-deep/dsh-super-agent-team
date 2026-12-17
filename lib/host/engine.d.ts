@@ -81,20 +81,12 @@ export declare class Engine {
             name: string;
         }[];
         teams: {
-            missions?: {
-                id: string;
-                title: string;
-                request: string;
-                created: number;
-                source?: {
-                    sid: string;
-                    key: string;
-                } | undefined;
-                hold?: boolean | undefined;
-                holdReason?: "approval-timeout" | undefined;
-                accepted?: boolean | undefined;
-                archived?: boolean | undefined;
-            }[] | undefined;
+            bot?: {
+                handle: string;
+                bio: string;
+                avatar: string;
+                accepting: boolean;
+            } | undefined;
             memberProvider?: string | undefined;
             chatAt?: number | undefined;
             id: string;
@@ -115,7 +107,60 @@ export declare class Engine {
                 wid: string;
                 depth: number;
             }[];
+            paused: boolean;
+            limits: {
+                parallel: number;
+                depth: number;
+                retries: number;
+                hops: number;
+                minutes: number;
+                tokens: number;
+                members: number;
+            };
+            used: number;
+            waits: {
+                sid: string;
+                ids: string[];
+                hop?: number | undefined;
+                any: boolean;
+                until: number;
+            }[];
+            missions: {
+                id: string;
+                title: string;
+                request: string;
+                created: number;
+                isolated?: {
+                    sid: string;
+                    member: string;
+                }[] | undefined;
+                code?: string | undefined;
+                project?: string | undefined;
+                acceptedAt?: number | undefined;
+                waitingAt?: number | undefined;
+                waitedMs?: number | undefined;
+                planning?: string | undefined;
+                pending?: string | undefined;
+                cancelRequested?: boolean | undefined;
+                external?: string | undefined;
+                draft?: boolean | undefined;
+                dismissed?: boolean | undefined;
+                events?: {
+                    at: number;
+                    text: string;
+                    kind: string;
+                }[] | undefined;
+                source?: {
+                    sid: string;
+                    key: string;
+                } | undefined;
+                hold?: boolean | undefined;
+                holdReason?: "approval-timeout" | undefined;
+                accepted?: boolean | undefined;
+                archived?: boolean | undefined;
+            }[] | undefined;
             tasks: {
+                routed?: string | undefined;
                 mission?: string | undefined;
                 unit?: string | undefined;
                 history?: {
@@ -154,24 +199,6 @@ export declare class Engine {
                 proof: string;
                 expect: string;
                 run: string;
-            }[];
-            paused: boolean;
-            limits: {
-                parallel: number;
-                depth: number;
-                retries: number;
-                hops: number;
-                minutes: number;
-                tokens: number;
-                members: number;
-            };
-            used: number;
-            waits: {
-                sid: string;
-                ids: string[];
-                hop?: number | undefined;
-                any: boolean;
-                until: number;
             }[];
             messages: {
                 id: string;
