@@ -1,0 +1,312 @@
+/* Request identity, decision and history share one reading column. */
+.sat-home .sat-desk-sheet .sat-sheet-identity,
+.sat-desk-detail :is(.sat-request-head, .sat-request-state, .sat-request-meta, .sat-request-meta > span),
+.sat-desk-detail :is(.sat-request-deliveries, .sat-request-activity) > h3 {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+}
+.sat-sheet-identity > span:last-child,
+.sat-request-task .sat-desk-step button:nth-child(2) span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat-desk-detail {
+  --ok: var(--dsw-alias-state-success-primary, var(--ink));
+  --active: var(--dsw-alias-state-info-primary, var(--accent));
+  --tone: var(--sub);
+  padding-top: 6px;
+}
+.sat-desk-detail[data-phase='running'] {
+  --tone: var(--active);
+}
+.sat-desk-detail[data-phase='done'] {
+  --tone: var(--ok);
+}
+.sat-desk-detail[data-phase='attention'] {
+  --tone: var(--pending);
+}
+.sat-desk-detail[data-phase='failed'] {
+  --tone: var(--danger);
+}
+.sat-desk-detail .sat-request-head {
+  align-items: start;
+  gap: 12px;
+}
+.sat-desk-detail .sat-request-head h3 {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  line-height: 1.5;
+  user-select: text;
+}
+.sat-desk-detail .sat-request-state {
+  flex: none;
+  border-radius: 7px;
+  color: color-mix(in srgb, var(--tone) 76%, var(--ink));
+  background: color-mix(in srgb, var(--tone) 11%, var(--panel));
+  font-size: 12px;
+  font-weight: 560;
+  padding: 3px 7px;
+  gap: 4px;
+}
+.sat-desk-detail .sat-request-meta {
+  color: var(--sub);
+  font-size: 12px;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  margin: 6px 0;
+}
+.sat-desk-detail .sat-request-meta > span {
+  gap: 4px;
+}
+.sat-desk-detail :is(.sat-request-state, .sat-request-meta) svg {
+  width: 14px;
+  height: 14px;
+}
+.sat-desk-detail .sat-desk-brief {
+  user-select: text;
+  padding-inline-start: 10px;
+  border-inline-start: 2px solid var(--edge);
+}
+.sat-desk-detail .sat-request-hint {
+  color: color-mix(in srgb, var(--tone) 66%, var(--ink));
+  margin: 8px 0 3px;
+}
+.sat-desk-detail .sat-request-tools button {
+  font-size: 12px;
+  min-height: 30px;
+  padding: 4px 9px;
+  gap: 5px;
+  border-radius: 8px;
+}
+.sat-desk-detail .sat-request-tools button.sat-icon {
+  border: 0;
+  padding: 0;
+  margin-inline-start: auto;
+}
+.sat-desk-detail .sat-request-tools button[aria-expanded='true'] {
+  background: var(--soft);
+  border-color: transparent;
+}
+.sat-desk-detail .sat-request-tools svg {
+  width: 15px;
+  height: 15px;
+}
+.sat-request-deliveries,
+.sat-request-activity {
+  margin-top: 12px;
+  border-block-start: 1px solid var(--edge);
+  padding-top: 12px;
+}
+.sat-desk-detail :is(.sat-request-deliveries, .sat-request-activity) > h3 {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  flex-wrap: wrap;
+}
+.sat-request-deliveries h3 small:last-child {
+  margin-inline-start: auto;
+}
+.sat-request-deliveries progress {
+  --accent: var(--tone);
+  width: clamp(48px, 16cqi, 140px);
+  height: 5px;
+}
+.sat-request-unit + .sat-request-unit {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid color-mix(in srgb, var(--edge) 55%, transparent);
+}
+.sat-request-unit .sat-unit-name {
+  width: 100%;
+  min-height: 29px;
+  text-align: start;
+  font-weight: 570;
+  background: transparent;
+  padding: 4px;
+  border: none;
+}
+.sat-request-unit .sat-unit-name span {
+  flex: 1;
+}
+.sat-request-unit .sat-unit-name small {
+  flex-shrink: 0;
+}
+.sat-request-unit .sat-unit-name + div {
+  margin-inline-start: 18px;
+}
+.sat-request-task {
+  --step: var(--sub);
+}
+.sat-request-task[data-step='check'] {
+  --step: var(--ok);
+}
+.sat-request-task[data-step='running'] {
+  --step: var(--active);
+}
+.sat-request-task:is([data-step='failed'], [data-step='unknown']) {
+  --step: var(--danger);
+}
+.sat-request-task:is([data-step='审批'], [data-step='任务'], [data-step='chat'], [data-step='plus']) {
+  --step: var(--pending);
+}
+.sat-request-task .sat-desk-step button:first-child > svg {
+  color: var(--step);
+}
+.sat-request-task .sat-desk-step button:first-child > small {
+  color: color-mix(in srgb, var(--step) 74%, var(--ink));
+}
+.sat-request-task .sat-desk-step button:nth-child(2) {
+  display: flex;
+  gap: 5px;
+}
+.sat-request-task details {
+  margin-inline-start: 22px;
+}
+.sat-request-task summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 5px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--sub);
+  list-style: none;
+}
+.sat-request-task summary::-webkit-details-marker {
+  display: none;
+}
+.sat-request-task summary svg {
+  width: 14px;
+  height: 14px;
+}
+.sat-request-unit .sat-unit-name[aria-expanded='false'] svg,
+.sat-request-task details:not([open]) summary svg {
+  transform: rotate(-90deg);
+}
+.sat-request-task details p,
+.sat-request-activity li p {
+  max-height: min(210px, 40vh);
+  overflow: auto;
+  scrollbar-width: thin;
+  user-select: text;
+  color: var(--ink);
+  margin: 2px 0;
+}
+.sat-request-task details p {
+  background: color-mix(in srgb, var(--hover) 55%, transparent);
+  padding: 8px 11px;
+  border-radius: 8px;
+}
+.sat-request-activity ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.sat-request-activity li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  position: relative;
+  gap: 10px;
+  padding-bottom: 10px;
+}
+.sat-request-activity li:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  inset-block: 25px 1px;
+  inset-inline-start: 12px;
+  width: 1px;
+  background: var(--edge);
+}
+.sat-request-activity li > svg {
+  width: 24px;
+  height: 24px;
+  padding: 5px;
+  color: var(--sub);
+  border-radius: 50%;
+  background: color-mix(in srgb, currentColor 9%, var(--panel));
+}
+.sat-request-activity li[data-event='failed'] svg {
+  color: var(--danger);
+}
+.sat-request-activity li[data-event='plan'] svg {
+  color: var(--active);
+}
+.sat-request-activity li[data-event='审批'] svg {
+  color: var(--ok);
+}
+.sat-request-activity li small {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+  gap: 10px;
+}
+.sat-request-activity li time {
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.sat-home .sat-desk-feedback > svg {
+  color: var(--dsw-alias-state-success-primary, var(--ink));
+}
+.sat-home .sat-desk-feedback[role='alert'] > svg {
+  color: var(--danger);
+}
+.sat-home .sat-desk-feedback > span {
+  flex: 1;
+}
+@container sat (max-width: 460px) {
+  .sat-desk-detail .sat-request-tools button.sat-request-short {
+    width: 32px;
+    padding: 0;
+  }
+  .sat-request-tools .sat-request-short > span {
+    display: none;
+  }
+  .sat-desk-detail .sat-request-head h3 {
+    font-size: 15px;
+  }
+  .sat-desk-detail .sat-request-meta {
+    gap: 4px 9px;
+  }
+  .sat-request-unit .sat-unit-name + div {
+    margin-inline-start: 6px;
+  }
+  .sat-request-task .sat-desk-step button:nth-child(2) {
+    max-width: 32%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-request-task summary svg,
+  .sat-unit-name svg {
+    transition: transform var(--base);
+  }
+  .sat-request-task details[open] p,
+  .sat-desk-detail > div:not([hidden]) > form,
+  .sat-desk-detail .sat-request-state svg,
+  .sat-request-task .sat-glyph,
+  .sat-request-activity li:first-child {
+    animation: sat-show var(--base);
+  }
+  .sat-desk-sheet .sat-home-actions [aria-busy='true'] svg {
+    animation: sat-request-spin 900ms linear infinite;
+  }
+  .sat-desk-detail[data-phase='running'] .sat-request-state svg,
+  .sat-request-task[data-step='running'] .sat-glyph {
+    animation: sat-request-pulse 1.8s ease-in-out infinite;
+  }
+  @keyframes sat-request-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @keyframes sat-request-pulse {
+    50% {
+      opacity: 0.55;
+    }
+  }
+}

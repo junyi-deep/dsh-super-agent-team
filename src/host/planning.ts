@@ -1,3 +1,4 @@
+import type { Mission } from '../shared/missions.ts'
 import { addMission } from './missions.ts'
 import { z } from 'zod'
 import { applyCommand, need, member, requireLevel } from './board.ts'
@@ -19,7 +20,7 @@ const proposal = z.strictObject({
     .max(16),
 })
 
-export function planningPrompt(t: Team) {
+export function planningPrompt(t: Team, m?: Mission) {
   const workers = t.members
     .filter((m) => m.level === 'work' || m.level === 'manage')
     .map(({ sid, role, wid }) => ({ sid, role, wid }))
@@ -28,13 +29,22 @@ export function planningPrompt(t: Team) {
     '执行者只收到自己的步骤。text 必须包含必要上下文、具体要求和用户限制，不包含编队或派发操作。',
     JSON.stringify(workers),
     '{"tasks":[{"unit":"交付物","title":"步骤名","sid":"成员 ID","text":"要求与验收条件","files":["目录"],"after":[]}]}',
-    '目标：' + t.goal,
+    m
+      ? '仅规划本次请求，保留用户限制，勿重做已完成步骤。已有交付项：' +
+        JSON.stringify(
+          t.tasks
+            .filter((a) => a.mission === m.id)
+            .map((a) => [a.title, a.phase])
+            .slice(-24),
+        )
+      : '',
+    '目标：' + (m ? JSON.stringify({ request: m.request.slice(-6000), current: m.pending }) : t.goal),
   ].join('\n')
 }
 
 // Treat model output as untrusted data. This path can only draft ordinary tasks,
 // never import a command, grant membership, create sessions or grant approval.
-export function importPlan(s: State, t: Team, actor: string, raw: string) {
+export function importPlan(s: State, t: Team, actor: string, raw: string, mid?: string) {
   need(actor === t.leader && !t.paused && t.mode !== 'manual')
   requireLevel(member(t, actor), 'manage')
   const json = raw
@@ -59,7 +69,7 @@ export function importPlan(s: State, t: Team, actor: string, raw: string) {
   }
   const draft = structuredClone(t)
   const isolated = { ...s, teams: [draft], jobs: [...s.jobs] }
-  const mission = addMission(draft, t.goal)
+  const mission = mid ?? addMission(draft, t.goal)
   const ids: string[] = []
   for (const task of value.tasks) {
     const deps = (task.after ?? []).map((i) => need(ids[i], '无效的前置任务'))
@@ -75,7 +85,7 @@ export function importPlan(s: State, t: Team, actor: string, raw: string) {
         sid: task.sid,
         text: task.text,
         files: task.files,
-        review: 'human',
+        review: mid ? 'self' : 'human',
         deps,
       }),
       actor,

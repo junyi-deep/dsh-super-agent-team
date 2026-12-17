@@ -1,8 +1,10 @@
+import { desk } from './desk.ts'
 import { z } from 'zod'
 import { session, workspace, engine, names, type Snapshot } from './schema.ts'
 
 // A navigation refresh should never ship transcripts, results, or worker prompts.
 export const overview = z.object({
+  desk: desk.optional(),
   sessions: session.array(),
   workspaces: workspace.array(),
   teams: z.array(

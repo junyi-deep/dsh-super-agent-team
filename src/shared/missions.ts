@@ -36,11 +36,18 @@ function statusOf(tasks: Task[]) {
 }
 export function missionsOf(team: Team) {
   const roots: Mission[] = [...(team.missions ?? [])]
-  if (team.tasks.some((a) => !a.mission))
+  const byRoot = new Map<string, Task[]>()
+  for (const a of team.tasks) {
+    const key = a.mission || historical
+    const group = byRoot.get(key)
+    if (group) group.push(a)
+    else byRoot.set(key, [a])
+  }
+  if (byRoot.has(historical))
     roots.push({ id: historical, title: '历史任务', request: '旧版任务，可在步骤详情中归组。', created: 0 })
   return roots
     .map((root) => {
-      const steps = team.tasks.filter((a) => (a.mission || historical) === root.id)
+      const steps = byRoot.get(root.id) ?? []
       const units = unitsOf(steps)
       const done = units.filter((u) => u.done).length
       const ready = !!done && done === units.length
@@ -48,11 +55,23 @@ export function missionsOf(team: Team) {
         ? '已归档'
         : root.accepted
           ? '已完成'
-          : root.hold
-            ? '待确认范围'
-            : ready && root.id !== historical
-              ? '待终验'
-              : statusOf(steps)
+          : root.dismissed
+            ? '已中止'
+            : root.cancelRequested
+              ? '待确认取消'
+              : root.planning
+                ? '规划中'
+                : root.pending
+                  ? root.draft
+                    ? '待办'
+                    : '待确认'
+                  : !steps.length
+                    ? '待办'
+                    : root.hold
+                      ? '待确认范围'
+                      : ready && root.id !== historical
+                        ? '待终验'
+                        : statusOf(steps)
       const rank = root.archived
         ? 4
         : root.accepted

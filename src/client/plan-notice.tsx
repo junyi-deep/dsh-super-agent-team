@@ -52,7 +52,7 @@ export function PlanNotice({ remote, sid, running, onBoard, start, open }: Props
             else set({ ...result, note: '无法填入指令。请确认输入框可用且没有草稿或附件。' })
             return
           }
-          open(sid, result.id ?? '')
+          open(result.leader ?? sid, result.id ?? '')
           set(undefined)
         }}
       >

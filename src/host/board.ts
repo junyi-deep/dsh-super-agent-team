@@ -1,3 +1,4 @@
+import { blockedBy } from '../shared/projects.ts'
 import { attach, control, record, downstream } from './missions.ts'
 import { randomUUID } from 'node:crypto'
 import {
@@ -125,7 +126,17 @@ export function deliveryAllowed(t: Team, j: Job, catalog?: Catalog) {
       (!catalog || catalog.sessions.some((r) => r.id === sid && !r.child && !r.archived && r.wid === m.wid))
     )
   }
-  return granted(j.sid) && (!j.replyMode || (t.mode !== 'manual' && granted(j.from)))
+  return (
+    (!j.mid ||
+      !!(
+        j.plan &&
+        t.leader === j.sid &&
+        t.mode !== 'manual' &&
+        t.missions?.some((m) => m.id === j.mid && m.planning === j.id)
+      )) &&
+    granted(j.sid) &&
+    (!j.replyMode || (t.mode !== 'manual' && granted(j.from)))
+  )
 }
 
 // A point-to-point question gets exactly one return trip. An explicit answer
@@ -163,6 +174,7 @@ export function settle(s: State, t: Team, a: Task, phase: Task['phase'], note: s
   }
   if (
     notifyLeader &&
+    !t.missions?.some((m) => m.external && m.id === a.mission) &&
     terminal(a) &&
     !t.paused &&
     t.leader &&
@@ -705,7 +717,13 @@ export function next(s: State, occupied: Set<string>): Dispatch | undefined {
     )
       continue
     for (const j of s.jobs)
-      if (j.tid === t.id && j.phase === 'queued' && !locked.has(j.sid))
+      if (
+        j.tid === t.id &&
+        j.phase === 'queued' &&
+        !locked.has(j.sid) &&
+        !blockedBy(s, j.mid) &&
+        (!j.mid || t.missions?.some((m) => m.id === j.mid && m.planning === j.id && !m.cancelRequested))
+      )
         queue.push({ team: t, member: member(t, j.sid), job: j })
     for (const a of t.tasks)
       if (
@@ -713,7 +731,8 @@ export function next(s: State, occupied: Set<string>): Dispatch | undefined {
         !a.vacancy &&
         a.phase === 'ready' &&
         a.approved &&
-        !t.missions?.some((r) => r.id === a.mission && (r.hold || r.archived || r.accepted)) &&
+        !blockedBy(s, a.mission) &&
+        !t.missions?.some((r) => r.id === a.mission && (r.hold || r.archived || r.accepted || r.dismissed)) &&
         !locked.has(a.sid) &&
         !busy.some((x) => conflicts(t, a, x.t, x.a))
       )

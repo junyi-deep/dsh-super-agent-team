@@ -1,0 +1,101 @@
+.sat-bot-avatar {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+.sat-bot-letter {
+  display: inline-grid;
+  place-items: center;
+  line-height: 1;
+  font-weight: 620;
+  border-radius: 28%;
+  color: var(--ink);
+  background: var(--soft);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sat-bot-fields {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px 14px;
+}
+.sat-bot-fields > label {
+  grid-area: 1 / 2;
+}
+.sat-face-control,
+.sat-face-custom {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.sat-face-control {
+  grid-area: 1 / 1;
+}
+.sat-face-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.sat-bot-fields :is(.sat-face-control, .sat-face-options) button {
+  padding: 3px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sub);
+  gap: 3px;
+}
+.sat-bot-fields button[aria-expanded='true'] .sat-glyph {
+  transform: rotate(180deg);
+}
+.sat-bot-fields .sat-face-options button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.sat-face-picker {
+  grid-column: 1 / -1;
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding: 4px 4px 6px;
+}
+.sat-face-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.sat-face-custom input {
+  flex: 1;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-face-control .sat-glyph,
+  .sat-face-options .sat-bot-avatar {
+    transition: transform var(--fast);
+  }
+  .sat-face-control .sat-bot-avatar,
+  .sat-face-picker {
+    animation: sat-face-in 180ms var(--ease);
+  }
+  .sat-face-options button:is(:hover, :focus-visible) .sat-bot-avatar {
+    transform: translateY(-1px) rotate(-5deg);
+  }
+  button:is(:hover, :focus-visible) .sat-bot-eyes {
+    transform-origin: 18px 20px;
+    animation: sat-face-blink 260ms ease-in-out;
+  }
+  .sat-face-control .sat-icon:active svg {
+    transform: rotate(30deg);
+  }
+  @keyframes sat-face-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+  }
+  @keyframes sat-face-blink {
+    45% {
+      transform: scaleY(0.25);
+    }
+  }
+}

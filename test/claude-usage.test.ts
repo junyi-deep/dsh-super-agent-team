@@ -1,14 +1,14 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, writeFile, appendFile, rm } from 'node:fs/promises'
+import { realpath, mkdtemp, mkdir, writeFile, appendFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { localClaudeUsage } from '../src/host/claude-usage.ts'
 
 test('Claude usage is scoped to the bound local session and deduplicated by message', async (t) => {
-  const home = await mkdtemp(join(tmpdir(), 'sat-usage-'))
+  const home = await mkdtemp(join(await realpath(tmpdir()), 'sat-usage-'))
   t.after(() => rm(home, { recursive: true, force: true }))
   const cwd = join(home, 'project')
   const id = randomUUID()

@@ -1,3 +1,4 @@
+import { RequestDesk, type OpenTeam, type Sheet } from './desk.tsx'
 import { HistoryImport } from './history.tsx'
 import { ParallelPanel } from './parallel.tsx'
 import { Workflows } from './workflow.tsx'
@@ -21,7 +22,7 @@ const tools = [
 export const homeId = 'dsh-super-agent-team'
 export const boardView = 'super-agent-team'
 type Props = SettingsProps & {
-  open: (sid: string, team?: string, launch?: boolean) => void
+  open: OpenTeam
   startSession: () => void
 }
 
@@ -54,7 +55,8 @@ export function SidebarAgent({ sessionId, agent }: { sessionId: string; agent: E
     (anchor: HTMLSpanElement | null) => {
       if (!anchor) return
       const row = anchor.closest('[role="treeitem"][data-row-key]')
-      const head = row?.getAttribute('data-row-key') === 'session:' + sessionId && row.firstElementChild
+      const head =
+        row?.getAttribute('data-row-key') === 'session:' + sessionId && row.firstElementChild
       setCell(head instanceof HTMLSpanElement && !head.contains(anchor) ? head : null)
     },
     [sessionId],
@@ -183,8 +185,14 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
           ))}
         </div>
       </header>
-      <div role="tabpanel" tabIndex={0} hidden={tab !== 0} id={id + 0} aria-labelledby={id + 'tab0'}>
-        <div hidden={tool !== undefined}>
+      <div
+        role="tabpanel"
+        tabIndex={0}
+        hidden={tab !== 0}
+        id={id + 0}
+        aria-labelledby={id + 'tab0'}
+      >
+        <div className="sat-dashboard-holder" hidden={tool !== undefined}>
           <Dashboard
             {...props}
             active={active && tab === 0 && tool === undefined}
@@ -210,7 +218,13 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
           </div>
         )}
       </div>
-      <div role="tabpanel" tabIndex={0} hidden={tab !== 1} id={id + 1} aria-labelledby={id + 'tab1'}>
+      <div
+        role="tabpanel"
+        tabIndex={0}
+        hidden={tab !== 1}
+        id={id + 1}
+        aria-labelledby={id + 'tab1'}
+      >
         {visited && <Settings {...props} />}
       </div>
     </div>
@@ -224,12 +238,14 @@ function Dashboard({
   startSession,
   launch,
 }: Props & { active: boolean; launch: (i: number, button: HTMLElement) => void }) {
+  const [sheet, setSheet] = useState<Sheet>()
   const [board, setBoard] = useState<Overview>()
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
   const [count, refresh] = useState(0)
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(20)
+  const [sessionQuery, findSession] = useState('')
   const [attention, setAttention] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
@@ -270,25 +286,25 @@ function Dashboard({
 
   const { teams, sessions, space, byId } = filterOverview(
     board ?? { sessions: [], workspaces: [], teams: [] },
-    query,
+    sessionQuery,
   )
   const pending = teams.filter((t) => t.attention)
   const visible = attention ? pending : teams
   const search = (value: string) => {
-    setQuery(value)
+    findSession(value)
     setLimit(20)
     setAttention(false)
   }
-  return (
-    <div className="sat-dashboard">
+  const workspace = (
+    <div className="sat-workspace">
       <div className="sat-home-actions" aria-busy={busy}>
         <div className="sat-home-search">
           <Glyph name="search" />
           <input
             ref={input}
-            value={query}
-            aria-label="搜索团队与会话"
-            placeholder="搜索团队、工作区、会话或内核"
+            value={sessionQuery}
+            aria-label="搜索工作区会话"
+            placeholder="搜索会话、工作区或内核"
             onChange={(e) => search(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
@@ -297,7 +313,7 @@ function Dashboard({
               }
             }}
           />
-          {query && (
+          {sessionQuery && (
             <IconAction
               name="close"
               label="清空搜索"
@@ -331,147 +347,194 @@ function Dashboard({
           新会话
         </Action>
       </div>
+      <div className="sat-session-list">
+        <div className="sat-home-section">
+          <h2>
+            工作区会话 <span>{sessions.length}</span>
+          </h2>
+        </div>
+        {sessions.slice(0, limit).map((r) => (
+          <div className="sat-home-row" key={r.id}>
+            <Action
+              className="sat-row-content"
+              title={'继续对话 · ' + r.title}
+              onClick={() => open(r.id)}
+            >
+              <AgentIcon agent={engine(r.provider)} />
+              <span className="sat-home-copy">
+                <strong>{r.title}</strong>
+                <small>
+                  {space(r.wid)} · {names[engine(r.provider)]}
+                  {r.model &&
+                    ' · ' +
+                      (agentModelLabel(r.provider, r.model) ??
+                        (r.model === 'default' ? '默认模型' : r.model))}
+                </small>
+              </span>
+              {!!r.pending ? (
+                <span className="sat-queue">待答复</span>
+              ) : (
+                r.running && <span>运行中</span>
+              )}
+            </Action>
+            <IconAction
+              name="graph"
+              label={(r.blank ? '选择编队方式 · ' : '从此会话进入编排 · ') + r.title}
+              onClick={() => open(r.id, '', r.blank)}
+            />
+          </div>
+        ))}
+        {!sessions.length && (
+          <p>{sessionQuery.trim() ? '没有匹配的工作区会话' : '还没有可用的工作区会话'}</p>
+        )}
+        {sessions.length > limit && (
+          <button className="sat-home-more" onClick={() => setLimit(limit + 20)}>
+            显示更多会话
+          </button>
+        )}
+      </div>
+    </div>
+  )
+  const notice = (
+    <>
       {error && (
         <div className="sat-home-error" role="alert">
-          {board ? '刷新失败，仍显示上次结果' : '暂时无法读取团队和会话，请检查 DSH 连接或重启核心。'}
+          {board
+            ? '刷新失败，仍显示上次结果'
+            : '暂时无法读取团队和会话，请检查 DSH 连接或重启核心。'}
           <button disabled={busy} onClick={() => refresh((v) => v + 1)}>
             重试
           </button>
         </div>
       )}
       {!board && !error && <p role="status">正在读取团队和会话…</p>}
+    </>
+  )
+  if (board?.desk) {
+    return (
+      <div className="sat-dashboard sat-desk-wrap">
+        <RequestDesk
+          desk={board.desk}
+          board={board}
+          query={query}
+          search={setQuery}
+          workspace={workspace}
+          notice={notice}
+          startSession={startSession}
+          busy={busy}
+          error={error}
+          active={active}
+          remote={remote}
+          open={open}
+          refresh={() => refresh((v) => v + 1)}
+          sheet={sheet}
+          setSheet={setSheet}
+        />
+      </div>
+    )
+  }
+  return (
+    <div className="sat-dashboard">
+      {notice}
       {board && (
         <>
-          <div className="sat-home-section">
-            <h2>
-              我的团队 <span>{teams.length}</span>
-            </h2>
-            {(!!pending.length || attention) && (
-              <Action
-                className="sat-queue"
-                aria-pressed={attention}
-                title={attention ? '显示全部团队' : '只看需要你处理的团队'}
-                onClick={() => setAttention(!attention)}
-              >
-                <Glyph name="bell" />
-                待处理 {pending.length}
-              </Action>
-            )}
-          </div>
-          {!visible.length && (
-            <div className="sat-empty-teams">
-              {attention ? (
-                '当前没有待处理的团队'
-              ) : query.trim() ? (
-                '没有匹配的团队'
-              ) : (
-                <>
-                  <strong>从一次对话开始</strong>
-                  <p>
-                    在工作区会话中点编排图标，或直接输入「只编队：前后端各一人，缺员自动补齐」。要立即分配工作，用「编排：」写下目标。
-                  </p>
-                </>
+          <>
+            <div className="sat-home-section">
+              <h2>
+                我的团队 <span>{teams.length}</span>
+              </h2>
+              {(!!pending.length || attention) && (
+                <Action
+                  className="sat-queue"
+                  aria-pressed={attention}
+                  title={attention ? '显示全部团队' : '只看需要你处理的团队'}
+                  onClick={() => setAttention(!attention)}
+                >
+                  <Glyph name="bell" />
+                  待处理 {pending.length}
+                </Action>
               )}
             </div>
-          )}
-          {visible.map((t) => {
-            const owner = byId.get(t.leader)
-            const ready = owner?.wid === t.wid
-            const target = ready ? t.leader : t.members.find((sid) => byId.get(sid)?.wid === t.wid)
-            const status =
-              t.reason ||
-              (t.paused
-                ? '已暂停'
-                : t.running
-                  ? '执行中'
-                  : !t.total
-                    ? '待命'
-                    : t.done === t.total
-                      ? '已交付'
-                      : '未完成')
-            return (
-              <div key={t.id} className="sat-home-row">
-                <Action
-                  className="sat-row-content"
-                  disabled={!target}
-                  title={target ? '查看编排 · ' + t.name : '当前工作区没有可打开的成员会话'}
-                  aria-label={'查看团队编排 · ' + t.name}
-                  onClick={() => target && open(target, t.id)}
-                >
-                  <span className="sat-home-copy">
-                    <strong>{t.name}</strong>
-                    <small>
-                      {space(t.wid)} · {t.members.length} 人{ready && ' · ' + owner.title}
-                    </small>
-                  </span>
-                  <span className="sat-faces">
-                    {t.members.slice(0, 4).map((sid) => (
-                      <span key={sid}>
-                        <AgentIcon agent={engine(byId.get(sid)?.provider ?? '')} />
-                      </span>
-                    ))}
-                  </span>
-                  <span
-                    className="sat-home-progress"
-                    data-status={t.attention ? 'waiting' : t.running ? 'running' : 'idle'}
-                  >
-                    <span>{status}</span>
-                    {!!t.total && (
-                      <small>
-                        {t.done} / {t.total} 步
-                      </small>
-                    )}
-                  </span>
-                  <Glyph name="arrow" />
-                </Action>
-                {ready && (
-                  <IconAction
-                    name="chat"
-                    label={'回到主会话 · ' + owner.title}
-                    onClick={() => open(t.leader)}
-                  />
+            {!visible.length && (
+              <div className="sat-empty-teams">
+                {attention ? (
+                  '当前没有待处理的团队'
+                ) : sessionQuery.trim() ? (
+                  '没有匹配的团队'
+                ) : (
+                  <>
+                    <strong>从一次对话开始</strong>
+                    <p>
+                      在工作区会话中点编排图标，或直接输入「只编队：前后端各一人，缺员自动补齐」。要立即分配工作，用「编排：」写下目标。
+                    </p>
+                  </>
                 )}
               </div>
-            )
-          })}
-          <div className="sat-home-section">
-            <h2>
-              工作区会话 <span>{sessions.length}</span>
-            </h2>
-          </div>
-          {sessions.slice(0, limit).map((r) => (
-            <div className="sat-home-row" key={r.id}>
-              <Action
-                className="sat-row-content"
-                title={'继续对话 · ' + r.title}
-                onClick={() => open(r.id)}
-              >
-                <AgentIcon agent={engine(r.provider)} />
-                <span className="sat-home-copy">
-                  <strong>{r.title}</strong>
-                  <small>
-                    {space(r.wid)} · {names[engine(r.provider)]}
-                    {r.model &&
-                      ' · ' +
-                        (agentModelLabel(r.provider, r.model) ??
-                          (r.model === 'default' ? '默认模型' : r.model))}
-                  </small>
-                </span>
-                {!!r.pending ? <span className="sat-queue">待答复</span> : r.running && <span>运行中</span>}
-              </Action>
-              <IconAction
-                name="graph"
-                label={(r.blank ? '选择编队方式 · ' : '从此会话进入编排 · ') + r.title}
-                onClick={() => open(r.id, '', r.blank)}
-              />
-            </div>
-          ))}
-          {!sessions.length && <p>{query.trim() ? '没有匹配的工作区会话' : '还没有可用的工作区会话'}</p>}
-          {sessions.length > limit && (
-            <button className="sat-home-more" onClick={() => setLimit(limit + 20)}>
-              显示更多会话
-            </button>
-          )}
+            )}
+            {visible.map((t) => {
+              const owner = byId.get(t.leader)
+              const ready = owner?.wid === t.wid
+              const target = ready
+                ? t.leader
+                : t.members.find((sid) => byId.get(sid)?.wid === t.wid)
+              const status =
+                t.reason ||
+                (t.paused
+                  ? '已暂停'
+                  : t.running
+                    ? '执行中'
+                    : !t.total
+                      ? '待命'
+                      : t.done === t.total
+                        ? '已交付'
+                        : '未完成')
+              return (
+                <div key={t.id} className="sat-home-row">
+                  <Action
+                    className="sat-row-content"
+                    disabled={!target}
+                    title={target ? '查看编排 · ' + t.name : '当前工作区没有可打开的成员会话'}
+                    aria-label={'查看团队编排 · ' + t.name}
+                    onClick={() => target && open(target, t.id)}
+                  >
+                    <span className="sat-home-copy">
+                      <strong>{t.name}</strong>
+                      <small>
+                        {space(t.wid)} · {t.members.length} 人{ready && ' · ' + owner.title}
+                      </small>
+                    </span>
+                    <span className="sat-faces">
+                      {t.members.slice(0, 4).map((sid) => (
+                        <span key={sid}>
+                          <AgentIcon agent={engine(byId.get(sid)?.provider ?? '')} />
+                        </span>
+                      ))}
+                    </span>
+                    <span
+                      className="sat-home-progress"
+                      data-status={t.attention ? 'waiting' : t.running ? 'running' : 'idle'}
+                    >
+                      <span>{status}</span>
+                      {!!t.total && (
+                        <small>
+                          {t.done} / {t.total} 步
+                        </small>
+                      )}
+                    </span>
+                    <Glyph name="arrow" />
+                  </Action>
+                  {ready && (
+                    <IconAction
+                      name="chat"
+                      label={'回到主会话 · ' + owner.title}
+                      onClick={() => open(t.leader)}
+                    />
+                  )}
+                </div>
+              )
+            })}
+          </>
+          {workspace}
         </>
       )}
     </div>

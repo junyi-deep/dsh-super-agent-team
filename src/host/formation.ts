@@ -147,13 +147,17 @@ export function formationPolicy(goal: string) {
 type Policy = ReturnType<typeof formationPolicy>
 export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead: Row, policy: Policy) {
   const joined = new Set(team?.members.map((m) => m.sid))
+  const privateSessions = new Set(
+    s.teams.flatMap((t) => t.missions?.flatMap((m) => m.isolated?.map((x) => x.sid) ?? []) ?? []),
+  )
   const visible = c.sessions.filter(
     (x) => (x.wid === lead.wid || joined.has(x.id)) && !x.archived && !x.child && x.title.trim(),
   )
   const roots = visible.filter((x) => x.wid === lead.wid)
   const denied = new Set<string>()
   const allowed = (r: Row) => !denied.has(r.id) && !policy.forbidden.includes(engine(r.provider))
-  const eligible = (r: Row) => r.id !== lead.id && !joined.has(r.id) && !sessionPaused(s, r.id)
+  const eligible = (r: Row) =>
+    r.id !== lead.id && !privateSessions.has(r.id) && !joined.has(r.id) && !sessionPaused(s, r.id)
   const selected = new Set<Row>()
   for (const mention of policy.commands.matchAll(/@/g)) {
     const before = policy.commands.slice(0, mention.index)

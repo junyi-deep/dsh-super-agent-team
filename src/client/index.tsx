@@ -1,3 +1,4 @@
+import { installBots } from './bot-mention.tsx'
 import { installThreads } from './threads.tsx'
 import { ClaudeUsagePanel } from './claude-usage.tsx'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
@@ -62,6 +63,7 @@ export async function apply(ctx: Context) {
     const remote = scope.remote.superAgentTeam
     installNativeCommands(scope, remote)
     installThreads(scope, remote)
+    installBots(scope, remote)
     scope.slots.inject('conversation.session.panel.section', () =>
       scope.slots.register(
         {
@@ -116,7 +118,7 @@ export async function apply(ctx: Context) {
     })
     // Session scopes may mount after the workspace changes. Consume a jump in
     // the destination header, where DSH's own view selector is available.
-    type Jump = { sid: string; team?: string; launch?: boolean }
+    type Jump = { sid: string; team?: string; launch?: boolean; focus?: import('./panel.tsx').DeskFocus }
     let jump: Jump | undefined
     let boardTarget: Jump | undefined
     const changes = new Set<() => void>()
@@ -153,8 +155,8 @@ export async function apply(ctx: Context) {
       boardTarget = undefined
       for (const notify of changes) notify()
     }
-    const navigate = (sid: string, team?: string, launch?: boolean) => {
-      jump = { sid, team, launch }
+    const navigate = (sid: string, team?: string, launch?: boolean, focus?: Jump['focus']) => {
+      jump = { sid, team, launch, focus }
       boardTarget = team ? jump : undefined
       open(sid)
       for (const notify of changes) notify()
@@ -359,6 +361,7 @@ export async function apply(ctx: Context) {
             <SplitView key={sessionId} sessionId={sessionId} running={running} failed={failed}>
               <Panel
                 initialTeam={target?.team}
+                initialFocus={target?.focus}
                 openTeam={navigate}
                 catalog={catalog}
                 decisionHost={{

@@ -1,3 +1,4 @@
+import { projectContext } from './projects.ts'
 import { addMission, rootOf } from './missions.ts'
 import { randomUUID } from 'node:crypto'
 import { applyCommand, findTeam, guardPlanApproval, live, need, planApprovalVersion } from './board.ts'
@@ -94,7 +95,13 @@ export function prepareChat(
   const append = setupOnly ? undefined : request.match(/^补充(?:【([^】]+)】)?[：:]/)
   const candidatesForAppend =
     team?.missions?.filter(
-      (r) => !r.accepted && !r.archived && (!append?.[1] || r.id.startsWith(append[1])),
+      (r) =>
+        !r.accepted &&
+        !r.archived &&
+        !r.external &&
+        !r.pending &&
+        !r.dismissed &&
+        (!append?.[1] || r.id.startsWith(append[1])),
     ) ?? []
   if (append?.[1]) need(candidatesForAppend.length === 1, '请从任务列表重新选择要补充的主任务')
   const mission = append ? candidatesForAppend.at(-1) : undefined
@@ -104,7 +111,7 @@ export function prepareChat(
       .filter(
         (a) =>
           (!mission || mission.id === a.mission) &&
-          !team.missions?.some((r) => r.id === a.mission && r.archived) &&
+          !team.missions?.some((r) => r.id === a.mission && (r.archived || r.external || r.dismissed)) &&
           !['cancelled', 'failed'].includes(a.phase),
       )
       .slice(-16) ?? []
@@ -147,6 +154,7 @@ export function prepareChat(
         prior.map((a, i) => ({ key: 'P' + (i + 1), unit: a.unit, title: a.title, phase: a.phase })),
       ),
     setupOnly ? '不创建任务' : mission ? '当前主任务：' + mission.request.slice(-6000) : '新建主任务',
+    team ? projectContext(s, team, mission?.id, true) : '',
     '本轮用户要求：' + request,
   ].join('\n')
   return {

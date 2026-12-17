@@ -9,7 +9,7 @@ permissions:
 jobs:
   cli:
     runs-on: windows-latest
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,3 +27,11 @@ jobs:
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm run prepack
+      - name: Check Claude recovery, Git worktrees and team workflows
+        shell: pwsh
+        run: |
+          node --import tsx --test "test/*.test.ts"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Upgrade a clean profile using the two newest pinned builds
+        if: github.event_name != 'pull_request'
+        run: node scripts/check-market-upgrade.mjs

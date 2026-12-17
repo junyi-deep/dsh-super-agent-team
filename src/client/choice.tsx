@@ -1,5 +1,6 @@
 import { groupedModels } from './kernels.ts'
 import { Action } from './action.tsx'
+import { BotAvatar } from './bot-avatar.tsx'
 import { AgentIcon } from './icons.tsx'
 import { engine } from '../shared/schema.ts'
 import { createPortal } from 'react-dom'
@@ -11,6 +12,7 @@ type Option = {
   id: string
   label: string
   disabled?: boolean
+  botAvatar?: string
   provider?: string
   caption?: string
   detail?: string
@@ -67,7 +69,12 @@ export function Choice({
   const searchable = grouped || items.length >= 6
   const shown = searchable && term ? items.filter((x) => x.label.toLowerCase().includes(term)) : items
   const render = (x: Option) =>
-    x.provider ? (
+    x.botAvatar !== undefined ? (
+      <>
+        <BotAvatar id={x.id} avatar={x.botAvatar} size={19} />
+        <span>{x.label}</span>
+      </>
+    ) : x.provider ? (
       <>
         <AgentIcon agent={engine(x.provider)} />
         {(x.caption ?? x.label) && <span>{x.caption ?? x.label}</span>}
@@ -76,7 +83,7 @@ export function Choice({
       <span>{x.label}</span>
     )
   const option = (x: Option) =>
-    x.provider
+    x.provider || x.botAvatar !== undefined
       ? {
           ...x,
           label: (
@@ -170,7 +177,7 @@ export function Choice({
             }}
           >
             {icon && <Glyph name={icon} />}
-            {selected?.provider ? render(selected) : <span>{caption}</span>}
+            {selected ? render(selected) : <span>{caption}</span>}
             <Glyph name="down" />
           </Action>
         }

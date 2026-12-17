@@ -61,7 +61,7 @@ export function record(a: Task, tokens?: number) {
   const entry = {
     number: a.attempt,
     run: a.run,
-    sid: a.sid,
+    sid: a.routed ?? a.sid,
     started: a.started,
     ended: previous?.ended ?? Date.now(),
     tokens: tokens ?? previous?.tokens ?? 0,
@@ -96,7 +96,8 @@ export function control(s: State, t: Team, q: Command) {
     return
   }
   if (q.action === 'acceptMission') {
-    if (!delivered || root.hold || root.archived) throw Error('请先完成全部子任务和范围确认')
+    if (!delivered || root.hold || root.archived || root.pending || root.planning || root.cancelRequested)
+      throw Error('请先完成全部子任务和范围确认')
     root.accepted = q.flag !== false
     return
   }
@@ -105,6 +106,7 @@ export function control(s: State, t: Team, q: Command) {
     root.archived = !!q.flag
     return
   }
+  if (root.planning) throw Error('主控正在规划')
   const rework = q.action === 'rework'
   const selected = steps.find((a) => a.id === q.task)
   if (rework && (!selected || !['done', 'review'].includes(selected.phase) || root.archived))

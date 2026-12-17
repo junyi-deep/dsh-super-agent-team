@@ -1,0 +1,146 @@
+.sat .sat-projects {
+  container: projects / inline-size;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  padding: 5px 0 22px;
+  max-width: 700px;
+  margin-inline: auto;
+}
+.sat-projects fieldset,
+.sat-projects .sp-stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+}
+.sat-projects .sp-nav,
+.sat-projects .sp-line,
+.sat-projects .sp-row,
+.sat-projects .sp-end {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+}
+.sat-projects .sp-nav {
+  flex-wrap: wrap;
+  width: fit-content;
+  margin-bottom: 16px;
+  gap: 2px;
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--hover);
+}
+.sat-projects .sp-line,
+.sat-projects .sp-end {
+  flex-wrap: wrap;
+}
+.sat-projects .sp-end {
+  justify-content: flex-end;
+}
+.sat-projects .sp-row {
+  padding: 6px 0 8px;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-projects .sp-fill {
+  min-width: 0;
+  flex: 1;
+}
+.sat-projects .sp-note {
+  white-space: pre-wrap;
+}
+.sat-projects .sp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 8px;
+}
+.sat .sat-projects .sp-edit {
+  padding: 10px 12px;
+  background: var(--canvas);
+  border-radius: 10px;
+  border: 1px solid var(--edge);
+}
+.sat .sat-projects :is(button, input, textarea) {
+  min-height: 30px;
+  padding: 5px 9px;
+  border-radius: 8px;
+}
+.sat .sat-projects .sp-nav button {
+  border: 0;
+  color: var(--sub);
+  min-height: 26px;
+  padding: 4px clamp(5px, 2cqi, 13px);
+  border-radius: 7px;
+  background: transparent;
+}
+.sat .sat-projects .sp-nav button:hover {
+  color: var(--ink);
+  background: var(--hover);
+}
+.sat .sat-projects .sp-nav [aria-pressed='true'] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.sat .sat-projects .sp-chip {
+  padding: 3px 7px;
+  font-size: 12px;
+  background: var(--hover);
+  border-color: transparent;
+  min-height: 25px;
+}
+.sat .sat-projects .sp-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat .sat-projects .sat-icon {
+  border: 0;
+  padding: 5px;
+  min-width: 28px;
+  min-height: 28px;
+  background: transparent;
+}
+.sat .sat-projects :is(.sat-icon, .sp-chip):hover {
+  background: var(--soft);
+}
+.sat .sat-projects .sat-icon.danger {
+  background: var(--danger-soft);
+}
+.sat .sat-projects [aria-expanded='true'] > .sat-glyph:last-child {
+  transform: rotate(180deg);
+}
+.sat .sat-projects .sp-prefix {
+  width: 106px;
+}
+.sat .sat-projects textarea {
+  resize: vertical;
+  width: 100%;
+}
+.sat .sat-projects .sp-status {
+  color: var(--sub);
+  margin-block: -4px 10px;
+  font-size: 12px;
+}
+.sat-projects .sp-status[role='alert'] {
+  color: var(--danger);
+}
+.sat-projects dl {
+  margin: 3px 0;
+}
+.sat-projects dd {
+  margin: 0 0 0 auto;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+@container projects (max-width: 400px) {
+  .sat-projects .sp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sat-projects .sp-line input.sp-fill {
+    flex-basis: 100%;
+  }
+}

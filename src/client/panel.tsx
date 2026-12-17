@@ -38,7 +38,9 @@ type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string 
 export type Adapter = HealthAdapter & {
   selectBlankSessionModel: (id: string, target: ModelCatalogSelection) => Promise<Reply<void>>
 }
+export type DeskFocus = { mission?: string; task?: string; page?: 'tasks' | 'approvals' | 'members' }
 export type Props = {
+  initialFocus?: DeskFocus
   catalog: () => Promise<readonly ModelProviderGroup[]>
   decisionHost: DecisionHost
   start: (prefix: string) => boolean
@@ -171,7 +173,17 @@ function MessageList({ last, children }: { last?: string; children: React.ReactN
     </div>
   )
 }
-export function Panel({ sid, remote, open, start, decisionHost, catalog, initialTeam, openTeam }: Props) {
+export function Panel({
+  sid,
+  remote,
+  open,
+  start,
+  decisionHost,
+  catalog,
+  initialTeam,
+  initialFocus,
+  openTeam,
+}: Props) {
   const [s, set] = useState<Snapshot>()
   const [error, warn] = useState('')
   const [busy, lock] = useState(false)
@@ -181,6 +193,10 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
     if (initialTeam) choose(initialTeam)
   }, [initialTeam])
 
+  const jump = useRef(initialFocus)
+  useEffect(() => {
+    if (initialFocus) jump.current = initialFocus
+  }, [initialFocus])
   const [tab, page] = useState<Flyout>('')
   const [focus, expand] = useState('')
   const [left, place] = useState(false)
@@ -382,6 +398,16 @@ export function Panel({ sid, remote, open, start, decisionHost, catalog, initial
     edit(undefined)
     page('')
   }, [t?.id])
+  useEffect(() => {
+    const target = jump.current
+    if (!t || !target || (initialTeam && initialTeam !== t.id)) return
+    jump.current = undefined
+    if (target.mission) setScope(target.mission)
+    if (target.task && t.tasks.some((a) => a.id === target.task)) {
+      expand(target.task)
+      page('任务详情')
+    } else page(target.page === 'members' ? '成员' : target.page === 'approvals' ? '审批' : '任务')
+  }, [t?.id, initialTeam, initialFocus])
   if (!s)
     return (
       <div className="sat" role="status">

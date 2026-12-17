@@ -91,7 +91,7 @@ const result = await build({
 const [script] = result.outputFiles
 const css = (
   await Promise.all(
-    ['main', 'home', 'parallel', 'history', 'workflow', 'threads'].map((name) =>
+    ['main', 'home', 'parallel', 'history', 'workflow', 'threads', 'desk', 'desk-nav', 'projects', 'bot-avatar', 'desk-detail'].map((name) =>
       readFile('src/client/' + name + '.css', 'utf8'),
     ),
   )

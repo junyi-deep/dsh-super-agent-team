@@ -1,3 +1,6 @@
+import { botProfile } from './desk.ts'
+import { projectsSchema } from './projects.ts'
+import { intakeSchema } from './intake.ts'
 import { z } from 'zod'
 import { workflows } from './workflow.ts'
 
@@ -62,6 +65,7 @@ const attempt = z.object({
   note: z.string(),
 })
 const task = z.object({
+  routed: id.optional(),
   mission: id.optional(),
   unit: title.optional(),
   history: z.array(attempt).optional(),
@@ -88,6 +92,7 @@ const task = z.object({
   run: z.string(),
 })
 const team = z.object({
+  bot: botProfile.optional(),
   missions: z
     .array(
       z.object({
@@ -95,6 +100,19 @@ const team = z.object({
         title,
         request: z.string(),
         created: z.number(),
+        isolated: z.array(z.object({ sid: id, member: id })).optional(),
+        code: id.optional(),
+        project: id.optional(),
+        acceptedAt: z.number().optional(),
+        waitingAt: z.number().optional(),
+        waitedMs: z.number().optional(),
+        planning: id.optional(),
+        pending: z.string().optional(),
+        cancelRequested: z.boolean().optional(),
+        external: id.optional(),
+        draft: z.boolean().optional(),
+        dismissed: z.boolean().optional(),
+        events: z.array(z.object({ at: z.number(), text: z.string(), kind: z.string() })).optional(),
         source: z.object({ sid: id, key: id }).optional(),
         hold: z.boolean().optional(),
         holdReason: z.literal('approval-timeout').optional(),
@@ -132,6 +150,8 @@ const team = z.object({
   waits: z.array(z.object({ sid: id, ids, hop: z.int().optional(), any: z.boolean(), until: z.number() })),
 })
 const job = z.object({
+  routed: id.optional(),
+  mid: id.optional(),
   refs: ids.optional(),
   plan: z.boolean().optional(),
   planApprovalVersion: z.int().nonnegative().optional(),
@@ -150,6 +170,12 @@ const job = z.object({
   run: z.string(),
 })
 export const state = z.object({
+  intake: intakeSchema.optional(),
+  projects: projectsSchema.optional(),
+  counters: z.record(z.string(), z.int().nonnegative()).optional(),
+  botReceipts: z
+    .array(z.object({ sid: id, key: id, tid: id, note: z.string(), fingerprint: z.string().optional() }))
+    .optional(),
   workflows: workflows.optional(),
   revision: z.int(),
   teams: z.array(team),
@@ -279,6 +305,7 @@ const child = z.object({
 })
 export type Child = z.infer<typeof child>
 export const result = z.object({
+  leader: id.optional(),
   ok: z.boolean(),
   note: z.string(),
   retryDraft: z.string().max(6500).optional(),
