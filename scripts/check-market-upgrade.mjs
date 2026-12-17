@@ -48,9 +48,10 @@ try {
   }
   const acp = join(install, 'lib/acp')
   const host = join(acp, 'lib/host/composition')
+  // Git for Windows may check out CRLF. Compare shipped bytes with the source blob.
   assert.deepEqual(
     readFileSync(join(host, 'claude-settings.mjs')),
-    readFileSync('scripts/claude-settings.mjs'),
+    execFileSync('git', ['cat-file', 'blob', 'HEAD:scripts/claude-settings.mjs']),
   )
   assert.match(
     readFileSync(join(host, 'installed-profile-registry.js'), 'utf8'),
