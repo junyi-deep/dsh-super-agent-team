@@ -1,3 +1,4 @@
+import type { ISessions, SessionReference } from '@deepseek-ai/dsh-api-session-controller/client'
 import { useState, useEffect } from 'react'
 import { type Member, type Row, levels, engine } from '../shared/schema.ts'
 import { roleNames, type Run } from './forms.tsx'
@@ -37,22 +38,32 @@ export function RemoveMember({ sid, cmd }: { sid: string; cmd: Run }) {
   )
 }
 
+export type RenameSession = (sid: string, title: string) => Promise<void>
+
+// This is DSH's sidebar rename path. The Session applies the accepted title
+// and sequence to the live projection, even for a background conversation.
+export async function renameSession(sessions: ISessions, sid: string, title: string) {
+  const result = await sessions.using(
+    sid as SessionReference['sessionId'],
+    { source: 'workspaceOperation' },
+    (ref) => ref.binding.session.rename(title),
+  )
+  if (!result.ok) throw new Error(result.error.message)
+}
+
 export function SessionName({
   r,
   info,
-  cmd,
+  rename,
   open,
-  wid,
 }: {
   r: Row
   info: string
-  cmd: Run
+  rename: RenameSession
   open: (id: string) => void
-  wid: string
 }) {
-  const [title, set] = useState<string>()
-  const [saving, save] = useState(false)
-  if (title === undefined)
+  const [editing, edit] = useState(false)
+  if (!editing)
     return (
       <>
         <Action
@@ -65,27 +76,44 @@ export function SessionName({
           <span>{r.title}</span>
         </Action>
         {!r.archived && (
-          <IconAction label={'重命名会话 · ' + r.title} name="edit" onClick={() => set(r.title)} />
+          <IconAction label={'重命名会话 · ' + r.title} name="edit" onClick={() => edit(true)} />
         )}
       </>
     )
+  return <SessionTitleEditor r={r} rename={rename} close={() => edit(false)} />
+}
+
+export function SessionTitleEditor({
+  r,
+  rename,
+  close,
+}: {
+  r: Row
+  rename: RenameSession
+  close: () => void
+}) {
+  const [title, set] = useState(r.title)
+  const [saving, save] = useState(false)
+  const [error, warn] = useState('')
   return (
     <form
       className="sat-name sat-line"
       onKeyDown={(e) => {
-        if (e.key === 'Escape') {
+        if (e.key === 'Escape' && !e.nativeEvent.isComposing && !saving) {
           e.stopPropagation()
-          set(undefined)
+          close()
         }
       }}
       onSubmit={async (e) => {
         e.preventDefault()
         if (!title.trim() || saving) return
-        if (title.trim() === r.title) return set(undefined)
+        if (title.trim() === r.title) return close()
         save(true)
         try {
-          if (await cmd({ action: 'sessionTitle', workspace: wid, sid: r.id, title: title.trim() }))
-            set(undefined)
+          await rename(r.id, title.trim())
+          close()
+        } catch (error) {
+          warn(error instanceof Error ? error.message : '未能确认会话名称，请刷新后核对')
         } finally {
           save(false)
         }
@@ -96,13 +124,21 @@ export function SessionName({
         aria-label="会话名称"
         maxLength={160}
         value={title}
+        readOnly={saving}
         onFocus={(e) => e.target.select()}
-        onChange={(e) => set(e.target.value)}
+        onChange={(e) => {
+          set(e.target.value)
+          warn('')
+        }}
       />
       <Action className="sat-icon" type="submit" aria-label="保存会话名称" disabled={!title.trim() || saving}>
-        <Glyph name="check" />
+        <Glyph name={saving ? 'running' : 'check'} />
       </Action>
-      <IconAction name="close" label="取消重命名" onClick={() => set(undefined)} />
+      <IconAction name="close" label="取消重命名" disabled={saving} onClick={close} />
+      {error && <small role="alert">{error}</small>}
+      {r.blank && !error && (
+        <small className="sat-blank-title-hint">首次发言前，DSH 侧栏仍显示「新会话」</small>
+      )}
     </form>
   )
 }

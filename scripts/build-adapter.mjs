@@ -31,6 +31,8 @@ await cp(join(root, 'lib'), join(dest, 'lib'), {
 
 const { buildCommandBridge } = await import('./acp-command-bridge.mjs')
 await buildCommandBridge(root, dest)
+const { buildMcpBridge } = await import('./acp-mcp-bridge.mjs')
+await buildMcpBridge(root, dest)
 const { buildStandalone } = await import('./build-standalone.mjs')
 await buildStandalone(root, dest)
 

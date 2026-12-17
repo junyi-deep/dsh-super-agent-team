@@ -40,7 +40,7 @@ export function PlanNotice({ remote, sid, running, onBoard, start, open }: Props
     }
   }, [running, remote, sid])
   if (!result || onBoard || running) return null
-  const action = result.retryDraft ? '填回编队指令' : '查看编排'
+  const action = result.retryDraft ? '填回编队指令' : result.leader ? '查看会话' : '查看编排'
   return (
     <div className="sat sat-notice" role="status">
       <Action
@@ -52,7 +52,8 @@ export function PlanNotice({ remote, sid, running, onBoard, start, open }: Props
             else set({ ...result, note: '无法填入指令。请确认输入框可用且没有草稿或附件。' })
             return
           }
-          open(result.leader ?? sid, result.id ?? '')
+          if (result.leader) open(result.leader)
+          else open(sid, result.id ?? '')
           set(undefined)
         }}
       >
@@ -61,7 +62,7 @@ export function PlanNotice({ remote, sid, running, onBoard, start, open }: Props
         {action}
         <Glyph name="arrow" />
       </Action>
-      <IconAction name="close" label="收起本次编排结果" onClick={() => set(undefined)} />
+      <IconAction name="close" label={result.leader ? "收起本次消息回执" : "收起本次编排结果"} onClick={() => set(undefined)} />
     </div>
   )
 }

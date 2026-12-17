@@ -1,0 +1,28 @@
+.sat-bot-chat {
+  isolation: isolate;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.sat-chat-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: auto;
+  font-size: 13px;
+  color: var(--dsw-alias-label-secondary, inherit);
+}
+.sat-chat-status button {
+  padding: 4px 10px;
+  border: 1px solid var(--dsw-alias-border-l2, currentColor);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary, inherit);
+  cursor: pointer;
+}
+.sat-chat-status button:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}

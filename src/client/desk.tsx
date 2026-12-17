@@ -1,3 +1,5 @@
+import { BotTasks, type BotSchedules } from './bot-tasks.tsx'
+import { BotMap } from './bot-map.tsx'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { Overview } from '../shared/overview.ts'
 import type { Card, Desk } from '../shared/desk.ts'
@@ -9,16 +11,17 @@ import { BotAvatar } from './bot-avatar.tsx'
 import { BotRail, readPreference, remember } from './desk-nav.tsx'
 import { Choice } from './choice.tsx'
 import { age, lanes, scopeDesk, type Scope } from './desk-view.ts'
+import type { RenameSession } from './member.tsx'
 import { DeskSheet } from './desk-sheet.tsx'
 
 export type OpenTeam = (
   sid: string,
   team?: string,
   launch?: boolean,
-  focus?: { mission?: string; task?: string; page?: 'tasks' | 'approvals' | 'members' },
+  focus?: { mission?: string; task?: string; member?: string; page?: 'tasks' | 'approvals' | 'members' },
 ) => void
 export type Sheet = {
-  kind: 'bot' | 'new' | 'request' | 'projects' | 'intake'
+  kind: 'bot' | 'new' | 'request' | 'projects'
   tid?: string
   mid?: string
 }
@@ -27,6 +30,7 @@ export type DeskProps = {
   board: Overview
   remote: TeamRemote
   active: boolean
+  rename: RenameSession
   open: OpenTeam
   refresh: () => void
   setSheet: (sheet?: Sheet) => void
@@ -106,10 +110,10 @@ function Lane({
         </Action>
       </h3>
       {opened && (
-        <>
+        <div className="sat-lane-items">
           {cards.slice(0, limit).map((c) => {
             const b = view.bots.get(c.tid)
-            const state = c.deliveryError ? '回复异常' : c.reason || c.status
+            const state = c.reason || c.status
             const activity = c.activity === state ? '' : c.activity
             return (
               <Action
@@ -121,15 +125,8 @@ function Lane({
               >
                 <span className="sat-desk-meta">
                   <small className="sat-desk-code">{c.code || c.source}</small>
-                  <span
-                    className="sat-desk-reason"
-                    key={state}
-                    data-failed={c.deliveryError || /失败|核对/.test(state)}
-                  >
-                    <Glyph
-                      name={c.deliveryError ? 'failed' : glyph[group]}
-                      solid={group === 'done'}
-                    />
+                  <span className="sat-desk-reason" key={state} data-failed={/失败|核对/.test(state)}>
+                    <Glyph name={glyph[group]} solid={group === 'done'} />
                     <span>
                       {state}
                       {group === 'done' && c.total > 0 && board ? ' ' + c.done + '/' + c.total : ''}
@@ -163,7 +160,7 @@ function Lane({
               更多{title}需求
             </Action>
           )}
-        </>
+        </div>
       )}
     </section>
   )
@@ -177,17 +174,7 @@ function issueIcon(reason: string) {
   return 'bell'
 }
 
-function Inbox({
-  view,
-  open,
-  show,
-  all,
-}: {
-  view: View
-  open: OpenTeam
-  show: Browse
-  all: boolean
-}) {
+function Inbox({ view, open, show, all }: { view: View; open: OpenTeam; show: Browse; all: boolean }) {
   const issues = all ? view.issues : view.issues.filter((i) => !i.mid)
   const [limit, more] = useState(6)
   if (!issues.length) return all ? <p>没有需要处理的事项</p> : null
@@ -198,18 +185,12 @@ function Inbox({
         const sid = t && target(view, t)
         const r = view.byId.get(i.sid)
         const card = view.cards.find((c) => c.mid === i.mid && c.tid === i.tid)
-        const label = [
-          card?.code,
-          i.taskTitle || card?.title || r?.title || t?.name,
-          i.reason,
-          age(i.at),
-        ]
+        const label = [card?.code, i.taskTitle || card?.title || r?.title || t?.name, i.reason, age(i.at)]
           .filter(Boolean)
           .join(' · ')
         const run = () => {
           if (r?.pending && (!i.mid || i.reason === '等待答复')) open(r.id)
-          else if (i.task && sid)
-            open(sid, i.tid, false, { mission: i.mid, task: i.task, page: 'tasks' })
+          else if (i.task && sid) open(sid, i.tid, false, { mission: i.mid, task: i.task, page: 'tasks' })
           else if (i.mid) show({ kind: 'request', tid: i.tid, mid: i.mid })
           else if (sid) open(sid, i.tid)
           else show({ kind: 'bot', tid: i.tid })
@@ -224,12 +205,7 @@ function Inbox({
             <span className="sat-inbox-label">
               <strong>{i.taskTitle || card?.title || r?.title || t?.name}</strong>
               <small>
-                {[
-                  card?.code,
-                  '@' + view.bots.get(i.tid)?.handle,
-                  i.taskTitle && r?.title,
-                  age(i.at),
-                ]
+                {[card?.code, '@' + view.bots.get(i.tid)?.handle, i.taskTitle && r?.title, age(i.at)]
                   .filter(Boolean)
                   .join(' · ')}
               </small>
@@ -251,21 +227,28 @@ function Inbox({
   )
 }
 
-type MainProps = DeskProps & {
-  query: string
-  search: (query: string) => void
-  sheet?: Sheet
-  workspace: ReactNode
-  notice: ReactNode
-  startSession: () => void
-  busy: boolean
-  error: boolean
+export type BotViews = {
+  chat: (sid: string) => ReactNode
+  schedules: BotSchedules
 }
+type MainProps = DeskProps &
+  BotViews & {
+    query: string
+    search: (query: string) => void
+    sheet?: Sheet
+    workspace: ReactNode
+    notice: ReactNode
+    startSession: () => void
+    busy: boolean
+    error: boolean
+  }
 
 export function RequestDesk(props: MainProps) {
   const { desk, board, query, search, open, sheet, setSheet } = props
   const [scope, filter] = useState(filters)
   const [mode, choose] = useState<Scope['mode']>('all')
+  const [section, switchSection] = useState<'tasks' | 'chat' | 'graph'>('tasks')
+  const [summary, reveal] = useState(false)
   const [sessions, switchSessions] = useState(false)
   const [refine, edit] = useState(false)
   const [kanbanView, switchView] = useState(() => readPreference('layout') !== 'list')
@@ -281,16 +264,14 @@ export function RequestDesk(props: MainProps) {
   const current = view.teams.find((t) => t.id === tid)
   const bot = view.bots.get(tid)
   const leader = current && view.byId.get(current.leader)
+  const available = !!leader && leader.wid === current?.wid && !leader.archived && !leader.child
+  const selected = current && !sessions && !sheet ? section : 'tasks'
+  const embedded = selected !== 'tasks'
+  const unfiltered =
+    selected === 'chat' ? scopeDesk(board, desk, { ...filters, tid, query: '', mode: 'all' }) : view
   const filtered = !!(scope.source || scope.project || query.trim())
   const isBoard = kanbanView && mode === 'all'
-  const groups: Card['group'][] =
-    mode === 'archive'
-      ? ['archived']
-      : mode === 'delivery'
-        ? [...list, 'archived']
-        : isBoard
-          ? kanban
-          : list
+  const groups: Card['group'][] = mode === 'archive' ? ['archived'] : isBoard ? kanban : list
   const show: Browse = (page) => {
     if (!sheet) prior.current = { el: document.activeElement, top: body.current?.scrollTop || 0 }
     setSheet(page)
@@ -303,8 +284,7 @@ export function RequestDesk(props: MainProps) {
     if (!prior.current) return
     const { el, top } = prior.current
     body.current?.scrollTo(0, top)
-    const anchor =
-      el instanceof HTMLElement && el.isConnected && el !== document.body ? el : panel.current
+    const anchor = el instanceof HTMLElement && el.isConnected && el !== document.body ? el : panel.current
     anchor?.focus({ preventScroll: true })
     prior.current = undefined
   }, [sheet])
@@ -320,6 +300,8 @@ export function RequestDesk(props: MainProps) {
   }, [updated])
   function navigate(id: string, work = false) {
     prior.current = undefined
+    reveal(false)
+    if (!id) switchSection('tasks')
     setSheet()
     filter({ ...scope, tid: id })
     switchSessions(work)
@@ -359,7 +341,7 @@ export function RequestDesk(props: MainProps) {
   const quickProjects = byProject.size > 0 && mode === 'all' && !refine
   const heading = current?.name || '全部需求'
   const count = view.cards.length
-  const modeLabel = { archive: '已归档', delivery: '回复异常', issues: '待处理事项', all: '' }[mode]
+  const modeLabel = { archive: '已归档', issues: '待处理事项', all: '' }[mode]
   const briefing = current
     ? [
         bot && '@' + bot.handle,
@@ -386,10 +368,22 @@ export function RequestDesk(props: MainProps) {
         show={show}
         sessions={() => navigate(tid, true)}
         create={props.startSession}
+        rename={props.rename}
       />
-      <div className="sat-desk-main" ref={body}>
+      <div
+        className={embedded ? 'sat-desk-main sat-inset' : 'sat sat-home sat-desk-main'}
+        ref={body}
+        data-board={!embedded && isBoard && !sessions && !sheet && count > 0}
+        data-view={selected}
+        data-summary={summary}
+      >
         {props.notice}
-        <div ref={panel} tabIndex={-1} hidden={!!sheet || sessions} className="sat-desk">
+        <div
+          ref={panel}
+          tabIndex={-1}
+          hidden={!!sheet || sessions}
+          className={embedded ? 'sat sat-home sat-desk' : 'sat-desk'}
+        >
           <header className="sat-desk-head">
             {current && <BotAvatar id={tid} avatar={bot?.avatar} size={36} />}
             <div className="sat-desk-heading">
@@ -398,23 +392,60 @@ export function RequestDesk(props: MainProps) {
             </div>
             {current && (
               <div className="sat-desk-team-actions">
+                <div className="sat-mode" role="group" aria-label="主控视图">
+                  {(
+                    [
+                      ['tasks', '任务', 'board'],
+                      ['chat', '聊天', 'chat'],
+                      ['graph', '成员图', 'graph'],
+                    ] as const
+                  ).map(([key, title, icon]) => (
+                    <Action
+                      key={key}
+                      aria-label={title + '视图'}
+                      aria-pressed={selected === key}
+                      title={
+                        key === 'tasks'
+                          ? '查看主控任务'
+                          : key === 'chat'
+                            ? '在此与主控聊天'
+                            : '在此查看成员关系画布'
+                      }
+                      onClick={() => {
+                        reveal(false)
+                        switchSection(key)
+                        body.current?.scrollTo(0, 0)
+                      }}
+                    >
+                      <Glyph name={icon} />
+                      <span>{title}</span>
+                    </Action>
+                  ))}
+                </div>
+                {selected === 'chat' && (
+                  <IconAction
+                    className="sat-icon sat-summary-toggle"
+                    name="任务"
+                    label={summary ? '收起任务摘要' : '展开任务摘要'}
+                    aria-expanded={summary}
+                    onClick={() => reveal(!summary)}
+                  />
+                )}
                 <IconAction
-                  name="chat"
-                  label="回到主控会话"
-                  disabled={leader?.wid !== current.wid}
-                  onClick={() => open(current.leader)}
+                  name="jump"
+                  label={
+                    selected === 'graph'
+                      ? leader?.blank
+                        ? '打开主控会话，首次发言后可在会话中查看编排'
+                        : '在主控会话中打开成员关系画布'
+                      : '打开主控会话'
+                  }
+                  disabled={!available}
+                  onClick={() =>
+                    open(current.leader, selected === 'graph' && !leader?.blank ? tid : undefined)
+                  }
                 />
-                <IconAction
-                  name="graph"
-                  label="查看团队编排"
-                  disabled={!target(view, current)}
-                  onClick={() => open(target(view, current)!, tid)}
-                />
-                <IconAction
-                  name="edit"
-                  label="编辑主控名片"
-                  onClick={() => show({ kind: 'bot', tid })}
-                />
+                <IconAction name="edit" label="编辑主控名片" onClick={() => show({ kind: 'bot', tid })} />
               </div>
             )}
             <div className="sat-main-actions">
@@ -443,7 +474,7 @@ export function RequestDesk(props: MainProps) {
               )}
             </div>
           </header>
-          {!view.teams.length ? (
+          {embedded ? null : !view.teams.length ? (
             <div className="sat-empty-teams">
               <Glyph name="robot" />
               <strong>建立第一个团队</strong>
@@ -466,9 +497,7 @@ export function RequestDesk(props: MainProps) {
                       key={name}
                       aria-pressed={name === scope.project}
                       title={name ? '查看项目 · ' + name : '查看全部项目'}
-                      onClick={() =>
-                        filter({ ...scope, project: name === scope.project ? '' : name })
-                      }
+                      onClick={() => filter({ ...scope, project: name === scope.project ? '' : name })}
                     >
                       {name && <Glyph name="folder" />}
                       <span>{name || '全部'}</span>
@@ -516,17 +545,6 @@ export function RequestDesk(props: MainProps) {
                   <span>待处理</span>
                   <small key={view.issues.length}>{view.issues.length}</small>
                 </Action>
-                {(!!view.delivery || mode === 'delivery') && (
-                  <Action
-                    className="sat-delivery-alert"
-                    aria-pressed={mode === 'delivery'}
-                    title="只看回复异常的需求"
-                    onClick={() => select('delivery')}
-                  >
-                    <Glyph name="failed" />
-                    {view.delivery}
-                  </Action>
-                )}
                 <IconAction
                   name="bookmark"
                   label={mode === 'archive' ? '退出归档' : '查看已归档需求 · ' + view.archived}
@@ -620,15 +638,9 @@ export function RequestDesk(props: MainProps) {
                     </div>
                   ) : (
                     <div className="sat-no-cards">
-                      <Glyph
-                        name={mode === 'archive' ? 'bookmark' : filtered ? 'search' : 'board'}
-                      />
+                      <Glyph name={mode === 'archive' ? 'bookmark' : filtered ? 'search' : 'board'} />
                       <strong>
-                        {filtered
-                          ? '没有匹配的需求'
-                          : modeLabel
-                            ? '暂无' + modeLabel
-                            : '还没有需求'}
+                        {filtered ? '没有匹配的需求' : modeLabel ? '暂无' + modeLabel : '还没有需求'}
                       </strong>
                       {filtered ? (
                         <Action onClick={clear}>清除筛选</Action>
@@ -636,8 +648,8 @@ export function RequestDesk(props: MainProps) {
                         !modeLabel && (
                           <p>
                             {bot
-                              ? '在对话开头选择 @' + bot.handle + ' 即可派工。'
-                              : '在对话开头选择主控，或点击「新需求」开始。'}
+                              ? '点击「新需求」给 @' + bot.handle + ' 安排任务。'
+                              : '选择主控，或点击「新需求」开始。'}
                           </p>
                         )
                       )}
@@ -647,15 +659,46 @@ export function RequestDesk(props: MainProps) {
             </>
           )}
         </div>
+        {embedded &&
+          props.active &&
+          current &&
+          (!available ? (
+            <p role="status" className="sat-chat-status">
+              主控会话不可用，请检查工作区与会话状态。
+            </p>
+          ) : selected === 'chat' ? (
+            <div
+              className="sat-bot-body"
+              key={tid}
+              onKeyDown={(e) => {
+                if (summary && e.key === 'Escape' && !e.nativeEvent.isComposing) reveal(false)
+              }}
+            >
+              {props.chat(current.leader)}
+              {summary && (
+                <button
+                  className="sat-summary-shade"
+                  aria-label="关闭任务摘要"
+                  tabIndex={-1}
+                  onClick={() => reveal(false)}
+                />
+              )}
+              <div className="sat sat-home sat-mini-rail">
+                <BotTasks
+                  view={unfiltered}
+                  tid={tid}
+                  timers={board.timers}
+                  show={show}
+                  schedules={props.schedules}
+                />
+              </div>
+            </div>
+          ) : (
+            <BotMap key={tid} remote={props.remote} sid={current.leader} tid={tid} open={open} />
+          ))}
         {sessions && !sheet && props.workspace}
         {sheet && (
-          <DeskSheet
-            drafts={drafts}
-            {...props}
-            key={JSON.stringify(sheet)}
-            sheet={sheet}
-            view={view}
-          />
+          <DeskSheet drafts={drafts} {...props} key={JSON.stringify(sheet)} sheet={sheet} view={view} />
         )}
       </div>
     </div>

@@ -15,7 +15,7 @@ import {
   type ChatPlan,
   type Filled,
 } from './chat.ts'
-import { workerRequest, slotKey } from './formation.ts'
+import { workerRequest, slotKey, soleNativeCatalog } from './formation.ts'
 import { planningPrompt, importPlan } from './planning.ts'
 import { randomUUID } from 'node:crypto'
 import {
@@ -121,6 +121,9 @@ export class Engine {
       this.cache = { at: Date.now(), value: this.host.catalog() }
     return this.cache.value
   }
+  invalidateCatalog() {
+    this.cache = undefined
+  }
   async snapshot(): Promise<Snapshot> {
     return { ...(await this.catalog()), data: this.current }
   }
@@ -207,7 +210,17 @@ export class Engine {
   async prepare(sid: string, goal: string) {
     need(!this.leases.has(sid), '正在执行团队任务')
     need(!this.forming.has(sid), '正在完成上次编队，请稍后重试')
-    return prepareChat(this.current, await this.catalog(true), sid, goal, this.host.defaultModel?.())
+    const c = await this.catalog(true)
+    const plan = prepareChat(this.current, c, sid, goal, this.host.defaultModel?.())
+    if (
+      plan.policy.create &&
+      plan.policy.engines.includes('dsh') &&
+      !plan.routes.some((r) => r.engine === 'dsh')
+    ) {
+      const route = await soleNativeCatalog(c.providers, (id) => this.host.models(id))
+      if (route) plan.routes.push(route)
+    }
+    return plan
   }
   async complete(p: ChatPlan, result: Output | Promise<Output>) {
     need(!this.forming.has(p.sid), '正在完成上次编队')
@@ -450,7 +463,13 @@ export class Engine {
             q.action === 'spawn' &&
             q.level === 'work' &&
             !this.filling.has(slot) &&
-            t.tasks.some((a) => a.id === slot && a.vacancy && a.phase === 'blocked'),
+            t.tasks.some(
+              (a) =>
+                a.id === slot &&
+                a.vacancy &&
+                a.phase === 'blocked' &&
+                !t.missions?.some((m) => m.id === a.mission && m.archived),
+            ),
           '缺员请求已变更',
         )
         this.filling.add(slot)
@@ -508,7 +527,7 @@ export class Engine {
       }
     }
     const id = await this.write((s) => {
-      if (q.action === 'deleteMission' || q.action === 'rework') {
+      if (q.action === 'deleteMission' || q.action === 'archiveMission' || q.action === 'rework') {
         const t = findTeam(s, q.team)
         need(
           !t.tasks.some((a) => a.mission === q.mission && this.filling.has(a.id)),
@@ -694,11 +713,12 @@ export class Engine {
           : memberDirectory(this.current, catalog, sid, [t], 'dispatch')
       const handle = await this.host.send(
         destination,
-        [prefix, directory, input].filter(Boolean).join('\n'),
+        j?.botMessage ? j.body : [prefix, directory, input].filter(Boolean).join('\n'),
         j?.from || (t.leader && t.leader !== sid ? t.leader : 'system'),
         m.provider,
         valid,
         run,
+        j?.botMessage,
       )
       if (!handle) {
         await this.write((s) => {
@@ -773,7 +793,7 @@ export class Engine {
         if (j) {
           if (out.status === 'completed') ingest(s, t, j, out)
           else j.phase = 'unknown'
-          if (!j.mid && out.status !== 'completed' && out.text)
+          if (!j.mid && !j.botMessage && out.status !== 'completed' && out.text)
             t.messages.push({
               id: randomUUID(),
               text: out.text,

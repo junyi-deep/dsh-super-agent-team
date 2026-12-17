@@ -14,7 +14,14 @@ import { quotaUntil } from './workflow.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
-    'super-agent-team': { kind: 'super-agent-team'; run: string; sender: string }
+    'super-agent-team': {
+      kind: 'super-agent-team'
+      run: string
+      sender: string
+      form?: 'relay'
+      senderSessionId?: string
+      botHandle?: string
+    }
   }
 }
 export interface Output {
@@ -44,6 +51,7 @@ export interface Host {
     provider: string,
     valid: () => boolean,
     run?: string,
+    direct?: { handle: string },
   ): Promise<Handle | undefined>
   receipt?(id: string, run: string): Promise<Output | undefined>
 }
@@ -390,6 +398,7 @@ export class NativeHost implements Host {
     provider: string,
     valid: () => boolean,
     run: string = randomUUID(),
+    direct?: { handle: string },
   ): Promise<Handle | undefined> {
     const agent = await this.agent(id)
     this.signal.throwIfAborted()
@@ -397,9 +406,17 @@ export class NativeHost implements Host {
     need(!provider || route(selected ?? '') === route(provider), '会话已切换内核，需重新确认')
     if (!valid() || agent.status !== 'idle' || agent.inbox.nextTurn.length || agent.inbox.nextStep.length)
       return
+    // A waking DSH turn renders only its model-facing content on expansion.
+    // Attribute direct messages there too, never interpolating editable titles.
+    const sender = /^[a-z0-9_.:-]{1,128}$/i.test(from) ? '来自 DSH 会话 ' + from : '来自其他 DSH 会话'
     const message = createUserMessage({
-      content: [{ type: 'text', text: body }],
-      source: { kind: 'super-agent-team', run, sender: from },
+      content: [{ type: 'text', text: direct ? '【' + sender + '】\n' + body : body }],
+      source: {
+        kind: 'super-agent-team',
+        run,
+        sender: from,
+        ...(direct && { form: 'relay' as const, senderSessionId: from, botHandle: direct.handle }),
+      },
     })
     const before = agent.session.snapshotEvents().length
     agent.followup(message)

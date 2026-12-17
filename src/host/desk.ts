@@ -7,11 +7,11 @@ import {
   type Catalog,
   type Snapshot,
 } from '../shared/schema.ts'
-import type { Desk, DeskAction, Card } from '../shared/desk.ts'
+import { botTitle, type Desk, type DeskAction, type Card } from '../shared/desk.ts'
 import { historical, missionsOf, type Mission } from '../shared/missions.ts'
 import { blockedBy, projectPrefix } from '../shared/projects.ts'
 import { assignProject, applyProject, validateProjectGraph } from './projects.ts'
-import { assertExternal, manageIntake, syncIntake } from './intake.ts'
+import { assertExternal } from './intake.ts'
 import { addMission, rootOf } from './missions.ts'
 import { settle, need, findTeam, planApprovalVersion, live } from './board.ts'
 import { planningPrompt } from './planning.ts'
@@ -82,13 +82,12 @@ export function normalizeDesk(s: State, previous?: State) {
     numberMissions(s, t)
   }
   validateProjectGraph(s)
-  syncIntake(s)
 }
-function unavailable(s: State, c: Catalog, t: Team) {
+function unavailable(s: State, c: Catalog, t: Team, direct = false) {
   const lead = c.sessions.find((r) => r.id === t.leader && !r.archived && !r.child && r.wid === t.wid)
   if (!lead || !t.members.some((m) => m.sid === t.leader && m.level === 'manage')) return '主控不可用'
   if (t.paused || sessionPaused(s, t.leader)) return '已暂停执行'
-  if (t.mode === 'manual') return '手动模式'
+  if (!direct && t.mode === 'manual') return '手动模式'
   return ''
 }
 function enqueue(s: State, c: Catalog, t: Team, m: Mission) {
@@ -119,11 +118,10 @@ function enqueue(s: State, c: Catalog, t: Team, m: Mission) {
   })
   logEvent(m, 'plan', '已提交主控规划')
 }
-function create(s: State, t: Team, text: string, external?: string) {
+function create(s: State, t: Team, text: string) {
   need(t.bot?.accepting, '主控已暂停接单')
   const m = rootOf(t, addMission(t, text))
   m.pending = text
-  if (external) m.external = external
   logEvent(m, 'request', text)
   numberMissions(s, t)
   return m
@@ -137,30 +135,13 @@ function supplement(m: Mission, text: string) {
   // Dismissed external text must not leak into a later plan.
   logEvent(m, 'append', text)
 }
-export function dispatchExternal(
-  s: State,
-  _c: Catalog,
-  t: Team,
-  q: { kind: 'create' | 'append' | 'cancel'; text: string; mission?: string; ticketId: string },
-) {
-  if (q.kind === 'create') return create(s, t, q.text, q.ticketId)
-  const m = rootOf(t, q.mission)
-  need(!m.cancelRequested, '取消请求正在处理')
-  need(m.external === q.ticketId, '来源不匹配')
-  if (q.kind === 'cancel') {
-    logEvent(m, 'cancel', '来源请求取消，请核对在途步骤')
-    m.cancelRequested = true
-  } else supplement(m, q.text)
-  return m
-}
 export function runDesk(s: State, c: Catalog, q: DeskAction): Result {
-  if (q.action === 'address') return addressBot(s, c, q.sid, q.key, q.handle, q.text, q.tid)
+  if (q.action === 'botMessage') return addressBot(s, c, q)
   need(s.revision === q.revision, '数据已变化，请刷新后再试')
   if (q.action === 'project') {
     applyProject(s, q.value, c)
     return { ok: true, note: '已更新' }
   }
-  if (q.action === 'intake') return manageIntake(s, c, q.value)
   const t = findTeam(s, q.tid)
   if (q.action === 'bot') {
     need(
@@ -171,6 +152,7 @@ export function runDesk(s: State, c: Catalog, q: DeskAction): Result {
     return { ok: true, note: '主控已更新' }
   }
   const m = q.action === 'create' ? create(s, t, q.text) : rootOf(t, q.mid)
+  need(!m.archived, '请先恢复主任务')
   if (q.action === 'resolveCancel') {
     need(m.cancelRequested, '请求已处理')
     if (q.cancel) {
@@ -210,67 +192,104 @@ export function runDesk(s: State, c: Catalog, q: DeskAction): Result {
     note: m.code + ' · ' + (m.planning ? '已提交主控规划' : m.draft ? '已存入待办' : '已忽略'),
   }
 }
+// DSH's ordinary @[label](dsh-session:...) references are read-only. Only
+// a leading, canonical single-session reference with an explicit send verb
+// addresses its leader. Never look up the target by its editable display name.
+export function plainAddress(input: string) {
+  const line = input.trim()
+  if (line.includes('dsh-session:')) {
+    const m =
+      /^@\[(?:\\.|[^\\\]\r\n])*\]\(dsh-session:([A-Za-z0-9_-]+)\)\s*(?:发消息|发送消息)\s*[：:]\s*([\s\S]+)$/u.exec(
+        line,
+      )
+    if (!m || m[2]!.includes('dsh-session:')) return
+    try {
+      const leader: unknown = JSON.parse(Buffer.from(m[1]!, 'base64url').toString('utf8'))
+      if (
+        typeof leader === 'string' &&
+        leader &&
+        Buffer.from(JSON.stringify(leader)).toString('base64url') === m[1]
+      )
+        return { leader, text: m[2]!.trim() }
+    } catch {}
+    return
+  }
+  const match = /^@([a-z][a-z0-9_-]{1,31})(?:[：:]|\s)+([\s\S]+)$/i.exec(line)
+  if (match) return { handle: match[1]!.toLowerCase(), text: match[2]!.trim() }
+}
+
 export function addressBot(
   s: State,
   c: Catalog,
-  sid: string,
-  key: string,
-  handle: string,
-  text: string,
-  tid?: string,
+  { sid, key, handle, text, tid, leader }: Extract<DeskAction, { action: 'botMessage' }>,
 ): Result {
-  live(c, sid)
-  need(key && key.length <= 256 && text.trim() && text.length <= 5000, '请填写 1–5000 字的需求')
+  const source = live(c, sid)
+  need(key && key.length <= 256 && text.trim() && text.length <= 5000, '请填写 1–5000 字的消息')
   const seen = s.botReceipts?.find((x) => x.key === key && x.sid === sid)
-  const fingerprint = createHash('sha256')
-    .update(JSON.stringify([handle, tid, text]))
-    .digest('hex')
+  const digest = (ids: string[]) => createHash('sha256').update(JSON.stringify(ids)).digest('hex')
+  const fingerprint = digest([handle, tid, leader, text])
   if (seen) {
-    need(seen.fingerprint === fingerprint, '同一消息不能更换内容或目标')
+    // Old requests created missions. Never replay one as a new chat message.
+    need(
+      seen.fingerprint === fingerprint || seen.fingerprint === digest([handle, tid, text]),
+      '同一消息不能更换内容或目标',
+    )
     return { ok: true, note: seen.note, id: seen.tid }
   }
   const t = need(
-    s.teams.find((t) => t.bot?.handle === handle && (!tid || tid === t.id)),
+    s.teams.find((t) => t.id === tid && t.leader === leader && t.bot?.handle === handle),
     '主控已变更，请重新选择',
   )
-  const match = /^([a-z][a-z0-9]{1,7}-\d+)(?=[\s：:]|$)[\s：:]*([\s\S]*)$/i.exec(text.trim())
-  let note: string
-  if (match) {
-    const m = need(
-      missionsOf(t).find((x) => x.code === match[1]!.toUpperCase()),
-      '未找到本团队的需求编号',
-    )
-    const rest = match[2]!.trim()
-    if (!rest || /^(进度|状态|查询|进度怎么样了?)[?？。]?$/.test(rest)) {
-      note = m.code + ' · ' + m.status + ' · 已交付 ' + m.done + '/' + m.units.length
-    } else
-      note = runDesk(s, c, { action: 'append', tid: t.id, mid: m.id, revision: s.revision, text: rest }).note
-  } else note = runDesk(s, c, { action: 'create', tid: t.id, revision: s.revision, text: text.trim() }).note
+  need(sid !== leader, '当前就是主控会话，请直接输入消息')
+  need(
+    !/^[a-z][a-z0-9]{1,7}-\d+(?=[\s：:]|$)/i.test(text.trim()),
+    '主控消息不再查询或追加任务，请前往「Agent 团队」的任务视图',
+  )
+  const reason = unavailable(s, c, t, true)
+  need(!reason, reason)
+  need(t.bot?.accepting, '主控已暂停接收消息')
+  // Use the durable dispatcher, not a planning request. It waits for a busy
+  // recipient, rechecks the binding, and reconciles in-flight runs on restart.
+  s.jobs.push({
+    id: randomUUID(),
+    botMessage: { sourceWorkspace: source.wid, handle },
+    tid,
+    sid: leader,
+    from: sid,
+    task: '',
+    body: text.trim(),
+    hop: 1,
+    at: Date.now(),
+    phase: 'queued',
+    run: '',
+  })
+  const note = '消息已排队，回复请查看 @' + handle + ' 的主控会话'
   const receipts = (s.botReceipts ??= [])
-  receipts.push({ sid, key, tid: t.id, note, fingerprint })
+  receipts.push({ sid, key, tid, note, fingerprint })
   if (receipts.length > 512) receipts.shift()
-  return { ok: true, note, id: t.id }
+  return { ok: true, note, id: tid }
 }
 
 // The native @ picker never needs mission titles, message history or keys.
 export function directory({ data, sessions, ...catalog }: Snapshot) {
-  const providers = new Map(sessions.map((r) => [r.id, r.provider]))
-  return data.teams.flatMap((t) =>
-    t.bot && t.leader
-      ? [
-          {
-            id: t.id,
-            leader: t.leader,
-            name: t.name,
-            bio: t.bot.bio,
-            avatar: t.bot.avatar,
-            handle: t.bot.handle,
-            provider: providers.get(t.leader) ?? '',
-            reason: unavailable(data, { ...catalog, sessions }, t) || (!t.bot.accepting ? '已暂停接单' : ''),
-          },
-        ]
-      : [],
-  )
+  const leaders = new Map(sessions.map((r) => [r.id, r]))
+  return data.teams.flatMap((t) => {
+    const leader = leaders.get(t.leader)
+    if (!t.bot || !leader || leader.child || leader.archived || leader.wid !== t.wid) return []
+    return [
+      {
+        id: t.id,
+        leader: t.leader,
+        name: botTitle(t, leader).slice(0, 256),
+        bio: t.bot.bio,
+        avatar: t.bot.avatar,
+        handle: t.bot.handle,
+        provider: leader.provider,
+        reason:
+          unavailable(data, { ...catalog, sessions }, t, true) || (!t.bot.accepting ? '已暂停接收消息' : ''),
+      },
+    ]
+  })
 }
 export function projectDesk(snapshot: Snapshot, now = Date.now()): Desk {
   const { data: s, sessions } = snapshot
@@ -278,11 +297,6 @@ export function projectDesk(snapshot: Snapshot, now = Date.now()): Desk {
   const dto: Desk = { revision: s.revision, bots: [], cards: [], issues: [] }
   const routes = new Map(s.intake?.routes.map((r) => [r.id, r]))
   const sources = new Map(s.intake?.tickets.map((x) => [x.mission, routes.get(x.routeId)?.channel]))
-  const errors = new Set(
-    s.intake?.outbox
-      .filter((x) => !routes.get(x.routeId)?.revoked && ['failed', 'unknown', 'blocked'].includes(x.state))
-      .map((x) => x.mission),
-  )
   for (const t of s.teams) {
     const tid = t.id
     const reason = unavailable(s, snapshot, t) || (!t.bot?.accepting ? '已暂停接单' : '')
@@ -304,7 +318,6 @@ export function projectDesk(snapshot: Snapshot, now = Date.now()): Desk {
               : rows.get(t.leader)?.running
                 ? '会话运行中'
                 : '',
-        routes: Array.from(routes.values()).filter((r) => r.botId === tid && !r.paused && !r.revoked).length,
       })
     for (const m of missionsOf(t)) {
       const mid = m.id
@@ -389,7 +402,6 @@ export function projectDesk(snapshot: Snapshot, now = Date.now()): Desk {
         reason: why,
         activity: activity || (why ? '' : m.status),
         pending: !!m.pending,
-        deliveryError: errors.has(mid),
         tokens,
       })
     }

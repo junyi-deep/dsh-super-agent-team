@@ -251,9 +251,6 @@
   color: var(--sub);
   font-size: 12.5px;
 }
-.sat-desk .sat-desk-controls .sat-delivery-alert {
-  color: var(--danger);
-}
 .sat-desk-controls .sat-layout-switch {
   background: var(--wash);
   padding: 2px;
@@ -343,11 +340,54 @@
   width: 14px;
   color: var(--dim);
 }
+/* Bound the board to the host pane, including a resized Tauri window.
+   The detail sheet and the compact list keep their own normal page scroll. */
+.sat-desk-main[data-board='true'],
+.sat-desk-main[data-board='true'] > .sat-desk,
+.sat-desk-main[data-board='true'] .sat-desk-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.sat-desk-main[data-board='true'] > .sat-desk {
+  flex: 1;
+  padding-bottom: 12px;
+}
+.sat-desk-main[data-board='true'] .sat-desk > :not(.sat-desk-content) {
+  flex-shrink: 0;
+}
+.sat-desk-main[data-board='true'] .sat-desk-content {
+  flex: 1;
+  container: lanes / size;
+}
+.sat-desk-main[data-board='true'] .sat-issues {
+  max-height: 25%;
+  overflow-y: auto;
+}
 .sat-desk-board {
+  flex: 1;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(0, 1fr);
   gap: 11px;
-  align-items: start;
+}
+.sat-desk-board .sat-lane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.sat-desk-board .sat-lane-items {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  padding: 3px;
+  margin: -3px;
+}
+.sat-desk-board .sat-lane h3 {
+  flex: none;
 }
 .sat-lane {
   --tone: var(--sub);
@@ -609,9 +649,6 @@
   }
 }
 @container desk-main (max-width:419px) {
-  .sat-desk-board {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .sat-desk-list button.sat-desk-card {
     grid-template-columns: minmax(0, 1fr) 75px;
     grid-template-areas: 'title title' 'activity activity' 'meta progress' 'bottom bottom';
@@ -652,5 +689,19 @@
   .sat-desk-shell * {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+/* When two rows leave too little room even for one card, pan between
+   columns horizontally. Each column retains its own vertical position. */
+@container lanes (width < 386px) or ((width < 670px) and (height < 370px)) {
+  .sat-desk-board {
+    grid-template-columns: repeat(4, clamp(194px, 82cqi, 270px));
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scroll-snap-type: x proximity;
+  }
+  .sat-desk-board .sat-lane {
+    scroll-snap-align: start;
   }
 }

@@ -1,11 +1,11 @@
 /* Keep the host sidebar intact. Only the Bot directory and its content scroll here. */
 .sat-dashboard-holder,
-.sat-home .sat-dashboard.sat-desk-wrap,
+.sat-dashboard.sat-desk-wrap,
 .sat-desk-shell {
   height: 100%;
   min-height: 0;
 }
-.sat-home .sat-dashboard.sat-desk-wrap {
+.sat-dashboard.sat-desk-wrap {
   max-width: none;
   padding: 0;
 }
@@ -262,6 +262,9 @@
   white-space: nowrap;
   padding-inline: 7px;
 }
+.sat-rail:not([data-folded='true']) .sat-rail-foot > button:last-child {
+  grid-column: 1 / -1;
+}
 .sat-rail-foot .sat-glyph {
   width: 16px;
   height: 16px;
@@ -423,4 +426,43 @@
   .sat-desk-board .sat-lane[data-empty='true'] h3 {
     margin: 0;
   }
+}
+
+.sat-rail-row {
+  position: relative;
+}
+.sat-rail-row:has(> .sat-icon) .sat-rail-contact {
+  padding-inline-end: 34px;
+}
+.sat-rail-row > .sat-icon {
+  position: absolute;
+  inset-inline-end: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sat-rail-row:not(:hover, :focus-within, :has([aria-pressed='true'])) .sat-rail-contact {
+    padding-inline-end: 6px;
+  }
+  .sat-rail-row:not(:hover, :focus-within, :has([aria-pressed='true'])) > .sat-icon {
+    opacity: 0;
+  }
+}
+.sat-rail form.sat-name {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  align-items: center;
+  min-height: 52px;
+  padding: 4px 1px;
+}
+.sat-rail form.sat-name input {
+  flex: 1;
+  min-width: 0;
+  padding: 5px;
+  font-size: 13px;
+}
+.sat-rail form.sat-name [role='alert'] {
+  flex-basis: 100%;
+  color: var(--danger);
 }

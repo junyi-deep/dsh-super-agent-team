@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Desk } from '../shared/desk.ts'
+import { SessionTitleEditor, type RenameSession } from './member.tsx'
 import { Action } from './action.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 import { BotAvatar } from './bot-avatar.tsx'
@@ -17,6 +18,7 @@ type NavProps = {
   show: (sheet: Sheet) => void
   sessions: () => void
   create: () => void
+  rename: RenameSession
 }
 
 export function readPreference(key: string) {
@@ -44,12 +46,14 @@ export function BotRail({
   show,
   sessions,
   create,
+  rename,
 }: NavProps) {
   const ref = useRef<HTMLElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [small, resize] = useState(false)
   const [folded, fold] = useState(() => readPreference('folded') === 'true')
   const [drawer, reveal] = useState(false)
+  const [editing, edit] = useState('')
   const [query, search] = useState('')
   const [hidden, hide] = useState<Set<string>>(() => new Set())
   useLayoutEffect(() => {
@@ -72,12 +76,25 @@ export function BotRail({
     rows.push(item.reason)
     review.set(item.tid, rows)
   }
+  const finish = (id: string) => {
+    edit('')
+    requestAnimationFrame(() => {
+      const buttons = ref.current?.querySelectorAll<HTMLButtonElement>('button[data-bot]')
+      const row = Array.from(buttons ?? []).find((b) => b.dataset.bot === id)
+      const trigger = row?.nextElementSibling
+      ;(trigger instanceof HTMLButtonElement ? trigger : (row ?? input.current))?.focus({
+        preventScroll: true,
+      })
+    })
+  }
   const activate = (id: string) => {
+    edit('')
     select(id)
     reveal(false)
   }
-  const admin = sheet?.kind === 'projects' || sheet?.kind === 'intake'
+  const admin = sheet?.kind === 'projects'
   const toggle = () => {
+    edit('')
     if (small) reveal(!drawer)
     else {
       fold(!folded)
@@ -85,6 +102,7 @@ export function BotRail({
     }
   }
   const close = () => {
+    edit('')
     reveal(false)
     ref.current?.querySelector<HTMLButtonElement>('.sat-rail-head button')?.focus()
   }
@@ -93,7 +111,7 @@ export function BotRail({
       {drawer && <div className="sat-rail-shade" aria-hidden onClick={close} />}
       <nav
         ref={ref}
-        className="sat-rail"
+        className="sat sat-home sat-rail"
         aria-label="主控目录"
         data-folded={slim}
         data-drawer={drawer}
@@ -107,9 +125,7 @@ export function BotRail({
             close()
           }
           if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
-          const list = Array.from(
-            e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-bot]'),
-          )
+          const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-bot]'))
           const at = list.indexOf(e.target as HTMLButtonElement)
           if (
             at === -1 &&
@@ -228,46 +244,65 @@ export function BotRail({
                     ]
                       .filter(Boolean)
                       .join(' · ')
+                    const lead = view.byId.get(t.leader)
+                    const editable = !slim && lead?.wid === wid
+                    if (editable && editing === t.id)
+                      return (
+                        <SessionTitleEditor
+                          key={t.id + lead.id}
+                          r={lead}
+                          rename={rename}
+                          close={() => finish(t.id)}
+                        />
+                      )
                     return (
-                      <Action
-                        className="sat-rail-contact"
-                        key={t.id}
-                        data-bot={t.id}
-                        data-state={status.state}
-                        aria-pressed={t.id === current && !session && !admin}
-                        title={'查看主控 · ' + label}
-                        aria-label={label}
-                        onClick={() => activate(t.id)}
-                      >
-                        <span className="sat-rail-face">
-                          <BotAvatar id={t.id} avatar={bot?.avatar} size={slim ? 30 : 34} />
-                          <i />
-                        </span>
-                        {!slim && (
-                          <span className="sat-rail-name">
-                            <strong>{t.name}</strong>
-                            <small key={status.state}>
-                              {status.state !== 'ready' && (
-                                <Glyph
-                                  name={
-                                    status.state === 'busy'
-                                      ? 'running'
-                                      : status.state === 'away'
-                                        ? 'pause'
-                                        : 'bell'
-                                  }
-                                />
-                              )}
-                              {note}
-                            </small>
-                            {!!count && (
-                              <span className="sat-rail-count" key={count}>
-                                {count > 99 ? '99+' : count}
-                              </span>
-                            )}
+                      <div key={t.id} className="sat-rail-row">
+                        <Action
+                          className="sat-rail-contact"
+                          data-bot={t.id}
+                          data-state={status.state}
+                          aria-pressed={t.id === current && !session && !admin}
+                          title={'查看主控 · ' + label}
+                          aria-label={label}
+                          onClick={() => activate(t.id)}
+                        >
+                          <span className="sat-rail-face">
+                            <BotAvatar id={t.id} avatar={bot?.avatar} size={slim ? 30 : 34} />
+                            <i />
                           </span>
+                          {!slim && (
+                            <span className="sat-rail-name">
+                              <strong>{t.name}</strong>
+                              <small key={status.state}>
+                                {status.state !== 'ready' && (
+                                  <Glyph
+                                    name={
+                                      status.state === 'busy'
+                                        ? 'running'
+                                        : status.state === 'away'
+                                          ? 'pause'
+                                          : 'bell'
+                                    }
+                                  />
+                                )}
+                                {note}
+                              </small>
+                              {!!count && (
+                                <span className="sat-rail-count" key={count}>
+                                  {count > 99 ? '99+' : count}
+                                </span>
+                              )}
+                            </span>
+                          )}
+                        </Action>
+                        {editable && (
+                          <IconAction
+                            name="edit"
+                            label={'重命名主控会话 · ' + t.name}
+                            onClick={() => edit(t.id)}
+                          />
                         )}
-                      </Action>
+                      </div>
                     )
                   })}
               </div>
@@ -299,18 +334,6 @@ export function BotRail({
           >
             <Glyph name="folder" />
             {!slim && '项目'}
-          </Action>
-          <Action
-            title="管理外部接入与回复"
-            aria-label="管理外部接入与回复"
-            aria-pressed={sheet?.kind === 'intake'}
-            onClick={() => {
-              reveal(false)
-              show({ kind: 'intake', tid: current || undefined })
-            }}
-          >
-            <Glyph name="link" />
-            {!slim && '接入'}
           </Action>
           <Action
             title="打开 DSH 新会话，选择内核或发起编队"

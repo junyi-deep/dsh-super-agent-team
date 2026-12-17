@@ -22,7 +22,8 @@
   margin: 0;
 }
 /* Scope component roles locally. The active DSH theme owns all colors. */
-.sat {
+.sat:not(.sat-home),
+.sat-frame {
   --panel: var(--dsw-alias-bg-base, Canvas);
   --canvas: var(--dsw-alias-bg-layer-1, var(--panel));
   --hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--ink) 6%, transparent));
@@ -53,6 +54,7 @@
   line-height: 1.55;
   scroll-padding-block: 72px 148px;
 }
+.sat-frame,
 .sat,
 .sat * {
   box-sizing: border-box;
@@ -2004,10 +2006,50 @@
   display: grid;
   gap: 5px;
 }
-.sat-map .sat-delete {
-  padding: 8px;
-  background: var(--soft);
-  border-radius: 8px;
+.sat form.sat-name:has(small) {
+  flex-wrap: wrap;
+}
+.sat form.sat-name small {
+  flex-basis: 100%;
+  white-space: normal;
+}
+.sat .sat-mission-delete {
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  border-radius: 14px;
+  color: var(--ink);
+  line-height: 1.6;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.sat .sat-mission-delete::backdrop {
+  background: rgb(0 0 0 / 30%);
+}
+.sat .sat-mission-delete h3 {
+  font-size: 16px;
+  margin-bottom: 8px;
+}
+.sat .sat-mission-delete p {
+  font-size: 13px;
+  margin: 6px 0;
+}
+.sat .sat-mission-delete .sat-line {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+.sat .sat-mission-reason {
+  flex-basis: 100%;
+}
+.sat :is(.sat-request-tools, .sat-mission-actions) button[aria-disabled='true'] {
+  opacity: .6;
+  cursor: help;
+}
+.sat button.sat-remove-request[aria-disabled='false']:hover {
+  color: var(--danger);
 }
 
 .sat-map .sat-mission summary small {

@@ -1,3 +1,5 @@
+import { BotChat, installBotChat, type BotChatHost } from './bot-chat.tsx'
+import { createBotSchedules } from './bot-tasks.tsx'
 import { installBots } from './bot-mention.tsx'
 import { installThreads } from './threads.tsx'
 import { ClaudeUsagePanel } from './claude-usage.tsx'
@@ -10,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
 import { IconAction } from './glyph.tsx'
 import { BlankLaunch } from './team-start.tsx'
 import { PlanNotice } from './plan-notice.tsx'
+import { renameSession } from './member.tsx'
 import { Home, SidebarAgent, SidebarMark, boardView, homeId } from './home.tsx'
 import { KernelPicker } from './kernel-picker.tsx'
 import { installAcpLocale } from './acp-locale.tsx'
@@ -64,6 +67,8 @@ export async function apply(ctx: Context) {
     installNativeCommands(scope, remote)
     installThreads(scope, remote)
     installBots(scope, remote)
+    installBotChat(scope)
+    const schedules = createBotSchedules(scope)
     scope.slots.inject('conversation.session.panel.section', () =>
       scope.slots.register(
         {
@@ -170,11 +175,20 @@ export async function apply(ctx: Context) {
     scope.inject(['remote.models'], (child) =>
       child.slots.inject('main', () =>
         child.slots.register(
-          { name: 'main', key: homeId as MainPanelId },
-          function TeamHome({ usePanelInfo }: { usePanelInfo: UsePanelInfo }) {
+          {
+            name: 'main',
+            key: homeId as MainPanelId,
+            children: { 'sat.bot.conversation': { kind: 'single', scope: 'session' } },
+          },
+          function TeamHome({ usePanelInfo, ...host }: { usePanelInfo: UsePanelInfo } & BotChatHost) {
             return (
               <Home
                 usePanelInfo={usePanelInfo}
+                schedules={schedules}
+                chat={(sid) => (
+                  <BotChat key={sid} sid={sid} sessions={scope.sessions as unknown as ISessions} {...host} />
+                )}
+                rename={(sid, title) => renameSession(scope.sessions as unknown as ISessions, sid, title)}
                 subscribe={subscribe}
                 adapter={adapter}
                 remote={remote}

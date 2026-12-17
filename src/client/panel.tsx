@@ -1,7 +1,7 @@
 import { TaskOutline } from './outline.tsx'
 import { missionsOf } from '../shared/missions.ts'
 import { MissionItem, StepRecords } from './missions.tsx'
-import { MemberFields, RemoveMember, SessionName } from './member.tsx'
+import { MemberFields, RemoveMember, renameSession, SessionName } from './member.tsx'
 import { PendingCard, PlanApproval, type DecisionHost } from './approval.tsx'
 import { Action, Disclosure } from './action.tsx'
 import { Post } from './post.tsx'
@@ -38,7 +38,7 @@ type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string 
 export type Adapter = HealthAdapter & {
   selectBlankSessionModel: (id: string, target: ModelCatalogSelection) => Promise<Reply<void>>
 }
-export type DeskFocus = { mission?: string; task?: string; page?: 'tasks' | 'approvals' | 'members' }
+export type DeskFocus = { mission?: string; task?: string; member?: string; page?: 'tasks' | 'approvals' | 'members' }
 export type Props = {
   initialFocus?: DeskFocus
   catalog: () => Promise<readonly ModelProviderGroup[]>
@@ -403,7 +403,10 @@ export function Panel({
     if (!t || !target || (initialTeam && initialTeam !== t.id)) return
     jump.current = undefined
     if (target.mission) setScope(target.mission)
-    if (target.task && t.tasks.some((a) => a.id === target.task)) {
+    if (target.member && t.members.some((m) => m.sid === target.member)) {
+      expand(target.member)
+      page(target.page === 'approvals' ? '会话请求' : '执行会话')
+    } else if (target.task && t.tasks.some((a) => a.id === target.task)) {
       expand(target.task)
       page('任务详情')
     } else page(target.page === 'members' ? '成员' : target.page === 'approvals' ? '审批' : '任务')
@@ -504,7 +507,15 @@ export function Panel({
     const expanded = expandedMember === r.id
     return (
       <div className="sat-item sat-member" key={'member:' + r.id}>
-        <SessionName r={r} info={info} cmd={cmd} open={open} wid={r.wid} />
+        <SessionName
+          r={r}
+          info={info}
+          open={open}
+          rename={async (id, title) => {
+            await renameSession(decisionHost.sessions, id, title)
+            await refresh()
+          }}
+        />
         {role && <small title={role}>{role}</small>}
         <span
           className="sat-indicator"
@@ -1254,6 +1265,8 @@ export function Panel({
                         <MissionItem
                           key={root.id}
                           root={root}
+                          data={data}
+                          team={t}
                           showProgress={roots.length > 1 || root.steps.length > 1}
                           supplement={
                             t.leader === sid && !t.paused && t.mode !== 'manual'
@@ -1262,7 +1275,6 @@ export function Panel({
                           }
                           task={task}
                           cmd={cmd}
-                          revision={data.revision}
                           selected={
                             root.id === (scopeRoot ?? focusedRoot)?.id ||
                             (roots.length === 1 && !root.archived)

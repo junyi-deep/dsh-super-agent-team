@@ -143,6 +143,7 @@ const team = z.object({
       from: id,
       to: z.string(),
       text: z.string(),
+      nativeSeat: id.optional(),
       task: z.string(),
       hop: z.int(),
     }),
@@ -150,6 +151,9 @@ const team = z.object({
   waits: z.array(z.object({ sid: id, ids, hop: z.int().optional(), any: z.boolean(), until: z.number() })),
 })
 const job = z.object({
+  // A direct owner message is bound to a real source and the selected Bot.
+  // The destination is always job.sid, never a planner or an isolated copy.
+  botMessage: z.object({ sourceWorkspace: id, handle: id }).optional(),
   routed: id.optional(),
   mid: id.optional(),
   refs: ids.optional(),

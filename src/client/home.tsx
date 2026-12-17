@@ -1,4 +1,5 @@
-import { RequestDesk, type OpenTeam, type Sheet } from './desk.tsx'
+import type { RenameSession } from './member.tsx'
+import { RequestDesk, type OpenTeam, type Sheet, type BotViews } from './desk.tsx'
 import { HistoryImport } from './history.tsx'
 import { ParallelPanel } from './parallel.tsx'
 import { Workflows } from './workflow.tsx'
@@ -21,7 +22,8 @@ const tools = [
 
 export const homeId = 'dsh-super-agent-team'
 export const boardView = 'super-agent-team'
-type Props = SettingsProps & {
+type Props = SettingsProps & BotViews & {
+  rename: RenameSession
   open: OpenTeam
   startSession: () => void
 }
@@ -152,8 +154,8 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
     if (i === 1) setVisited(true)
   }
   return (
-    <div hidden={!active} className="sat sat-home">
-      <header className="sat-home-head">
+    <div hidden={!active} className="sat-frame">
+      <header className="sat sat-home sat-home-head">
         <h1>Agent 团队</h1>
         <div
           role="tablist"
@@ -203,7 +205,7 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
           />
         </div>
         {tool !== undefined && (
-          <div className="sat-dashboard sat-utility">
+          <div className="sat sat-home sat-dashboard sat-utility">
             <div className="sat-home-actions">
               <IconAction name="back" label="返回团队总览" onClick={() => setTool(undefined)} />
               <h2 ref={heading} tabIndex={-1}>
@@ -225,7 +227,7 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
         id={id + 1}
         aria-labelledby={id + 'tab1'}
       >
-        {visited && <Settings {...props} />}
+        {visited && <div className="sat sat-home"><Settings {...props} /></div>}
       </div>
     </div>
   )
@@ -233,6 +235,9 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
 
 function Dashboard({
   remote,
+  rename,
+  schedules,
+  chat,
   active,
   open,
   startSession,
@@ -414,7 +419,13 @@ function Dashboard({
     return (
       <div className="sat-dashboard sat-desk-wrap">
         <RequestDesk
+          chat={chat}
+          schedules={schedules}
           desk={board.desk}
+          rename={async (sid, title) => {
+            await rename(sid, title)
+            refresh((v) => v + 1)
+          }}
           board={board}
           query={query}
           search={setQuery}
@@ -434,7 +445,7 @@ function Dashboard({
     )
   }
   return (
-    <div className="sat-dashboard">
+    <div className="sat sat-home sat-dashboard">
       {notice}
       {board && (
         <>

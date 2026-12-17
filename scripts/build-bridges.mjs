@@ -1,6 +1,8 @@
 // Build the JS adapters once. Consumers of the Git dist have no dependency
 // on the upstream npm packages that install a second platform-specific CLI.
-import { copyFile, mkdir } from 'node:fs/promises'
+import assert from 'node:assert/strict'
+import { clarifyClaudeError } from './claude-api-error.mjs'
+import { copyFile, mkdir, readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { build } from 'esbuild'
@@ -21,8 +23,31 @@ for (const name of ['codex-acp', 'claude-agent-acp']) {
   }
   const sdk = createRequire(manifest).resolve('@anthropic-ai/claude-agent-sdk')
   await copyFile(join(dirname(sdk), 'LICENSE.md'), join(dest, 'claude-agent-sdk.LICENSE.md'))
+  const errorBoundaries = new Set()
   await build({
     entryPoints: [entry],
+    plugins: [
+      {
+        name: 'claude-api-errors',
+        setup(builder) {
+          builder.onLoad(
+            { filter: /[\\/]dist[\\/](v1[\\/]acp-agent|v2[\\/]session)\.js$/ },
+            async ({ path }) => {
+              const source = await readFile(path, 'utf8')
+              errorBoundaries.add(path)
+              const [before, after] = path.endsWith('acp-agent.js')
+                ? [
+                    'const { value: message, done } = raced.result;',
+                    'const { done } = raced.result; const message = clarifyClaudeError(raced.result.value);',
+                  ]
+                : ['await this.handle(message);', 'await this.handle(clarifyClaudeError(message));']
+              assert.equal(source.split(before).length, 2, 'Claude SDK error boundary changed')
+              return { contents: clarifyClaudeError.toString() + '\n' + source.replace(before, after) }
+            },
+          )
+        },
+      },
+    ],
     outfile,
     platform: 'node',
     target: 'node24',
@@ -33,4 +58,5 @@ for (const name of ['codex-acp', 'claude-agent-acp']) {
       js: "import {createRequire as createBridgeRequire} from 'node:module'; const require = createBridgeRequire(import.meta.url);",
     },
   })
+  assert.equal(errorBoundaries.size, 2, 'Missing Claude SDK error boundary')
 }

@@ -111,7 +111,8 @@ export function notify(
   })
 }
 
-export const readOnlyDelivery = (job?: Job) => job?.replyMode === 'receipt' || job?.replyMode === 'notice'
+export const readOnlyDelivery = (job?: Job) =>
+  !!job?.botMessage || job?.replyMode === 'receipt' || job?.replyMode === 'notice'
 
 // A dispatched turn settles when it ends. A later reply cannot resume its
 // task or replace an answer already returned to the original caller.
@@ -124,6 +125,18 @@ export function deliveryAllowed(t: Team, j: Job, catalog?: Catalog) {
       !!m &&
       m.level !== 'read' &&
       (!catalog || catalog.sessions.some((r) => r.id === sid && !r.child && !r.archived && r.wid === m.wid))
+    )
+  }
+  if (j.botMessage) {
+    const { sourceWorkspace, handle } = j.botMessage
+    return (
+      t.leader === j.sid &&
+      t.bot?.handle === handle &&
+      t.bot.accepting &&
+      granted(j.sid) &&
+      t.members.some((m) => m.sid === j.sid && m.wid === t.wid && m.level === 'manage') &&
+      (!catalog ||
+        catalog.sessions.some((r) => r.id === j.from && r.wid === sourceWorkspace && !r.archived && !r.child))
     )
   }
   return (
@@ -336,7 +349,12 @@ export function applyCommand(
   }
   const sid = q.sid ?? ''
   const id = () => need(sid)
-  const task = () => getTask(t, q.task)
+  const archived = new Set(t.missions?.filter((m) => m.archived).map((m) => m.id))
+  const task = (key = q.task) => {
+    const step = getTask(t, key)
+    need(!step.mission || !archived.has(step.mission), '请先恢复主任务')
+    return step
+  }
   const worker = (value: string) => {
     const m = member(t, value)
     requireLevel(m, 'work')
@@ -374,8 +392,13 @@ export function applyCommand(
     case 'plan': {
       admin()
       need(q.revision !== undefined, '请先核对当前计划')
+      need(!q.mission || !archived.has(q.mission), '请先恢复主任务')
       for (const a of t.tasks)
-        if ((!q.mission || (a.mission ?? 'legacy') === q.mission) && ['blocked', 'ready'].includes(a.phase))
+        if (
+          (!a.mission || !archived.has(a.mission)) &&
+          (!q.mission || (a.mission ?? 'legacy') === q.mission) &&
+          ['blocked', 'ready'].includes(a.phase)
+        )
           a.approved = true
       break
     }
@@ -398,7 +421,8 @@ export function applyCommand(
       t.waits = []
       for (const j of s.jobs) if (j.tid === t.id && j.phase === 'queued') j.phase = 'cancelled'
       for (const a of t.tasks)
-        if (!terminal(a) && a.phase !== 'unknown') settle(s, t, a, 'cancelled', '团队已停止')
+        if (!terminal(a) && a.phase !== 'unknown' && (!a.mission || !archived.has(a.mission)))
+          settle(s, t, a, 'cancelled', '团队已停止')
       break
     case 'disband':
       admin()
@@ -661,7 +685,7 @@ export function applyCommand(
       requireLevel(member(t, target), 'chat')
       const ids = need(q.deps)
       need(ids.length)
-      for (const x of ids) getTask(t, x)
+      for (const x of ids) task(x)
       t.waits = t.waits.filter((w) => w.sid !== target)
       t.waits.push({ sid: target, ids, hop, any: !!q.flag, until: Date.now() + (q.minutes ?? 30) * 60000 })
       break

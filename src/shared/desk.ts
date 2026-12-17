@@ -1,6 +1,15 @@
+import type { Row } from './schema.ts'
 import { z } from 'zod'
-import { intakeAction } from './intake.ts'
 import { projectAction } from './projects.ts'
+
+// A synthetic blank label isn't a saved title. Keep the team name as a
+// fallback, without changing its goal, address or external bindings.
+export function botTitle(team: { wid: string; name: string }, leader: Row | undefined) {
+  if (!leader || leader.wid !== team.wid || leader.child || leader.archived) return team.name
+  if (leader.title === '会话 ' + leader.id.slice(-8) || (leader.blank && leader.title === '新会话'))
+    return team.name
+  return leader.title || team.name
+}
 
 export const botProfile = z.object({
   handle: z
@@ -29,14 +38,13 @@ export type BotDirectory = z.infer<typeof botDirectory>
 const text = z.string().trim().min(1).max(5000)
 const change = z.object({ tid: id, revision: z.int() })
 export const deskAction = z.union([
-  z.object({ action: z.literal('address'), sid: id, key: id, handle: id, tid: id, text }),
+  z.strictObject({ action: z.literal('botMessage'), sid: id, key: id, handle: id, tid: id, leader: id, text }),
   change.extend({ action: z.literal('resolveCancel'), mid: id, cancel: z.boolean() }),
   change.extend({ action: z.literal('bot'), bot: botProfile }),
   change.extend({ action: z.literal('create'), text, draft: z.boolean().optional() }),
   change.extend({ action: z.literal('append'), mid: id, text }),
   change.extend({ action: z.enum(['start', 'dismiss']), mid: id }),
   z.object({ action: z.literal('project'), value: projectAction, revision: z.int() }),
-  z.object({ action: z.literal('intake'), value: intakeAction, revision: z.int() }),
 ])
 export type DeskAction = z.infer<typeof deskAction>
 export const desk = z.object({
@@ -47,7 +55,6 @@ export const desk = z.object({
       activity: z.string(),
       available: z.boolean(),
       reason: z.string(),
-      routes: z.int(),
     }),
   ),
   cards: z.array(
@@ -67,7 +74,6 @@ export const desk = z.object({
       reason: z.string(),
       activity: z.string(),
       pending: z.boolean(),
-      deliveryError: z.boolean(),
       tokens: z.number(),
     }),
   ),

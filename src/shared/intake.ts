@@ -1,7 +1,7 @@
 import { z } from 'zod'
 
-// The IM adapter authenticates the event. None of these identities are parsed
-// from message text. A token authorizes just one actor in one source.
+// Read compatibility for existing boards. New messages use DSH sessions.
+// The old package export still provides the v1 shapes for installed consumers.
 const id = z
   .string()
   .min(1)
@@ -18,6 +18,7 @@ const source = z.strictObject({
   sender: id,
 })
 
+/** @deprecated Parsing v1 input is for compatibility only. The management endpoint has been removed. */
 export const intakeAction = z.discriminatedUnion('action', [
   source.extend({ action: z.literal('connect'), botId: id }),
   z.strictObject({ action: z.literal('pause'), id, paused: z.boolean() }),
@@ -71,8 +72,7 @@ export type IntakeTicket = z.infer<typeof ticket>
 export type IntakeDelivery = z.infer<typeof delivery>
 export type Intake = z.infer<typeof intakeSchema>
 
-// Host-only v1 contract. One message can take just one path. For example,
-// appending by code consumes the message, it cannot also open a ticket.
+// Deprecated input validators. No host accepts these as new work.
 export const intakeSource = source.extend({ token })
 export const intakeStatus = intakeSource.extend({ ref: id })
 const message = intakeSource.extend({
@@ -91,6 +91,7 @@ export const intakeAck = z.strictObject({
 })
 type Status = { ticketId: string; code: string; status: string }
 export type IntakeReceipt = Status & { state: 'accepted' | 'duplicate' }
+/** @deprecated External intake is retired. The service exposes no routes or deliveries. */
 export interface BotInbox {
   readonly version: 1
   listBots(

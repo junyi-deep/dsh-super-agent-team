@@ -1,9 +1,9 @@
 /* The global panel occupies the same column as a DSH conversation. */
-.sat-home[hidden],
-.sat-home [role='tabpanel'][hidden] {
+.sat-frame[hidden],
+.sat-frame > [role='tabpanel'][hidden] {
   display: none;
 }
-.sat.sat-home {
+.sat-frame:not([hidden]) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -76,13 +76,14 @@
   background: var(--panel);
   box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 12%, transparent);
 }
-.sat-home [role='tabpanel'] {
+.sat-frame > [role='tabpanel'] {
   overflow: auto;
   flex: 1;
   overscroll-behavior: contain;
   outline-offset: -3px;
 }
-.sat-home :is(.sat-settings, .sat-dashboard) {
+.sat-home :is(.sat-settings, .sat-dashboard),
+.sat-home.sat-dashboard {
   max-width: 880px;
   padding: 0 clamp(14px, 4cqi, 40px) 60px;
   margin-inline: auto;
@@ -306,7 +307,7 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .sat-home [role='tabpanel']:not([hidden]) {
+  .sat-frame > [role='tabpanel']:not([hidden]) {
     animation: sat-show 150ms var(--ease);
   }
   .sat-home button[aria-busy='true'] svg,

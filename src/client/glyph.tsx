@@ -14,6 +14,7 @@ const paths = {
   fold: 'M7 3l5 5 5-5M7 21l5-5 5 5M4 12h16',
   unfold: 'M7 8l5-5 5 5M7 16l5 5 5-5M4 12h16',
   outline: 'M4 4h6v5H4zM7 9v10h5M7 13h5m3 0h5m-5 6h5',
+  jump: 'M14 4h6v6M20 4l-10 10m0-9H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5',
   graph: 'M3 4h6v5H3zM3 15h6v5H3zM15 9h6v6h-6zM9 6h2q1 0 1 2v8q0 2-1 2H9m3-6h3',
   horizontal: 'M3 8h6v8H3zM15 8h6v8h-6zM9 12h6',
   vertical: 'M8 3h8v6H8zM8 15h8v6H8zM12 9v6',

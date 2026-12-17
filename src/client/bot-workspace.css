@@ -1,0 +1,127 @@
+/* The host composer is a sibling of our styled controls. The .sat rules
+   for buttons, fields and headings must not leak into its DOM. */
+.sat-frame > [role='tabpanel'] {
+  min-height: 0;
+}
+.sat-frame .sat-desk-main.sat-inset {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 0;
+}
+.sat-inset > .sat-desk {
+  flex: none;
+  padding-block-end: 0;
+  border-bottom: 1px solid var(--line);
+}
+.sat-inset .sat-desk-head {
+  padding-block: 9px;
+}
+.sat-inset .sat-bot-map {
+  flex: 1;
+  height: auto;
+}
+.sat-desk .sat-mode {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--wash);
+  margin-inline-end: 4px;
+}
+.sat-desk .sat-mode button {
+  border: 0;
+  border-radius: 7px;
+  min-height: 27px;
+  color: var(--sub);
+  font-size: 12.5px;
+  background: transparent;
+  padding: 4px 9px;
+}
+.sat-desk .sat-mode button[aria-pressed='true'] {
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 1px 3px var(--line);
+}
+.sat-desk .sat-mode svg {
+  width: 15px;
+  height: 15px;
+}
+.sat-bot-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  isolation: isolate;
+}
+.sat-bot-body .sat-mini-rail {
+  flex: none;
+  width: clamp(204px, 26cqi, 264px);
+  padding: 10px 12px 10px 0;
+  height: 100%;
+  min-height: 0;
+}
+.sat-bot-body .sat-mini-rail:empty,
+.sat-desk button.sat-summary-toggle,
+.sat-summary-shade {
+  display: none;
+}
+@container desk-main (max-width: 704px) {
+  .sat-desk .sat-mode button span {
+    display: none;
+  }
+  .sat-desk .sat-mode button {
+    width: 30px;
+    padding-inline: 0;
+  }
+  .sat-bot-body .sat-mini-rail {
+    display: none;
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 3;
+    width: min(275px, 90%);
+    padding: 10px;
+    background: var(--panel);
+    border-inline-start: 1px solid var(--line);
+  }
+  .sat-inset:has(.sat-bot-tasks) button.sat-summary-toggle {
+    display: inline-flex;
+    min-height: 29px;
+    width: 29px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+  }
+  .sat-inset[data-summary='true'] button.sat-summary-toggle {
+    background: var(--soft);
+  }
+  .sat-inset[data-summary='true'] .sat-mini-rail:not(:empty),
+  .sat-inset[data-summary='true']:has(.sat-bot-tasks) .sat-summary-shade {
+    display: block;
+  }
+  .sat-summary-shade {
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    background: var(--line);
+    border: 0;
+  }
+}
+@container desk-main (max-width: 535px) {
+  .sat-desk-main .sat-desk .sat-desk-head:has(.sat-mode) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 6px;
+    padding-block: 8px;
+  }
+  .sat-desk-main .sat-mode {
+    margin-inline-end: auto;
+  }
+  .sat-desk-main .sat-desk-team-actions {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    border: none;
+    padding: 0;
+  }
+}

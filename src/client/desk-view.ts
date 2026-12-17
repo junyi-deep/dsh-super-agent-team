@@ -1,4 +1,4 @@
-import type { Card, Desk } from '../shared/desk.ts'
+import { botTitle, type Card, type Desk } from '../shared/desk.ts'
 import type { Group } from '../shared/missions.ts'
 import { filterOverview, type Overview } from '../shared/overview.ts'
 import type { Team } from '../shared/schema.ts'
@@ -9,11 +9,14 @@ export type Scope = {
   project: string
   source: string
   query: string
-  mode: 'all' | 'delivery' | 'archive' | 'issues'
+  mode: 'all' | 'archive' | 'issues'
 }
 
 export function scopeDesk(board: Overview, desk: Desk, scope: Scope) {
-  const { byId, teams, space } = filterOverview(board, '')
+  const { byId, teams: all, space } = filterOverview(board, '')
+  // A team's goal can outlive a session rename. Read the live title on each
+  // overview, including renames made from DSH or another connected client.
+  const teams = all.map((t) => ({ ...t, teamName: t.name, name: botTitle(t, byId.get(t.leader)) }))
   const bots = new Map(desk.bots.map((bot) => [bot.tid, bot]))
   const needles = scope.query.trim().toLowerCase().split(/\s+/)
   const match = (...parts: string[]) => {
@@ -25,6 +28,7 @@ export function scopeDesk(board: Overview, desk: Desk, scope: Scope) {
       const bot = bots.get(t.id)
       const text = [
         t.name,
+        t.teamName,
         space(t.wid),
         '@' + bot?.handle,
         bot?.bio,
@@ -81,14 +85,9 @@ export function scopeDesk(board: Overview, desk: Desk, scope: Scope) {
     count,
     issues,
     directory: teams.filter((t) => visibleTeam(t.id)),
-    delivery: cards.filter((c) => c.deliveryError).length,
     archived: cards.filter((c) => c.group === 'archived').length,
     cards: cards.filter((c) =>
-      scope.mode === 'delivery'
-        ? c.deliveryError
-        : scope.mode === 'archive'
-          ? c.group === 'archived'
-          : c.group !== 'archived',
+      scope.mode === 'archive' ? c.group === 'archived' : c.group !== 'archived',
     ),
   }
 }
@@ -170,11 +169,11 @@ export function presence(t: Member, b: Bot | undefined, running = false, issue =
 }
 
 export function botGroups(view: ReturnType<typeof scopeDesk>, query: string) {
-  const groups = new Map<string, Member[]>()
+  const groups = new Map<string, typeof view.teams>()
   const terms = query.toLowerCase().trim().split(/\s+/)
   for (const t of view.teams) {
     const bot = view.bots.get(t.id)
-    const label = [t.name, '@' + bot?.handle, view.space(t.wid), bot?.bio].join(' ').toLowerCase()
+    const label = [t.name, t.teamName, '@' + bot?.handle, view.space(t.wid), bot?.bio].join(' ').toLowerCase()
     if (!terms.every((part) => label.includes(part))) continue
     const group = groups.get(t.wid) ?? []
     group.push(t)

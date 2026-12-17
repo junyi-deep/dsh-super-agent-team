@@ -1,13 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import {
-  age,
-  botGroups,
-  presence,
-  scopeDesk,
-  timeline,
-  type Scope,
-} from '../src/client/desk-view.ts'
+import { age, botGroups, presence, scopeDesk, timeline, type Scope } from '../src/client/desk-view.ts'
 import type { Card, Desk } from '../src/shared/desk.ts'
 import { applyCommand } from '../src/host/board.ts'
 import { summarize } from '../src/shared/overview.ts'
@@ -48,7 +41,6 @@ function example() {
     bio: '负责账单',
     accepting: true,
     available: true,
-    routes: 0,
     avatar: '',
   }
   const card: Card = {
@@ -66,7 +58,6 @@ function example() {
     total: 2,
     reason: '',
     activity: '',
-    deliveryError: false,
     pending: false,
     tokens: 0,
   }
@@ -83,7 +74,6 @@ function example() {
         code: 'PAY-2',
         group: 'done',
         source: '企微',
-        deliveryError: true,
       },
       { ...card, mid: 'm3', code: 'PAY-3', group: 'archived' },
     ],
@@ -94,14 +84,14 @@ function example() {
   return { show, team, v }
 }
 
-test('desk combines Bot aliases, workspaces, projects, source and stable references while separating delivery from completion', () => {
+test('desk combines Bot aliases, workspaces, projects, source and stable references and keeps historical sources searchable', () => {
   const { show, team } = example()
   const codes = (q: Partial<Scope>) => show(q).cards.map((c) => c.code)
   assert.deepEqual(codes({}), ['PAY-2', 'PAY-1'])
   assert.deepEqual(codes({ query: '@PAY 支付系统 pay-1', project: '联调' }), ['PAY-1'])
   assert.deepEqual(codes({ query: '验收单', source: 'DSH' }), [])
-  assert.deepEqual(codes({ mode: 'delivery' }), ['PAY-2'])
-  assert.equal(show({ mode: 'delivery' }).cards[0]?.group, 'done')
+  assert.deepEqual(codes({ source: '企微' }), ['PAY-2'])
+  assert.equal(show({ source: '企微' }).cards[0]?.group, 'done')
   assert.deepEqual(codes({ mode: 'archive' }), ['PAY-3'])
   assert.equal(show({ query: '账单' }).directory.length, 1)
   assert.equal(show({}).count.get(team), 1)
@@ -150,4 +140,16 @@ test('the Bot rail keeps the workspace visible while filtering the main pane, an
   assert.equal(presence(row, { ...bot, activity: '等待答复' }, true).state, 'waiting')
   assert.equal(presence(row, { ...bot, accepting: false }).state, 'away')
   assert.equal(presence({ ...row, paused: true }, bot, true).state, 'away')
+})
+
+test('the Bot directory follows the native session title across reloads without renaming the team goal', () => {
+  const { show, team, v } = example()
+  const lead = v.sessions[0]!
+  assert.equal(show({}).teams[0]?.name, lead.title)
+  lead.title = '发布负责人'
+  assert.equal(botGroups(show({}), '发布负责人')[0]?.teams[0]?.id, team)
+  assert.equal(botGroups(show({}), '研发')[0]?.teams[0]?.name, '发布负责人')
+  assert.equal(v.data.teams[0]?.name, '研发')
+  lead.wid = 'elsewhere'
+  assert.equal(show({}).teams[0]?.name, '研发')
 })

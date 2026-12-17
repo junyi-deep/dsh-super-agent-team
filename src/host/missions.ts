@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { autoApproves, type Command, type Task, type State, type Team, type Job } from '../shared/schema.ts'
-import { unitsOf } from '../shared/missions.ts'
+import { missionBlocker, missionRecords, unitsOf } from '../shared/missions.ts'
 
 export type AssignmentScope = { key: string; title: string }
 
@@ -88,6 +88,33 @@ export function downstream(steps: Task[], start: string) {
 export function control(s: State, t: Team, q: Command) {
   if (q.revision === undefined) throw Error('请刷新后确认当前任务')
   const root = rootOf(t, q.mission)
+  if (q.action === 'archiveMission' || q.action === 'deleteMission') {
+    const records = missionRecords(s, t, root.id)
+    const reason = missionBlocker(s, t, root, q.action, records)
+    if (reason) throw Error(reason)
+    if (q.action === 'archiveMission') {
+      if (q.flag === undefined) throw Error('请选择归档或恢复')
+      root.archived = q.flag
+      return
+    }
+    const { ids, jobs } = records
+    const removed = new Set<Job>()
+    for (const job of jobs) {
+      // A completed multi-mission wait belongs to the surviving steps too.
+      const remaining = job.refs?.filter((id) => !ids.has(id))
+      if (remaining?.length) job.refs = remaining
+      else removed.add(job)
+    }
+    t.tasks = t.tasks.filter((a) => !ids.has(a.id))
+    t.missions = t.missions!.filter((r) => r.id !== root.id)
+    t.messages = t.messages.filter((m) => !ids.has(m.task))
+    t.waits = t.waits.filter((w) => !w.ids.some((d) => ids.has(d)))
+    s.jobs = s.jobs.filter((j) => !removed.has(j))
+    // normalizeDesk prunes the mission's project links and private notes in
+    // this transaction. Keep numbering and incoming-message deduplication.
+    return
+  }
+  if (root.archived) throw Error('请先恢复主任务')
   const steps = t.tasks.filter((a) => a.mission === root.id)
   const delivered = steps.length > 0 && steps.every((a) => a.phase === 'done')
   if (q.action === 'confirmScope') {
@@ -96,22 +123,16 @@ export function control(s: State, t: Team, q: Command) {
     return
   }
   if (q.action === 'acceptMission') {
-    if (!delivered || root.hold || root.archived || root.pending || root.planning || root.cancelRequested)
+    if (!delivered || root.hold || root.pending || root.planning || root.cancelRequested)
       throw Error('请先完成全部子任务和范围确认')
     root.accepted = q.flag !== false
     return
   }
-  if (q.action === 'archiveMission') {
-    if (q.flag && !root.accepted) throw Error('请先完成最终验收')
-    root.archived = !!q.flag
-    return
-  }
+  if (q.action !== 'rework') throw Error('未知操作')
   if (root.planning) throw Error('主控正在规划')
-  const rework = q.action === 'rework'
   const selected = steps.find((a) => a.id === q.task)
-  if (rework && (!selected || !['done', 'review'].includes(selected.phase) || root.archived))
-    throw Error('请先选择已交付的步骤')
-  const ids = rework && selected ? downstream(steps, selected.id) : new Set(steps.map((a) => a.id))
+  if (!selected || !['done', 'review'].includes(selected.phase)) throw Error('请先选择已交付的步骤')
+  const ids = downstream(steps, selected.id)
   const affected = steps.filter((a) => ids.has(a.id))
   if (t.tasks.some((a) => a.mission !== root.id && a.deps.some((d) => ids.has(d))))
     throw Error('其他主任务依赖此结果，请先解除引用')
@@ -119,30 +140,15 @@ export function control(s: State, t: Team, q: Command) {
     throw Error('仍有执行中的步骤或结果未知，请先停止或核对')
   const related = (j: Job) => j.tid === t.id && (ids.has(j.task) || j.refs?.some((d) => ids.has(d)))
   if (s.jobs.some((j) => related(j) && j.phase === 'sent')) throw Error('还有关联消息正在处理')
-  if (rework) {
-    root.accepted = false
-    for (const a of affected) {
-      if (!['done', 'review'].includes(a.phase)) continue
-      if (!a.history?.some((x) => x.number === a.attempt)) record(a)
-      if (a === selected && q.text) a.description += '\n修改意见：' + q.text
-      a.phase = 'ready'
-      a.approved = autoApproves(t)
-      a.run = a.result = a.proof = ''
-      a.note = a === selected ? '退回修改' : '依赖已变更，待复验'
-    }
-    for (const j of s.jobs) if (related(j) && j.phase === 'queued') j.phase = 'cancelled'
-    return
+  root.accepted = false
+  for (const a of affected) {
+    if (!['done', 'review'].includes(a.phase)) continue
+    if (!a.history?.some((x) => x.number === a.attempt)) record(a)
+    if (a === selected && q.text) a.description += '\n修改意见：' + q.text
+    a.phase = 'ready'
+    a.approved = autoApproves(t)
+    a.run = a.result = a.proof = ''
+    a.note = a === selected ? '退回修改' : '依赖已变更，待复验'
   }
-  if (q.action !== 'deleteMission') throw Error('未知操作')
-  const mixed = (refs: string[]) => refs.some((d) => ids.has(d)) && refs.some((d) => !ids.has(d))
-  if (
-    t.waits.some((w) => mixed(w.ids)) ||
-    s.jobs.some((j) => related(j) && j.phase === 'queued' && mixed(j.refs ?? []))
-  )
-    throw Error('存在跨主任务等待，请先完成等待')
-  t.tasks = t.tasks.filter((a) => !ids.has(a.id))
-  t.missions = t.missions!.filter((r) => r.id !== root.id)
-  t.messages = t.messages.filter((m) => !ids.has(m.task))
-  t.waits = t.waits.filter((w) => !w.ids.some((d) => ids.has(d)))
-  s.jobs = s.jobs.filter((j) => !related(j) || mixed(j.refs ?? []))
+  for (const j of s.jobs) if (related(j) && j.phase === 'queued') j.phase = 'cancelled'
 }

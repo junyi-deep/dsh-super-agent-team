@@ -7,6 +7,7 @@ import { blockedBy } from '../shared/projects.ts'
 import { Action, Disclosure } from './action.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 import { AgentIcon } from './icons.tsx'
+import { MissionActions } from './mission-actions.tsx'
 import { Choice } from './choice.tsx'
 import { BotAvatar, BotAvatarEditor } from './bot-avatar.tsx'
 import { DeskAdmin } from './desk-admin.tsx'
@@ -19,7 +20,6 @@ const heading = {
   new: '新需求',
   bot: '主控名片',
   request: '需求详情',
-  intake: '外部消息与回复',
   projects: '项目与团队',
 }
 type Props = DeskProps & {
@@ -109,7 +109,7 @@ export function DeskSheet(props: Props) {
   const data = snapshot && { ...props, snapshot, send, reload: update }
   const team = snapshot?.data.teams.find((t) => t.id === sheet.tid)
   const root = team && missionsOf(team).find((m) => m.id === sheet.mid)
-  const admin = sheet.kind === 'projects' || sheet.kind === 'intake'
+  const admin = sheet.kind === 'projects'
   return (
     <section
       className="sat-desk-sheet"
@@ -134,7 +134,7 @@ export function DeskSheet(props: Props) {
         {!!team && !admin && (
           <small className="sat-sheet-identity">
             <BotAvatar id={team.id} avatar={team.bot?.avatar} size={22} />
-            <span>{team.name}</span>
+            <span>{props.view.teams.find((row) => row.id === team.id)?.name || team.name}</span>
           </small>
         )}
         <div className="sat-desk-spacer" />
@@ -158,12 +158,11 @@ export function DeskSheet(props: Props) {
       {!snapshot && !error && <p role="status">读取中…</p>}
       {data && (
         <fieldset disabled={busy || !!error} aria-busy={busy}>
-          {sheet.kind === 'projects' || sheet.kind === 'intake' ? (
+          {sheet.kind === 'projects' ? (
             <DeskAdmin
               data={data.snapshot}
               remote={remote}
               refresh={update}
-              tab={sheet.kind}
               tid={sheet.tid}
               mid={sheet.mid}
             />
@@ -251,9 +250,9 @@ function Profile({ snapshot, team, open, send, view }: Context & { team: Team })
       </label>
       <label className="sat-desk-check">
         <input type="checkbox" name="accepting" defaultChecked={bot.accepting} />
-        接受新需求
+        接受新需求和主控消息
       </label>
-      <small>关闭只暂停接单，已派发的工作继续执行。</small>
+      <small>关闭后暂停接收新需求和跨会话消息，已派发的工作继续执行。</small>
       <div>
         <Action className="main" type="submit">
           保存名片
@@ -263,15 +262,7 @@ function Profile({ snapshot, team, open, send, view }: Context & { team: Team })
   )
 }
 
-function Composer({
-  snapshot,
-  sheet,
-  desk,
-  send,
-  setSheet,
-  root,
-  drafts,
-}: Context & { root?: Group }) {
+function Composer({ snapshot, view, sheet, desk, send, setSheet, root, drafts }: Context & { root?: Group }) {
   // In-memory only. Returning to another Bot or request must never carry over this text.
   const key = JSON.stringify([sheet.kind, sheet.tid, root?.id])
   const [initial] = useState(() => drafts.get(key))
@@ -314,7 +305,7 @@ function Composer({
               id: b.tid,
               botAvatar: b.avatar,
               label:
-                (snapshot.data.teams.find((t) => t.id === b.tid)?.name || '') +
+                (view.teams.find((t) => t.id === b.tid)?.name || '') +
                 ' · @' +
                 b.handle +
                 (b.reason ? ' · ' + b.reason : ''),
@@ -369,17 +360,9 @@ const kinds = {
   review: ['终验', '审批'],
   archive: ['归档', 'bookmark'],
 } as const
-const receipts = {
-  pending: '待发送',
-  sending: '发送中',
-  unknown: '待核对',
-  sent: '已送达',
-  blocked: '已冻结',
-  failed: '发送失败',
-}
 function Detail(props: Context & { root: Group; team: Team }) {
   const { view, team: t, root: m, snapshot, open, send, reload, remote, desk } = props
-  const [extra, show] = useState<'projects' | 'intake' | 'append'>()
+  const [extra, show] = useState<'projects' | 'append'>()
   const supplement = useRef<HTMLDivElement>(null)
   const appendButton = useRef<HTMLButtonElement | null>(null)
   const [confirm, arm] = useState(false)
@@ -393,11 +376,8 @@ function Detail(props: Context & { root: Group; team: Team }) {
     })
   const card = desk.cards.find((c) => c.tid === t.id && c.mid === m.id)
   const revision = snapshot.data.revision
-  const sid = [t.leader, ...t.members.map((r) => r.sid)].find(
-    (id) => view.byId.get(id)?.wid === t.wid,
-  )
-  const go = (task?: string) =>
-    sid && open(sid, t.id, false, { mission: m.id, task, page: 'tasks' })
+  const sid = [t.leader, ...t.members.map((r) => r.sid)].find((id) => view.byId.get(id)?.wid === t.wid)
+  const go = (task?: string) => sid && open(sid, t.id, false, { mission: m.id, task, page: 'tasks' })
   const command = (action: Command['action'], flag = true) =>
     send({ action, revision, mission: m.id, team: t.id, flag })
   const act = (action: 'start' | 'dismiss') => send({ action, tid: t.id, revision, mid: m.id })
@@ -421,8 +401,11 @@ function Detail(props: Context & { root: Group; team: Team }) {
     failed: 'failed',
     todo: 'blocked',
   } as const
-  const badge =
-    group === 'attention' && card?.reason && card.reason.length <= 6 ? card.reason : m.status
+  const badge = m.archived
+    ? '已归档'
+    : group === 'attention' && card?.reason && card.reason.length <= 6
+      ? card.reason
+      : m.status
   const summary = [
     ...new Set(
       [blocked || card?.reason, card?.activity].filter(
@@ -430,8 +413,6 @@ function Detail(props: Context & { root: Group; team: Team }) {
       ),
     ),
   ].join(' · ')
-  const delivery =
-    snapshot.data.intake?.outbox.filter((d) => d.botId === t.id && d.mission === m.id) || []
   const events = timeline(t, m, (id) => view.byId.get(id), view.space)
   const legacy = m.id === historical
   const closed = m.accepted || m.archived || m.dismissed || m.cancelRequested
@@ -485,9 +466,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
       </div>
       {m.request !== m.title && <p className="sat-desk-brief">{m.request}</p>}
       {summary && <p className="sat-request-hint">{summary}</p>}
-      {m.pending && m.pending !== m.request && (
-        <p className="sat-desk-brief">待处理要求 · {m.pending}</p>
-      )}
+      {m.pending && m.pending !== m.request && <p className="sat-desk-brief">待处理要求 · {m.pending}</p>}
       {m.cancelRequested && (
         <div role="alert">
           <p>来源已申请取消。确认后将停止未完成的步骤，请先核对执行中的工作。</p>
@@ -557,14 +536,17 @@ function Detail(props: Context & { root: Group; team: Team }) {
               {m.accepted ? '重新打开' : '最终验收通过'}
             </Action>
           )}
-        {m.accepted && (
-          <Action
-            title={m.archived ? '恢复到已完成列表' : '移入归档列表'}
-            onClick={() => void command('archiveMission', !m.archived)}
-          >
-            <Glyph name="bookmark" />
-            {m.archived ? '恢复归档' : '归档'}
-          </Action>
+        {!legacy && (
+          <MissionActions
+            data={snapshot.data}
+            team={t}
+            root={m}
+            cmd={send}
+            deleted={() => {
+              props.drafts.delete(JSON.stringify([props.sheet.kind, t.id, m.id]))
+              props.setSheet()
+            }}
+          />
         )}
         {sid && (
           <Action
@@ -604,16 +586,6 @@ function Detail(props: Context & { root: Group; team: Team }) {
             <span>项目与依赖</span>
           </Action>
         )}
-        {m.external && (
-          <Action
-            aria-expanded={extra === 'intake'}
-            title={extra === 'intake' ? '收起接入与回复记录' : '查看接入与回复记录'}
-            onClick={() => show(extra === 'intake' ? undefined : 'intake')}
-          >
-            <Glyph name={extra === 'intake' ? 'close' : card?.deliveryError ? 'failed' : 'link'} />
-            回复{delivery.length ? ' · ' + receipts[delivery.at(-1)!.state] : ''}
-          </Action>
-        )}
         {planner && view.byId.has(planner) && (
           <IconAction
             name="chat"
@@ -644,7 +616,6 @@ function Detail(props: Context & { root: Group; team: Team }) {
           refresh={reload}
           tid={t.id}
           mid={m.id}
-          tab={extra}
         />
       )}
       {!!m.units.length && (

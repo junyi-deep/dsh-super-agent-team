@@ -228,6 +228,57 @@ test('busy sessions and pending approval have priority over dispatch', async (t)
   await e.tick()
   assert.equal((await e.snapshot()).data.teams[0]?.tasks[0]?.phase, 'waiting')
 })
+test('deletion withdraws unsent work but cannot race a native turn still shutting down', async (t) => {
+  const { e, task, team, done, calls, disk } = fixture()
+  t.after(() => e.close())
+  task('b', { title: 'withdraw' })
+  const second = task('b', { title: 'dispatch' })
+  const [queued, next] = disk().teams[0]!.tasks
+  const remove = (mission: string) =>
+    e.command({ action: 'deleteMission', team, mission, revision: disk().revision })
+  await remove(queued!.mission!)
+  await e.tick()
+  assert.equal(calls.length, 1)
+  assert.match(calls[0]!.body, /dispatch/)
+  assert.doesNotMatch(calls[0]!.body, /withdraw/)
+  await e.command({ action: 'interrupt', team, task: second })
+  assert.equal(disk().teams[0]!.tasks[0]!.phase, 'cancelled')
+  await assert.rejects(remove(next!.mission!), /执行回合/)
+  await assert.rejects(
+    e.command({
+      action: 'archiveMission',
+      team,
+      mission: next!.mission,
+      flag: true,
+      revision: disk().revision,
+    }),
+    /执行回合/,
+  )
+  await done()
+  await remove(next!.mission!)
+  await e.tick()
+  assert.equal(calls.length, 1)
+  assert.deepEqual(disk().teams[0]!.tasks, [])
+  assert.deepEqual(disk().jobs, [])
+})
+test('a cross-mission wait protects both tasks until delivery and keeps only surviving references', () => {
+  const { s, t, task, act } = fixture()
+  const first = task('b')
+  const other = task('c')
+  act({ action: 'wait', sid: 'a', deps: [first, other] })
+  const remove = () => act({ action: 'deleteMission', mission: t.tasks[0]!.mission, revision: 0 })
+  assert.throws(remove, /跨主任务/)
+  for (const step of t.tasks) step.phase = 'done'
+  refresh(s)
+  assert.throws(remove, /跨主任务/)
+  s.jobs[0]!.phase = 'received'
+  remove()
+  assert.deepEqual(s.jobs[0]!.refs, [other])
+  assert.deepEqual(
+    t.tasks.map((a) => a.id),
+    [other],
+  )
+})
 test('human review gates dependent work and passes the result to its next owner', async (t) => {
   const { e, task, team, done, calls, disk, act } = fixture()
   t.after(() => e.close())
