@@ -8,6 +8,7 @@ export declare function formationPolicy(goal: string): {
     reuse: boolean;
     historyEngines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
     create: boolean;
+    singleNative: boolean;
     engines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
     forbidden: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
 };
@@ -32,6 +33,12 @@ export interface Slot {
     engine: Engine;
 }
 export declare const slotKey: (slot: Slot) => string;
+export declare const nativeProvider: (provider: string) => boolean;
+export declare function soleNativeCatalog(providers: Catalog['providers'], models: (id: string) => Promise<string[]>): Promise<{
+    engine: 'dsh';
+    provider: string;
+    model: string | undefined;
+} | undefined>;
 export declare function allowedProviders(lead: Row, team: Team | undefined, policy: Policy, providers: Catalog['providers'], fallback?: {
     provider: string;
     model: string;

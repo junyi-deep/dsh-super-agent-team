@@ -234,6 +234,14 @@ declare class TeamService extends TypertRemoteService {
         reason: string;
     }[]>;
     overview(): Promise<{
+        timers?: {
+            id: string;
+            tid: string;
+            title: string;
+            at: number;
+            interval: number;
+            active: boolean;
+        }[] | undefined;
         sessions: {
             id: string;
             wid: string;
@@ -276,7 +284,6 @@ declare class TeamService extends TypertRemoteService {
                 activity: string;
                 available: boolean;
                 reason: string;
-                routes: number;
             }[];
             cards: {
                 tid: string;
@@ -294,7 +301,6 @@ declare class TeamService extends TypertRemoteService {
                 reason: string;
                 activity: string;
                 pending: boolean;
-                deliveryError: boolean;
                 tokens: number;
             }[];
             issues: {
@@ -579,6 +585,7 @@ declare class TeamService extends TypertRemoteService {
                     from: string;
                     to: string;
                     text: string;
+                    nativeSeat?: string | undefined;
                     task: string;
                     hop: number;
                 }[];
@@ -600,6 +607,10 @@ declare class TeamService extends TypertRemoteService {
                 members: number;
             };
             jobs: {
+                botMessage?: {
+                    sourceWorkspace: string;
+                    handle: string;
+                } | undefined;
                 routed?: string | undefined;
                 mid?: string | undefined;
                 refs?: string[] | undefined;

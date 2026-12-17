@@ -7,6 +7,9 @@ declare module '@deepseek-ai/dsh-llm' {
             kind: 'super-agent-team';
             run: string;
             sender: string;
+            form?: 'relay';
+            senderSessionId?: string;
+            botHandle?: string;
         };
     }
 }
@@ -33,7 +36,9 @@ export interface Host {
     history(id: string): Promise<string>;
     rename?(id: string, title: string): Promise<void>;
     children(id: string): Promise<Child[]>;
-    send(id: string, body: string, from: string, provider: string, valid: () => boolean, run?: string): Promise<Handle | undefined>;
+    send(id: string, body: string, from: string, provider: string, valid: () => boolean, run?: string, direct?: {
+        handle: string;
+    }): Promise<Handle | undefined>;
     receipt?(id: string, run: string): Promise<Output | undefined>;
 }
 export declare function excerpt(entries: {
@@ -90,6 +95,8 @@ export declare class NativeHost implements Host {
     history(id: string): Promise<string>;
     result(id: string, events: readonly SessionEvent[], messageId: string, provider?: string): Promise<Output>;
     receipt(id: string, run: string): Promise<Output | undefined>;
-    send(id: string, body: string, from: string, provider: string, valid: () => boolean, run?: string): Promise<Handle | undefined>;
+    send(id: string, body: string, from: string, provider: string, valid: () => boolean, run?: string, direct?: {
+        handle: string;
+    }): Promise<Handle | undefined>;
 }
 export {};

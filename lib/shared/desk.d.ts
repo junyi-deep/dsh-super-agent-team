@@ -1,4 +1,9 @@
+import type { Row } from './schema.ts';
 import { z } from 'zod';
+export declare function botTitle(team: {
+    wid: string;
+    name: string;
+}, leader: Row | undefined): string;
 export declare const botProfile: z.ZodObject<{
     handle: z.ZodString;
     bio: z.ZodString;
@@ -18,13 +23,14 @@ export declare const botDirectory: z.ZodArray<z.ZodObject<{
 }, z.core.$strip>>;
 export type BotDirectory = z.infer<typeof botDirectory>;
 export declare const deskAction: z.ZodUnion<readonly [z.ZodObject<{
-    action: z.ZodLiteral<"address">;
+    action: z.ZodLiteral<"botMessage">;
     sid: z.ZodString;
     key: z.ZodString;
     handle: z.ZodString;
     tid: z.ZodString;
+    leader: z.ZodString;
     text: z.ZodString;
-}, z.core.$strip>, z.ZodObject<{
+}, z.core.$strict>, z.ZodObject<{
     tid: z.ZodString;
     revision: z.ZodInt;
     action: z.ZodLiteral<"resolveCancel">;
@@ -110,41 +116,6 @@ export declare const deskAction: z.ZodUnion<readonly [z.ZodObject<{
         }>;
     }, z.core.$strict>], "action">;
     revision: z.ZodInt;
-}, z.core.$strip>, z.ZodObject<{
-    action: z.ZodLiteral<"intake">;
-    value: z.ZodDiscriminatedUnion<[z.ZodObject<{
-        channel: z.ZodString;
-        tenant: z.ZodString;
-        account: z.ZodString;
-        kind: z.ZodEnum<{
-            dm: "dm";
-            group: "group";
-        }>;
-        conversation: z.ZodString;
-        thread: z.ZodOptional<z.ZodString>;
-        sender: z.ZodString;
-        action: z.ZodLiteral<"connect">;
-        botId: z.ZodString;
-    }, z.core.$strict>, z.ZodObject<{
-        action: z.ZodLiteral<"pause">;
-        id: z.ZodString;
-        paused: z.ZodBoolean;
-    }, z.core.$strict>, z.ZodObject<{
-        action: z.ZodLiteral<"revoke">;
-        id: z.ZodString;
-    }, z.core.$strict>, z.ZodObject<{
-        action: z.ZodLiteral<"retry">;
-        id: z.ZodString;
-    }, z.core.$strict>, z.ZodObject<{
-        action: z.ZodLiteral<"resolve">;
-        id: z.ZodString;
-        sent: z.ZodBoolean;
-    }, z.core.$strict>, z.ZodObject<{
-        action: z.ZodLiteral<"share">;
-        id: z.ZodString;
-        text: z.ZodString;
-    }, z.core.$strict>], "action">;
-    revision: z.ZodInt;
 }, z.core.$strip>]>;
 export type DeskAction = z.infer<typeof deskAction>;
 export declare const desk: z.ZodObject<{
@@ -158,7 +129,6 @@ export declare const desk: z.ZodObject<{
         activity: z.ZodString;
         available: z.ZodBoolean;
         reason: z.ZodString;
-        routes: z.ZodInt;
     }, z.core.$strip>>;
     cards: z.ZodArray<z.ZodObject<{
         tid: z.ZodString;
@@ -182,7 +152,6 @@ export declare const desk: z.ZodObject<{
         reason: z.ZodString;
         activity: z.ZodString;
         pending: z.ZodBoolean;
-        deliveryError: z.ZodBoolean;
         tokens: z.ZodNumber;
     }, z.core.$strip>>;
     issues: z.ZodArray<z.ZodObject<{

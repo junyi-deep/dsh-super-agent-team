@@ -1,6 +1,140 @@
-import type { Team, Task } from './schema.ts';
+import type { State, Team, Task } from './schema.ts';
 export type Mission = NonNullable<Team['missions']>[number];
 export declare const historical = "legacy";
+export declare function missionRecords(s: State, t: Team, mid: string): {
+    steps: {
+        routed?: string | undefined;
+        mission?: string | undefined;
+        unit?: string | undefined;
+        history?: {
+            run: string;
+            sid: string;
+            number: number;
+            started: number;
+            ended: number;
+            tokens: number;
+            phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+            result: string;
+            proof: string;
+            note: string;
+        }[] | undefined;
+        id: string;
+        title: string;
+        sid: string;
+        vacancy?: {
+            role: string;
+            engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+        } | undefined;
+        description: string;
+        deps: string[];
+        priority: number;
+        files: string[];
+        review: "agent" | "check" | "human" | "self";
+        reviewer: string;
+        phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+        result: string;
+        note: string;
+        created: number;
+        started: number;
+        attempt: number;
+        hop?: number | undefined;
+        approved: boolean;
+        proof: string;
+        expect: string;
+        run: string;
+    }[];
+    ids: Set<string>;
+    jobs: {
+        botMessage?: {
+            sourceWorkspace: string;
+            handle: string;
+        } | undefined;
+        routed?: string | undefined;
+        mid?: string | undefined;
+        refs?: string[] | undefined;
+        plan?: boolean | undefined;
+        planApprovalVersion?: number | undefined;
+        replyMode?: "answered" | "notice" | "receipt" | "request" | undefined;
+        inReplyTo?: string | undefined;
+        id: string;
+        tid: string;
+        sid: string;
+        from: string;
+        task: string;
+        body: string;
+        hop: number;
+        at: number;
+        phase: "cancelled" | "queued" | "received" | "sent" | "unknown";
+        run: string;
+    }[];
+};
+export declare function missionBlocker(s: State, t: Team, root: Mission, action: 'archiveMission' | 'deleteMission', records?: {
+    steps: {
+        routed?: string | undefined;
+        mission?: string | undefined;
+        unit?: string | undefined;
+        history?: {
+            run: string;
+            sid: string;
+            number: number;
+            started: number;
+            ended: number;
+            tokens: number;
+            phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+            result: string;
+            proof: string;
+            note: string;
+        }[] | undefined;
+        id: string;
+        title: string;
+        sid: string;
+        vacancy?: {
+            role: string;
+            engine: "claude" | "codex" | "dsh" | "opencode" | "pi";
+        } | undefined;
+        description: string;
+        deps: string[];
+        priority: number;
+        files: string[];
+        review: "agent" | "check" | "human" | "self";
+        reviewer: string;
+        phase: "blocked" | "cancelled" | "done" | "failed" | "ready" | "review" | "running" | "unknown" | "waiting";
+        result: string;
+        note: string;
+        created: number;
+        started: number;
+        attempt: number;
+        hop?: number | undefined;
+        approved: boolean;
+        proof: string;
+        expect: string;
+        run: string;
+    }[];
+    ids: Set<string>;
+    jobs: {
+        botMessage?: {
+            sourceWorkspace: string;
+            handle: string;
+        } | undefined;
+        routed?: string | undefined;
+        mid?: string | undefined;
+        refs?: string[] | undefined;
+        plan?: boolean | undefined;
+        planApprovalVersion?: number | undefined;
+        replyMode?: "answered" | "notice" | "receipt" | "request" | undefined;
+        inReplyTo?: string | undefined;
+        id: string;
+        tid: string;
+        sid: string;
+        from: string;
+        task: string;
+        body: string;
+        hop: number;
+        at: number;
+        phase: "cancelled" | "queued" | "received" | "sent" | "unknown";
+        run: string;
+    }[];
+}): "" | "主控正在规划，请等待本轮结束" | "仍有已批准的步骤排队中，请先停止或等待执行完成" | "仍有执行中的步骤或结果未知，请先停止或核对" | "其他主任务依赖此结果，请先解除引用" | "外部工单需保留来源和回执，终验后可归档" | "存在跨主任务等待或消息，请先处理关联记录" | "工作流仍在引用此任务，请先解除引用" | "请先处理关联的排队消息或等待" | "请先处理来源的取消请求" | "请先完成外部工单的最终验收" | "请先将历史步骤归组" | "还有关联消息正在处理" | "需求已中止";
 export declare function unitsOf(steps: Task[]): {
     id: string;
     title: string;

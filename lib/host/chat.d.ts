@@ -18,6 +18,8 @@ export declare function prepareChat(s: State, c: Catalog, sid: string, goal: str
     planApprovalVersion: number | undefined;
     memberProvider: string | undefined;
     setupOnly: boolean;
+    retryRoster: boolean;
+    retrySeat: string | undefined;
     policy: {
         target: string | undefined;
         commands: string;
@@ -26,6 +28,7 @@ export declare function prepareChat(s: State, c: Catalog, sid: string, goal: str
         reuse: boolean;
         historyEngines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
         create: boolean;
+        singleNative: boolean;
         engines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
         forbidden: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
     };
@@ -196,6 +199,7 @@ export declare function openChat(s: State, c: Catalog, p: ChatPlan, rows?: Retur
         from: string;
         to: string;
         text: string;
+        nativeSeat?: string | undefined;
         task: string;
         hop: number;
     }[];

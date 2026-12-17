@@ -12,7 +12,6 @@ export declare const overview: z.ZodObject<{
             activity: z.ZodString;
             available: z.ZodBoolean;
             reason: z.ZodString;
-            routes: z.ZodInt;
         }, z.core.$strip>>;
         cards: z.ZodArray<z.ZodObject<{
             tid: z.ZodString;
@@ -36,7 +35,6 @@ export declare const overview: z.ZodObject<{
             reason: z.ZodString;
             activity: z.ZodString;
             pending: z.ZodBoolean;
-            deliveryError: z.ZodBoolean;
             tokens: z.ZodNumber;
         }, z.core.$strip>>;
         issues: z.ZodArray<z.ZodObject<{
@@ -49,6 +47,14 @@ export declare const overview: z.ZodObject<{
             at: z.ZodNumber;
         }, z.core.$strip>>;
     }, z.core.$strip>>;
+    timers: z.ZodOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        tid: z.ZodString;
+        title: z.ZodString;
+        at: z.ZodNumber;
+        interval: z.ZodNumber;
+        active: z.ZodBoolean;
+    }, z.core.$strip>>>;
     sessions: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
         wid: z.ZodString;

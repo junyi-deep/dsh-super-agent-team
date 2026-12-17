@@ -121,6 +121,7 @@ export declare const findTeam: (s: State, id?: string) => {
         from: string;
         to: string;
         text: string;
+        nativeSeat?: string | undefined;
         task: string;
         hop: number;
     }[];

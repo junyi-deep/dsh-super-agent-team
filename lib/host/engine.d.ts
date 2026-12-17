@@ -19,6 +19,7 @@ export declare class Engine {
     private cache?;
     constructor(host: Host, current: State, save: Save);
     private catalog;
+    invalidateCatalog(): void;
     snapshot(): Promise<Snapshot>;
     private write;
     observeQuota(sid: string, error: Parameters<typeof quotaUntil>[0], time: number): Promise<void>;
@@ -33,6 +34,8 @@ export declare class Engine {
         planApprovalVersion: number | undefined;
         memberProvider: string | undefined;
         setupOnly: boolean;
+        retryRoster: boolean;
+        retrySeat: string | undefined;
         policy: {
             target: string | undefined;
             commands: string;
@@ -41,6 +44,7 @@ export declare class Engine {
             reuse: boolean;
             historyEngines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
             create: boolean;
+            singleNative: boolean;
             engines: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
             forbidden: ("claude" | "codex" | "dsh" | "opencode" | "pi")[];
         };
@@ -206,6 +210,7 @@ export declare class Engine {
                 from: string;
                 to: string;
                 text: string;
+                nativeSeat?: string | undefined;
                 task: string;
                 hop: number;
             }[];

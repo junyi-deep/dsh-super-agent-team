@@ -1,4 +1,5 @@
 import { z } from 'zod';
+/** @deprecated Parsing v1 input is for compatibility only. The management endpoint has been removed. */
 export declare const intakeAction: z.ZodDiscriminatedUnion<[z.ZodObject<{
     channel: z.ZodString;
     tenant: z.ZodString;
@@ -245,6 +246,7 @@ type Status = {
 export type IntakeReceipt = Status & {
     state: 'accepted' | 'duplicate';
 };
+/** @deprecated External intake is retired. The service exposes no routes or deliveries. */
 export interface BotInbox {
     readonly version: 1;
     listBots(input: z.infer<typeof intakeSource>): Promise<{

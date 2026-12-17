@@ -343,6 +343,7 @@ export declare const state: z.ZodObject<{
             from: z.ZodString;
             to: z.ZodString;
             text: z.ZodString;
+            nativeSeat: z.ZodOptional<z.ZodString>;
             task: z.ZodString;
             hop: z.ZodInt;
         }, z.core.$strip>>;
@@ -364,6 +365,10 @@ export declare const state: z.ZodObject<{
         members: z.ZodInt;
     }, z.core.$strip>;
     jobs: z.ZodArray<z.ZodObject<{
+        botMessage: z.ZodOptional<z.ZodObject<{
+            sourceWorkspace: z.ZodString;
+            handle: z.ZodString;
+        }, z.core.$strip>>;
         routed: z.ZodOptional<z.ZodString>;
         mid: z.ZodOptional<z.ZodString>;
         refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
@@ -924,6 +929,7 @@ export declare const snapshot: z.ZodObject<{
                 from: z.ZodString;
                 to: z.ZodString;
                 text: z.ZodString;
+                nativeSeat: z.ZodOptional<z.ZodString>;
                 task: z.ZodString;
                 hop: z.ZodInt;
             }, z.core.$strip>>;
@@ -945,6 +951,10 @@ export declare const snapshot: z.ZodObject<{
             members: z.ZodInt;
         }, z.core.$strip>;
         jobs: z.ZodArray<z.ZodObject<{
+            botMessage: z.ZodOptional<z.ZodObject<{
+                sourceWorkspace: z.ZodString;
+                handle: z.ZodString;
+            }, z.core.$strip>>;
             routed: z.ZodOptional<z.ZodString>;
             mid: z.ZodOptional<z.ZodString>;
             refs: z.ZodOptional<z.ZodArray<z.ZodString>>;
