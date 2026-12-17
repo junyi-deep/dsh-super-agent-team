@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
-import { cp, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -58,13 +57,13 @@ test('generated aliases cannot shadow native tools even after client normalizati
 })
 
 // Run the actual generated bridge and upstream MCP transport on loopback. A
-// private fixture uses the adapter's own peer tree, as in the DSH host.
+// temporary sibling of the adapter resolves its actual dependencies and
+// host peers without a Windows junction into pnpm's virtual store.
 const root = dirname(fileURLToPath(import.meta.resolve('@zaimokuza/dsh-acp-adapter/package.json')))
-const dest = await mkdtemp(join(tmpdir(), 'sat-mcp-'))
+const dest = await mkdtemp(join(dirname(root), '.sat-mcp-'))
 after(() => rm(dest, { recursive: true, force: true }))
 before(async () => {
   await writeFile(join(dest, 'package.json'), '{"type":"module"}')
-  await symlink(dirname(dirname(root)), join(dest, 'node_modules'), 'junction')
   await cp(join(root, 'lib'), join(dest, 'lib'), {
     recursive: true,
     filter: (path) => !path.endsWith('.map') && !path.endsWith('.d.ts'),
