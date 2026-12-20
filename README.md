@@ -2,7 +2,11 @@
 
 在 DeepSeek Harness 原生会话中编排 DSH、Claude Code、Codex、OpenCode 和 Pi。从左侧栏上方的 **Agent 团队** 进入「总览」或「设置」。总览左侧按工作区列出主控，右侧跟进需求。左下角「会话」可以按会话名、工作区、内核或模型搜索，点击会话继续聊天，点击编排图标发起协作。
 
-**v0.11.0 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，使用 rc.2 接口构建。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+**v0.11.1 支持从 DSH 0.3.0-rc.1 起的 0.3.x 系列，使用 rc.2 接口构建。** 插件预置 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和协议桥接代码。只需在运行 DSH 的电脑上安装、登录自己要用的 Agent CLI。插件不安装外部 Agent，不复制凭据。从 v0.6.1 升级时，如果此前依赖插件下载的 Claude 或 Codex 运行文件，请先安装相应的本地 CLI。
+
+## 0.11.1 新会话工具栏
+
+修复 Claude 主题下「引用会话与查看时间线」图标偏右的问题。保留原有按钮尺寸和提示气泡。
 
 ## 0.11.0 主控工作台
 
@@ -117,7 +121,7 @@ ACP 断线后，如果界面提示可以重连，发送新消息或手动恢复�
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
-| 0.3.0-rc.1 至 0.3.x | [v0.11.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.11.0) | 内置 0.3.0-rc.2.2 |
+| 0.3.0-rc.1 至 0.3.x | [v0.11.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.11.1) | 内置 0.3.0-rc.2.2 |
 | 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
 | 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
 
@@ -143,7 +147,7 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-本包来自 v0.11.0 的预构建提交。要迁移旧安装或通过命令行安装，使用[此版本的固定提交与命令](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.11.0/README.md#旧安装迁移或命令行安装)。
+本包来自 v0.11.1 的预构建提交。要迁移旧安装或通过命令行安装，使用[此版本的固定提交与命令](https://github.com/junyi-deep/dsh-super-agent-team/blob/v0.11.1/README.md#旧安装迁移或命令行安装)。
 
 重新启动宿主。若界面只显示「有新版本」，核对当前 profile 的 `package.json` 中插件依赖是否以本仓库的 40 位提交号结尾。没有 CLI 时，可备份配置后在插件页卸载旧副本，再从「发现」安装。
 
