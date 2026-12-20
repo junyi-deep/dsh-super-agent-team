@@ -5,9 +5,12 @@
 }
 .sat-link-trigger > button {
   display: grid;
+  /* Host themes may leave less room than the icon. Center the track too. */
+  place-content: center;
   place-items: center;
   width: 26px;
   height: 26px;
+  padding: 0;
   border: 0;
   background: transparent;
   border-radius: 8px;
