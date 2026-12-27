@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { lstat, readlink, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { basename, isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { Agent, WebSocket } from 'undici'
 import { z } from 'zod'
@@ -51,6 +51,23 @@ async function endpoint() {
 
 type Rpc = (method: string, params?: object) => Promise<unknown>
 class Unsupported extends Error {}
+class NoTurns extends Error {
+  constructor(readonly threadId: string) {
+    super()
+  }
+}
+
+function rpcError(error: { code?: number; message?: unknown }) {
+  if (error.code === -32601) return new Unsupported()
+  if (error.code === -32600 && typeof error.message === 'string') {
+    const match =
+      /^thread ([0-9a-f-]{36}) is not materialized yet; thread\/turns\/list is unavailable before first user message$/.exec(
+        error.message,
+      )
+    if (match) return new NoTurns(match[1]!)
+  }
+  return unavailable()
+}
 
 // One local WebSocket per discovery/send. Unsolicited notifications and server
 // requests (in particular approvals) belong to the original client.
@@ -80,7 +97,7 @@ async function connected<T>(signal: AbortSignal, run: (rpc: Rpc, identity: strin
       const packet = JSON.parse(data)
       if (!packet || packet.method) return
       const task = pending.get(packet.id)
-      if (packet.error) task?.reject(packet.error.code === -32601 ? new Unsupported() : unavailable())
+      if (packet.error) task?.reject(rpcError(packet.error))
       else task?.resolve(packet.result)
     } catch {
       fail()
@@ -141,6 +158,10 @@ const meta = z.object({
     id: z.uuid(),
     cwd: z.string(),
     createdAt: z.number(),
+    updatedAt: z.number().optional(),
+    sessionId: z.string().nullish(),
+    path: z.string().nullish(),
+    preview: z.string().nullish(),
     name: z.string().nullish(),
     parentThreadId: z.null().optional(),
     attachedToThreadId: z.null().optional(),
@@ -158,13 +179,27 @@ async function readPeer(rpc: Rpc, identity: string, id: string): Promise<LivePee
   if (!parsed.success) return
   const t = parsed.data.thread
   if (t.id !== id || !isAbsolute(t.cwd)) return
+  // Before the first user message the daemon synthesizes both timestamps on
+  // each read. Bind this short-lived identity to the session's allocated path
+  // instead. Never open the rollout. A first turn elsewhere invalidates the pin.
+  const fresh =
+    t.status.type === 'idle' &&
+    t.preview === '' &&
+    t.createdAt === t.updatedAt &&
+    t.sessionId === id &&
+    t.path &&
+    isAbsolute(t.path) &&
+    basename(t.path).endsWith('-' + id + '.jsonl')
+  const instance = fresh
+    ? 'fresh:' + hash([identity, id, t.path, t.cwd, t.source].join(':'))
+    : hash([identity, id, t.createdAt].join(':'))
   const waiting = t.status.activeFlags?.some(
     (flag) => flag === 'waitingOnApproval' || flag === 'waitingOnUserInput',
   )
   return {
     id,
     cwd: t.cwd,
-    instance: hash([identity, id, t.createdAt].join(':')),
+    instance,
     name: t.name?.trim().slice(0, 120) || 'Codex',
     status: t.status.type === 'idle' ? 'idle' : waiting ? 'waiting' : 'busy',
   }
@@ -199,8 +234,13 @@ const rejected: LiveResult = {
 // Read only turn headers to establish a boundary before submitting. The queue
 // returns a submission ID, not a turn ID. Match the random client ID persisted
 // on our own userMessage, never the newest text or the first completed turn.
-async function headers(rpc: Rpc, threadId: string, limit: number) {
-  return turns.parse(await rpc('thread/turns/list', { threadId, itemsView: 'notLoaded', limit })).data
+async function headers(rpc: Rpc, threadId: string, limit: number, fresh: boolean) {
+  try {
+    return turns.parse(await rpc('thread/turns/list', { threadId, itemsView: 'notLoaded', limit })).data
+  } catch (err) {
+    if (fresh && err instanceof NoTurns && err.threadId === threadId) return []
+    throw err
+  }
 }
 async function reply(
   rpc: Rpc,
@@ -208,8 +248,9 @@ async function reply(
   anchor: string | undefined,
   clientId: string,
   question: string,
+  fresh: boolean,
 ): Promise<LiveResult | undefined> {
-  const list = await headers(rpc, threadId, 16)
+  const list = await headers(rpc, threadId, 16, fresh)
   const count = anchor ? list.findIndex((t) => t.id === anchor) : list.length
   if (count < 0) return unknown
   const completed = new Set(
@@ -274,7 +315,9 @@ export function codexLive(): LiveAdapter {
         return await connected<LiveResult>(signal, async (rpc, identity) => {
           const threadId = peer.id
           if (!(await loaded(rpc)).has(threadId)) return rejected
-          const anchor = (await headers(rpc, threadId, 1))[0]?.id
+          const fresh = peer.instance.startsWith('fresh:')
+          const anchor = (await headers(rpc, threadId, 1, fresh))[0]?.id
+          if (fresh && anchor !== undefined) return rejected
           const current = await readPeer(rpc, identity, threadId)
           if (!current || current.instance !== peer.instance || current.cwd !== peer.cwd) return rejected
           const clientUserMessageId = randomUUID()
@@ -296,7 +339,7 @@ export function codexLive(): LiveAdapter {
           progress(current.status === 'idle' ? 'sent' : current.status === 'waiting' ? 'waiting' : 'queued')
           for (let i = 0; ; i++) {
             await delay(Math.min(250 + i * 200, 1500), undefined, { signal })
-            const result = await reply(rpc, threadId, anchor, clientUserMessageId, text)
+            const result = await reply(rpc, threadId, anchor, clientUserMessageId, text, fresh)
             if (result) return result
           }
         })

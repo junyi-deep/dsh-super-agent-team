@@ -1,5 +1,14 @@
 # 兼容性与验证
 
+## Agent Bridge 0.1.1 和 Super Agent Team 0.12.1
+
+在 macOS 的 DSH Tauri 0.3.0-rc.4 中使用真实模型验证本次修复。
+
+- 从普通对话和编排页的输入框选择本机活跃会话。Claude Code 2.1.351 通过 SendMessage 回信。Codex CLI 0.178.0 使用本机共享 App Server，已有线程和未发首条消息的终端都能回复。向空白终端连续发送两次，第二次要求改写上次回答，核对同一线程只增加两个回合。三个原生目标都没有产生新的 DSH 绑定。
+- Claude Code 主控仅编队时复用已有 Codex 会话，核对 DSH 会话 ID 和原生线程 ID。临时授权另一个工作区的 Claude Code 会话协作，先让该会话返回独有的标记，再让 Codex 根据前置结果生成交付内容。核对每步只执行一次、主控收到回执并通过终验，最后恢复只读。
+- 在桌面展开编排页原生对话，核对画布占满主栏、聊天与输入框居中。在隔离核心的 Chromium 前端另外验证 820–2070 像素窗口、侧栏、面板固定与取消固定、聊天收起及切回普通对话。可运行 `node scripts/check-board-layout.mjs /path/to/chrome` 复测侧栏占位。
+- 本轮未在 Windows 桌面或 Linux 上进行真实模型收发测试。Windows 命名管道不在本机会话通信的支持范围内。
+
 ## 0.11.0
 
 在 macOS 上通过 DSH Tauri 的 0.3.0-rc.1 核心与隔离 Web profile 验收。使用真实 Claude 客户端与本机合成模型响应，未连接生产模型或外部工具。

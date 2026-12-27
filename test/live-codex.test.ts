@@ -32,6 +32,18 @@ const id = randomUUID()
 const control = () => AbortSignal.timeout(4000)
 const q = 'hello'
 const original = { id: 'earlier', items: [], status: 'completed' }
+const blank = {
+  ...direct,
+  id,
+  sessionId: id,
+  path: '/sessions/rollout-2026-12-27T11-30-00-' + id + '.jsonl',
+  preview: '',
+  updatedAt: direct.createdAt,
+}
+const noTurns = (threadId: string) =>
+  'thread ' +
+  threadId +
+  ' is not materialized yet; thread/turns/list is unavailable before first user message'
 function answered(clientId: string, text = 'MATCHED', prompt = q) {
   return {
     id: clientId,
@@ -69,6 +81,9 @@ async function fixture(t: TestContext) {
     loaded: true,
     outcome: 'accepted',
     clientId: '',
+    headersError: '',
+    delayed: 0,
+    existing: [original],
     result: (clientId: string) => [answered('other', 'wrong'), answered(clientId)],
   }
   ws.on('connection', (socket: Socket) => {
@@ -87,7 +102,12 @@ async function fixture(t: TestContext) {
         case 'thread/read':
           return send({ thread: peers.get(String(threadId)) })
         case 'thread/turns/list': {
-          const data = [...(state.clientId ? state.result(state.clientId) : []), original].slice(
+          if (state.headersError && (!state.clientId || state.delayed-- > 0)) {
+            return socket.send(
+              JSON.stringify({ id: p.id, error: { code: -32600, message: state.headersError } }),
+            )
+          }
+          const data = [...(state.clientId ? state.result(state.clientId) : []), ...state.existing].slice(
             0,
             Number(limit),
           )
@@ -149,6 +169,56 @@ test('live Codex only discovers loaded, input-capable main threads via metadata'
   assert.ok(!JSON.stringify(result).includes('private preview'))
   assert.ok(calls.every((c) => c.method !== 'thread/turns/list' && c.method !== 'thread/queue/add'))
   assert.ok(calls.filter((c) => c.method === 'thread/read').every((c) => c.params.includeTurns === false))
+})
+
+test(
+  'live Codex delivers a first message despite synthetic creation times and delayed storage',
+  unix,
+  async (t) => {
+    const { api, state, attempts, calls } = await fixture(t)
+    state.peers.set(id, blank)
+    const peer = (await api.discover(control()))[0]!
+    state.peers.set(id, { ...blank, createdAt: 12, updatedAt: 12 })
+    assert.deepEqual(await api.discover(control()), [peer])
+    assert.ok(calls.every((c) => c.method !== 'thread/turns/list'))
+    assert.ok(!JSON.stringify(peer).includes(blank.path))
+    state.headersError = noTurns(id)
+    state.delayed = 1
+    state.existing = []
+    state.result = (cid) => [answered(cid)]
+    const progress: string[] = []
+    assert.deepEqual(await api.send(peer, q, control(), (phase) => progress.push(phase)), {
+      phase: 'reply',
+      text: 'MATCHED',
+    })
+    assert.deepEqual(progress, ['sent'])
+    assert.equal(attempts().length, 1)
+  },
+)
+
+test('live Codex rejects stale first-turn pins and unrelated history failures', unix, async (t) => {
+  const { api, peer, state, attempts } = await fixture(t)
+  state.headersError = noTurns(id)
+  assert.equal((await api.send(peer, q, control(), () => assert.fail())).phase, 'rejected')
+  state.peers.set(id, blank)
+  const target = (await api.discover(control()))[0]!
+  const send = () => api.send(target, q, control(), () => assert.fail())
+  for (const changed of [
+    { path: '/new' + blank.path },
+    { path: null },
+    { sessionId: randomUUID() },
+    { preview: 'someone started the thread' },
+    { canAcceptDirectInput: false },
+  ]) {
+    state.peers.set(id, { ...blank, ...changed })
+    assert.equal((await send()).phase, 'rejected')
+  }
+  state.peers.set(id, blank)
+  for (const err of [noTurns(randomUUID()), 'history unavailable', '']) {
+    state.headersError = err
+    assert.equal((await send()).phase, 'rejected')
+  }
+  assert.equal(attempts().length, 0)
 })
 
 test(

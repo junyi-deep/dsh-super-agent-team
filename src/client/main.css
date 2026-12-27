@@ -1208,6 +1208,17 @@
   }
 }
 
+/* DSH's panel probe matches every ancestor conversation. The board must
+   not reserve another gutter for the embedded transcript's panel, even
+   while its transcript stays mounted after collapsing. */
+[data-conversation-content][data-conversation-variant='main']:has(.sat-native [data-session-panel-reserve]) {
+  --dsh-chat-end-reserve: 0px;
+}
+/* The embedded transcript cannot borrow room from the main conversation.
+   Let DSH dock in its actual gutter or open the native overlay on demand. */
+.sat-split .sat-native .sat-transcript [data-session-panel-probe] {
+  --dsh-session-panel-reserve-room: 0px;
+}
 /* Sibling of the graph, so no .sat button or typography rules reach Chat. */
 .sat-split {
   /* Capture the main conversation's live widths before the embedded

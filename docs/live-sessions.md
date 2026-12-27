@@ -13,6 +13,7 @@
 - 仅限 DSH 所有者。发现范围是运行 DSH 核心的本机用户，跨项目可见。使用内核自己的默认目录或当前进程继承的配置目录。已绑定到当前 DSH 的原生 ID 不出现在这个分组。
 - **Claude Code** 通过 [agents --json](https://code.claude.com/docs/en/agent-view#list-sessions-as-json) 和当前用户的会话注册信息确认进程。向[本地收件通道](https://code.claude.com/docs/en/cross-session-messaging#the-sessions-inbox-socket)发一条普通同伴消息，附加使用 SendMessage 回信的说明。每条消息使用独立的临时回信地址，核对来源和目标。只有实际回信才显示「已回复」。收件策略、是否启用 SendMessage 和模型选择都可能影响回信。仅在原终端打印的内容不会被转发。收件帧基于当前 peer 协议，可能随版本变化。
 - **Codex** 通过现有 [App Server](https://developers.openai.com/codex/app-server/) 本地控制套接字查找已载入、可接收直接输入的主线程。通过 thread/queue/add 投递，在新的已完成回合中核对唯一消息标识、正文和最终回答。忙碌时排队，不插话、不接管写锁。未对共享服务开放的桌面会话、独立 stdio、--no-daemon 及远程会话不列出。已载入表示服务仍持有线程，不保证终端窗口位于前台。
+- **刚启动的 Codex 终端** 还没有聊天记录时，可以按目录名或 ID 尾号查找并直接发送第一条消息。终端收到首条消息后可能自动生成标题，后续仍可按原 ID 查找。如果选择收件人后有人先在终端发起了对话，请重新选择，确认目标后再发送。
 - 本版适配 macOS、Linux 的 Unix 套接字。macOS 实测版本为 Claude Code 2.1.351 和 Codex CLI 0.178.0。未覆盖 Windows 命名管道。套接字不可用、权限不符或缺少必要的协议字段时，隐藏对应目标。
 
 ## 收件与恢复
