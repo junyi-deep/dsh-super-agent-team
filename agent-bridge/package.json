@@ -1,0 +1,89 @@
+{
+  "name": "dsh-agent-bridge",
+  "version": "0.1.0",
+  "description": "Claude Code, Codex, OpenCode and Pi in native DeepSeek Harness sessions",
+  "license": "MIT",
+  "type": "module",
+  "repository": "github:junyi-deep/dsh-super-agent-team",
+  "engines": {
+    "node": "^24.22.3 || >=26.13.1",
+    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "exports": {
+    ".": "./lib/host/bridge.js",
+    "./client": "./lib/client.js",
+    "./icon": "./icon.svg",
+    "./package.json": "./package.json",
+    "./acp": "./lib/host/acp.js",
+    "./legacy-preset": "./lib/host/legacy-preset.js"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "icon.svg",
+    "README.md",
+    "LICENSE",
+    "NOTICE",
+    "docs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-primitives",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-settings-controller",
+        "@deepseek-ai/dsh-client-ui-model-selection",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-input-trigger",
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-remote-access",
+        "@deepseek-ai/dsh-api-session-controller",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-session-status",
+        "@deepseek-ai/dsh-client-ui-sidebar-right"
+      ],
+      "external": [
+        "@deepseek-ai/dsh-client-ui-primitives/client",
+        "@deepseek-ai/dsh-api-gateway/client",
+        "@deepseek-ai/dsh-api-session-controller/client"
+      ]
+    }
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.13.2",
+    "@modelcontextprotocol/client": "2.5.0",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.5.0",
+    "pi-acp": "0.0.36",
+    "undici": "8.12.4",
+    "yaml": "2.9.1",
+    "zod": "4.6.6"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.2.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <0.4.0-0"
+  },
+  "keywords": [
+    "dsh-plugin",
+    "agent-bridge",
+    "acp"
+  ],
+  "imports": {
+    "#sat-acp": "./lib/acp/lib/index.js",
+    "#sat-acp-typert": "./lib/acp/lib/typert.host.js",
+    "#sat-acp-legacy": "./lib/acp/lib/host/composition/legacy-preset-entry.js"
+  }
+}

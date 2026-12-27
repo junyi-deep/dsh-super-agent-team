@@ -1,0 +1,193 @@
+var __addDisposableResource = (this && this.__addDisposableResource) || function (env, value, async) {
+    if (value !== null && value !== void 0) {
+        if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
+        var dispose, inner;
+        if (async) {
+            if (!Symbol.asyncDispose) throw new TypeError("Symbol.asyncDispose is not defined.");
+            dispose = value[Symbol.asyncDispose];
+        }
+        if (dispose === void 0) {
+            if (!Symbol.dispose) throw new TypeError("Symbol.dispose is not defined.");
+            dispose = value[Symbol.dispose];
+            if (async) inner = dispose;
+        }
+        if (typeof dispose !== "function") throw new TypeError("Object not disposable.");
+        if (inner) dispose = function() { try { inner.call(this); } catch (e) { return Promise.reject(e); } };
+        env.stack.push({ value: value, dispose: dispose, async: async });
+    }
+    else if (async) {
+        env.stack.push({ async: true });
+    }
+    return value;
+};
+var __disposeResources = (this && this.__disposeResources) || (function (SuppressedError) {
+    return function (env) {
+        function fail(e) {
+            env.error = env.hasError ? new SuppressedError(e, env.error, "An error was suppressed during disposal.") : e;
+            env.hasError = true;
+        }
+        var r, s = 0;
+        function next() {
+            while (r = env.stack.pop()) {
+                try {
+                    if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
+                    if (r.dispose) {
+                        var result = r.dispose.call(r.value);
+                        if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) { fail(e); return next(); });
+                    }
+                    else s |= 1;
+                }
+                catch (e) {
+                    fail(e);
+                }
+            }
+            if (s === 1) return env.hasError ? Promise.reject(env.error) : Promise.resolve();
+            if (env.hasError) throw env.error;
+        }
+        return next();
+    };
+})(typeof SuppressedError === "function" ? SuppressedError : function (error, suppressed, message) {
+    var e = new Error(message);
+    return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+});
+import { currentProjections } from "../composition/current-projections.js";
+import { symbols } from '@deepseek-ai/cordis';
+import { HarnessError } from '@deepseek-ai/dsh-llm';
+import { SessionQueryError } from '@deepseek-ai/dsh-session-query';
+/** A local descriptor is required in addition to the runtime's tree ownership. */
+export function localSubagentIdentity(ctx, agent) {
+    return readMemberIdentity(ctx, agent)?.identity;
+}
+/** A missing snapshot must not be treated as proof that a member is unmanaged. */
+export function readMemberIdentity(ctx, agent) {
+    if (agent.session.header.origin !== 'subagent')
+        return { identity: undefined };
+    const view = currentProjections(ctx.get('sessionProjections', false), agent.session, ['subagent', 'acpExecution']);
+    if (!view)
+        return undefined;
+    const identity = view.subagent;
+    return {
+        identity: view.acpExecution?.externalSubagent !== true && identity != null && agent.session.isOwnSeq(identity.seq)
+            ? identity
+            : undefined,
+    };
+}
+// Cordis returns a new caller-traced proxy on each service lookup. Compare the
+// underlying service identity while invoking methods through the traced value.
+function serviceIdentity(service) {
+    return service === undefined ? undefined : (Reflect.get(service, symbols.original) ?? service);
+}
+/** Capture the native owner, retaining exact instances across asynchronous reads. */
+export function captureSubagentTree(ctx, agent) {
+    const agents = ctx.get('agents', false);
+    const subagents = ctx.get('subagents', false);
+    if (agents === undefined || subagents === undefined || agents.get(agent.id) !== agent)
+        return undefined;
+    let root;
+    try {
+        root = subagents.rootOf(agent);
+    }
+    catch {
+        return undefined;
+    }
+    const current = () => {
+        if (serviceIdentity(ctx.get('agents', false)) !== serviceIdentity(agents) ||
+            serviceIdentity(ctx.get('subagents', false)) !== serviceIdentity(subagents) ||
+            agents.get(agent.id) !== agent ||
+            agents.get(root.id) !== root)
+            return false;
+        try {
+            return subagents.rootOf(agent) === root && subagents.rootOf(root) === root;
+        }
+        catch {
+            return false;
+        }
+    };
+    if (!current())
+        return undefined;
+    return {
+        root,
+        current,
+        names: () => subagents.namesOf(agent),
+        async descendants(signal) {
+            const rows = await subagents.listDescendants(root.id, signal);
+            if (!current())
+                throw new HarnessError('The subagent tree changed while loading its members.', 'ACP_SUBAGENT_OWNER_CHANGED');
+            return rows;
+        },
+    };
+}
+/** A retained native observation can identify a dormant root without activating it. */
+export async function observeDormantSubagentRoot(ctx, id) {
+    const agents = ctx.get('agents', false);
+    const subagents = ctx.get('subagents', false);
+    const query = ctx.get('sessionQuery', false);
+    if (agents === undefined || subagents === undefined || query === undefined)
+        throw new Error('ACP_TEAM_LEAD_UNAVAILABLE');
+    const current = () => serviceIdentity(ctx.get('agents', false)) === serviceIdentity(agents) &&
+        serviceIdentity(ctx.get('subagents', false)) === serviceIdentity(subagents) &&
+        serviceIdentity(ctx.get('sessionQuery', false)) === serviceIdentity(query) &&
+        agents.get(id) === undefined;
+    const assertCurrent = () => {
+        if (!current())
+            throw new HarnessError('The subagent tree changed while loading its members.', 'ACP_SUBAGENT_OWNER_CHANGED');
+    };
+    try {
+        const env_1 = { stack: [], error: void 0, hasError: false };
+        try {
+            const observation = __addDisposableResource(env_1, await query.observeSession(id), false);
+            assertCurrent();
+            const values = observation.projections?.values;
+            if (values?.subagent === undefined || values.subagentCatalog === undefined)
+                throw new Error('ACP_TEAM_LEAD_UNAVAILABLE');
+            const identity = values.subagent;
+            if (observation.header.id !== id ||
+                observation.header.origin === 'subagent' ||
+                (identity !== null && identity.seq >= observation.inheritedEventCount && identity.seq <= observation.cursor) ||
+                values.acpExecution?.externalSubagent === true ||
+                values.subagentCatalog.length === 0)
+                return undefined;
+        }
+        catch (e_1) {
+            env_1.error = e_1;
+            env_1.hasError = true;
+        }
+        finally {
+            __disposeResources(env_1);
+        }
+    }
+    catch (error) {
+        if (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND')
+            return undefined;
+        throw error;
+    }
+    return {
+        root: undefined,
+        current,
+        async descendants() {
+            const rows = await subagents.listDescendants(id);
+            assertCurrent();
+            return rows;
+        },
+    };
+}
+/** Index one native catalog cut. Its paths supply addresses, never runtime authority. */
+export function subagentPaths(root, rows) {
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    return (id) => {
+        const path = [];
+        const seen = new Set();
+        for (let current = id; current !== root;) {
+            if (seen.has(current))
+                return undefined;
+            seen.add(current);
+            const row = byId.get(current);
+            if (row === undefined || row.kind !== 'child' || row.mode === 'external')
+                return undefined;
+            path.unshift({ sessionId: row.id, name: ('name' in row ? row.name : undefined) ?? row.label ?? row.id });
+            current = row.parentId;
+        }
+        return path.length === 0 ? undefined : path;
+    };
+}
+//# sourceMappingURL=tree.js.map
