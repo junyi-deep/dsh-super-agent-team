@@ -1,6 +1,6 @@
 {
   "name": "dsh-super-agent-team",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "description": "Team coordination, task planning and cross-workspace collaboration in DeepSeek Harness",
   "license": "MIT",
   "type": "module",
