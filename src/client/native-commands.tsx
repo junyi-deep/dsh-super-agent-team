@@ -5,7 +5,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@zaimokuza/dsh-acp-adapter/remote'
-import type { TeamRemote } from '../shared/remote.ts'
+import type { BridgeRemote } from '../shared/bridge-remote.ts'
 import { engine } from '../shared/schema.ts'
 import { commandToken, nativeSpelling, parseToken } from '../shared/native-command.ts'
 import { kernelName } from './kernels.ts'
@@ -15,7 +15,7 @@ import { directoryFor, searchCommands, type NativeEntry } from './native-directo
 const refused = (text: string) => ({ kind: 'error' as const, text })
 const changed = '会话或内核已切换，请删除命令标签并重新选择。'
 
-export function installNativeCommands(ctx: Context, remote: TeamRemote) {
+export function installNativeCommands(ctx: Context, remote: BridgeRemote) {
   ctx.inject(['inputTriggers', 'modelDirectories', 'remote.dshAcp', 'locale'], (scope) => {
     const sessions = scope.sessions as unknown as ISessions
     const acp = scope.remote.dshAcp

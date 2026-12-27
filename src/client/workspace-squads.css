@@ -1,0 +1,102 @@
+.sat-squads-trigger {
+  display: inline-flex;
+  flex: none;
+}
+.sat-squads-trigger > button {
+  display: grid;
+  place-content: center;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  appearance: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: var(--dsw-radius-md, 8px);
+  color: inherit;
+  cursor: pointer;
+}
+.sat-squads-trigger > button:is(:hover, :focus-visible, [aria-expanded='true']) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sat.sat-squads {
+  position: fixed;
+  z-index: 1090;
+  width: min(360px, 100vw - 20px);
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  box-shadow: var(--dsw-elevation-prominent, 0 6px 30px color-mix(in srgb, var(--ink) 12%, transparent));
+  font-size: 13px;
+  scroll-padding: 0;
+}
+.sat-squads > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: 8px;
+}
+.sat-squads > header > span,
+.sat-squads .sat-squad-open > span {
+  flex: 1;
+  min-width: 0;
+}
+.sat-squads > header > span,
+.sat-squads .sat-squad-open :is(strong, small) {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.sat-squads > header > span,
+.sat-squads .sat-squad-open small,
+.sat-squads-empty {
+  color: var(--sub);
+  font-weight: 400;
+  font-size: 12px;
+}
+.sat-squads > header > .sat-icon {
+  min-height: 26px;
+  width: 26px;
+  padding: 0;
+  border: 0;
+}
+.sat-squads > input[type='search'] {
+  padding: 5px 8px;
+}
+.sat-squads-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.sat-squads-item + .sat-squads-item {
+  margin-top: 2px;
+}
+.sat-squads button.sat-squad-open {
+  width: 100%;
+  text-align: left;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 0;
+}
+.sat-squads button.sat-squad-open:focus-visible {
+  outline-offset: -2px;
+}
+.sat-squads .sat-squad-open > small[data-attention='true'] {
+  color: var(--pending);
+  font-weight: 560;
+}
+.sat-squads button.sat-squad-open[aria-disabled='true'] {
+  color: var(--sub);
+  cursor: default;
+  background: transparent;
+}
+.sat-squads-empty {
+  display: grid;
+  gap: 10px;
+  justify-items: center;
+  padding: 16px 8px;
+}

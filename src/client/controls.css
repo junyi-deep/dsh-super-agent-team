@@ -1,0 +1,493 @@
+/* Scope component roles locally. The active DSH theme owns all colors. */
+.sat:not(.sat-home),
+.sat-frame {
+  --panel: var(--dsw-alias-bg-base, Canvas);
+  --canvas: var(--dsw-alias-bg-layer-1, var(--panel));
+  --hover: var(--dsw-alias-interactive-bg-hover, color-mix(in srgb, var(--ink) 6%, transparent));
+  --ink: var(--dsw-alias-label-primary, CanvasText);
+  --sub: var(--dsw-alias-label-secondary, color-mix(in srgb, var(--ink) 72%, var(--panel)));
+  --edge: var(--dsw-alias-border-l2, color-mix(in srgb, var(--ink) 13%, transparent));
+  --control: var(--dsw-alias-border-l3, var(--edge));
+  --accent: var(--dsw-alias-button-primary-fill, var(--ink));
+  --soft: var(--dsw-alias-interactive-bg-active, var(--hover));
+  --on: var(--dsw-alias-label-primary-foreground, var(--panel));
+  --danger: var(--dsw-alias-state-error-primary, var(--ink));
+  --danger-soft: var(--dsw-alias-interactive-bg-hover-danger, var(--hover));
+  --pending: var(--dsw-alias-state-warn-label, var(--sub));
+  --ease: cubic-bezier(0.2, 0.75, 0.25, 1);
+  --fast: 120ms var(--ease);
+  --base: 180ms var(--ease);
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container: sat / inline-size;
+  color: var(--ink);
+  background: var(--panel);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  scroll-padding-block: 72px 148px;
+}
+.sat-frame,
+.sat,
+.sat * {
+  box-sizing: border-box;
+}
+.sat :is(button, input, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  font: inherit;
+  line-height: 1.4;
+  color: inherit;
+  background: var(--panel);
+  border: 1px solid var(--control);
+  padding: 9px 12px;
+  border-radius: var(--dsw-radius-md, 10px);
+  transition:
+    color var(--fast),
+    background-color var(--fast),
+    border-color var(--fast),
+    transform var(--fast),
+    box-shadow var(--fast);
+}
+.sat :is(button, summary, .sat-check) {
+  cursor: pointer;
+}
+.sat :is(input, textarea):disabled {
+  background: var(--canvas);
+}
+.sat :disabled {
+  cursor: default;
+  opacity: 0.58;
+}
+.sat button {
+  font-size: 13px;
+  font-weight: 520;
+  min-height: 34px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--edge);
+  border-radius: var(--dsw-radius-md, 10px);
+  padding: 6px 13px;
+  overflow-wrap: anywhere;
+}
+.sat :is(button, summary):not(:disabled):hover {
+  background-color: var(--hover);
+}
+.sat button:not(:disabled):active {
+  transform: translateY(1px);
+}
+.sat button.main {
+  background: var(--accent);
+  color: var(--on);
+  border-color: transparent;
+  padding-inline: 16px;
+}
+.sat button.main:enabled:hover {
+  background: var(--dsw-alias-button-primary-hover, var(--accent));
+}
+.sat button.danger {
+  color: var(--danger);
+  border-color: transparent;
+}
+.sat button.danger:enabled:hover,
+.sat button.main.danger {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+.sat :is(button, summary, textarea, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.sat button.link {
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 8px;
+  font-size: 14px;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 580;
+}
+.sat :is(.sat-glyph, svg) {
+  flex-shrink: 0;
+}
+.sat :is(h2, h3, p, pre, fieldset) {
+  margin: 0;
+}
+.sat .sat-choice {
+  max-width: 100%;
+  min-width: 0;
+}
+.sat button.sat-trigger {
+  width: 100%;
+  gap: 12px;
+  padding: 9px 12px;
+  border-color: var(--control);
+  justify-content: space-between;
+  text-align: start;
+}
+.sat .sat-plan-label,
+.sat .sat-trigger > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat .sat-trigger svg {
+  color: var(--sub);
+  transition: transform var(--fast);
+}
+.sat .sat-trigger[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.sat button.sat-trigger[aria-expanded='true'] {
+  background: var(--hover);
+}
+.sat h3 {
+  font-size: 16px;
+  font-weight: 630;
+  margin: 26px 0 12px;
+}
+.sat :is(p, pre) {
+  margin-block: 8px;
+  white-space: pre-wrap;
+  color: var(--sub);
+  overflow-wrap: anywhere;
+}
+.sat pre {
+  padding: 14px;
+  max-height: 300px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-md, 10px);
+  font:
+    13px/1.6 ui-monospace,
+    monospace;
+  background: var(--canvas);
+  color: var(--ink);
+}
+.sat small {
+  display: block;
+  font-size: 12px;
+  color: var(--sub);
+}
+.sat b {
+  font-weight: 550;
+  color: var(--sub);
+  font-size: 12px;
+}
+.sat label {
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 530;
+  align-content: start;
+}
+.sat label :is(input, .sat-trigger, textarea) {
+  font-size: 14px;
+  font-weight: 400;
+  width: 100%;
+}
+@keyframes sat-show {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (pointer: coarse) {
+  .sat button,
+  .sat label.sat-check,
+  .sat summary {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sat *,
+  .sat *::before,
+  .sat *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@keyframes sat-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.sat-agent-choice {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 2px 8px;
+  min-width: 16px;
+  max-width: min(260px, 61vw);
+  text-align: left;
+}
+.sat-agent-choice > svg {
+  grid-row: 1 / -1;
+}
+.sat-agent-choice > :is(span, small) {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat-agent-choice > small {
+  grid-column: 2;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--dsw-alias-label-secondary);
+}
+.sat .sat-trigger > .am-agent-icon {
+  flex: none;
+}
+.sat-choice-hint {
+  position: fixed;
+  z-index: 2147483646;
+  pointer-events: none;
+  max-width: min(300px, calc(100vw - 16px));
+  overflow-wrap: anywhere;
+  background: var(--dsw-alias-label-primary, CanvasText);
+  color: var(--dsw-alias-bg-base, Canvas);
+  border-radius: 7px;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.sat-agent-choice:has(small) > svg {
+  grid-row: 1 / span 2;
+}
+.sat-agent-choice:not(:has(span)):has(small) > small {
+  grid-row: 1 / span 2;
+  font-size: 12px;
+}
+.sat-agent-choice[data-expanded] {
+  width: min(260px, 61vw);
+  grid-template-columns: 16px minmax(0, max-content) minmax(0, 1fr) max-content 14px;
+  gap: 6px;
+}
+.sat-agent-choice .sat-group-name {
+  font-weight: 550;
+}
+.sat-agent-choice :is(.sat-group-value, .sat-group-count) {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.sat-agent-choice[data-expanded] > .sat-glyph {
+  grid-column: 5;
+  width: 14px;
+  transform: rotate(-90deg);
+}
+.sat-agent-choice[data-expanded='true'] > .sat-glyph {
+  transform: none;
+}
+.sat-agent-choice > .sat-model-name {
+  grid-column: 2;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-agent-choice[data-expanded] > .sat-glyph {
+    transition: transform 140ms ease;
+  }
+}
+/* The global panel occupies the same column as a DSH conversation. */
+.sat-frame[hidden],
+.sat-frame > [role='tabpanel'][hidden] {
+  display: none;
+}
+.sat-frame:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  width: 100%;
+  font-size: 13px;
+}
+.sat-sidebar-tip {
+  position: fixed;
+  pointer-events: none;
+  transform: translateY(-50%);
+  z-index: 999;
+  font-size: 12px;
+  color: var(--dsw-alias-bg-base, Canvas);
+  background: var(--dsw-alias-label-primary, CanvasText);
+  padding: 5px 9px;
+  border-radius: 7px;
+}
+.sat-home-head {
+  position: relative;
+  min-height: 51px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-home h1 {
+  position: absolute;
+  inset-inline-start: 22px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1;
+  font-weight: 600;
+}
+.sat-home [role='tablist'] {
+  display: flex;
+  border-radius: 10px;
+  padding: 3px;
+  background: var(--hover);
+}
+.sat-home button[role='tab'] {
+  border: none;
+  background: transparent;
+  color: var(--sub);
+  font-weight: 520;
+  border-radius: 8px;
+  padding: 4px 16px;
+  min-height: 26px;
+}
+.sat-home button[role='tab'][aria-selected='true'] {
+  color: var(--ink);
+  background: var(--panel);
+  box-shadow: 0 1px 4px color-mix(in srgb, var(--ink) 12%, transparent);
+}
+.sat-frame > [role='tabpanel'] {
+  overflow: auto;
+  flex: 1;
+  overscroll-behavior: contain;
+  outline-offset: -3px;
+}
+.sat-home :is(.sat-settings, .sat-dashboard),
+.sat-home.sat-dashboard {
+  max-width: 880px;
+  padding: 0 clamp(14px, 4cqi, 40px) 60px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.sat-home :is(.sat-home-actions, .sat-home-section, .sat-home-search, .sat-home-row, .sat-health-heading) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sat-home-search {
+  min-width: 0;
+  flex: 1;
+  padding-inline: 11px 4px;
+  border-radius: 11px;
+  border: 1px solid var(--edge);
+  color: var(--sub);
+}
+.sat-home-search:focus-within {
+  border-color: var(--accent);
+}
+.sat-home .sat-home-search input {
+  flex: 1;
+  background: transparent;
+  border: none;
+  color: var(--ink);
+  padding: 7px 0;
+  outline: none;
+}
+.sat-home .sat-icon {
+  padding: 0;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  border: none;
+  color: var(--sub);
+  background: transparent;
+  flex-shrink: 0;
+}
+.sat-home svg {
+  flex-shrink: 0;
+}
+.sat-home .sat-home-section,
+.sat-home .sat-health-heading {
+  justify-content: space-between;
+  min-height: 34px;
+  margin: 16px 0 5px;
+}
+.sat-home :is(h2, h3) {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0;
+}
+.sat-home h2 span {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 450;
+  color: var(--sub);
+}
+.sat-home .sat-row-content {
+  flex: 1;
+  text-align: start;
+  border: none;
+  padding: 8px;
+  justify-content: flex-start;
+  gap: 12px;
+  min-height: 55px;
+  background: transparent;
+}
+.sat-home .sat-home-copy {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.sat-home :is(.sat-home-copy strong, .sat-home-copy small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 520;
+}
+.sat-home .sat-home-copy small,
+.sat-home small {
+  color: var(--sub);
+  font-size: 12px;
+  font-weight: 400;
+}
+.sat-home p {
+  color: var(--sub);
+  margin: 6px 0;
+}
+.sat-home .sat-settings > h3 {
+  margin: 22px 0 12px;
+}
+@container sat (max-width: 610px) {
+  .sat-home h1 {
+    display: none;
+  }
+  .sat-home .sat-row-content {
+    gap: 6px;
+    padding-inline: 2px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-frame > [role='tabpanel']:not([hidden]) {
+    animation: sat-show 150ms var(--ease);
+  }
+  .sat-home button[aria-busy='true'] svg,
+  .sat-home-actions[aria-busy='true'] > button:disabled svg {
+    animation: sat-spin 1s linear infinite;
+  }
+  .sat-sidebar-tip {
+    animation: sat-tip-in 100ms ease-out both;
+  }
+
+  @keyframes sat-tip-in {
+    from {
+      opacity: 0;
+    }
+  }
+}
+.sat-home .sat-trigger > span {
+  flex: 1;
+  text-align: start;
+}

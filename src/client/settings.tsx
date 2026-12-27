@@ -6,8 +6,8 @@ import { Choice } from './choice.tsx'
 import { useEffect, useState, useRef, useSyncExternalStore } from 'react'
 import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { TeamRemote, DefaultModel } from '../shared/remote.ts'
-import type { Adapter } from './panel.tsx'
+import type { BridgeRemote, DefaultModel } from '../shared/bridge-remote.ts'
+import type { Adapter } from './kernels.ts'
 import {
   agentModelLabel,
   diagnostics,
@@ -20,7 +20,7 @@ import {
 } from './kernels.ts'
 
 export type SettingsProps = {
-  remote: TeamRemote
+  remote: BridgeRemote
   adapter: () => Adapter | undefined
   subscribe: (listener: () => void) => () => void
   catalog: () => Promise<RemoteResult<ModelCatalog>>

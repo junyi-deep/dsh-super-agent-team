@@ -26,3 +26,24 @@ test('DSH Discover resolves the repository root to a compatible, commit-pinned r
     commits.add(commit)
   }
 })
+
+test('Discover keeps each plugin on its own version history and install path', () => {
+  const read = (path: string) => JSON.parse(readFileSync(new URL('../' + path, import.meta.url), 'utf8'))
+  const url = gitMarketIndexSource(read('package.json').repository.replace(/^github:/, 'https://github.com/'))
+  const index = parseMarketIndex(read('index.json'), url)
+  const pins = new Set<string>()
+  for (const id of ['team', 'agent-bridge']) {
+    const pkg = read('plugins/' + id + '/package.json')
+    const listing = index.plugins.find((p) => p.name === pkg.name)
+    assert.ok(listing?.versions.length)
+    const path = id === 'agent-bridge' ? '&path:/agent-bridge' : ''
+    for (const release of listing.versions) {
+      assert.equal(release.source.type, 'git')
+      const sha = release.source.commit
+      assert.match(sha, /^[a-f0-9]{40}$/)
+      assert.ok(!pins.has(sha))
+      pins.add(sha)
+      assert.equal(marketInstallTarget(pkg.name, release).spec, url + '#' + sha + path)
+    }
+  }
+})

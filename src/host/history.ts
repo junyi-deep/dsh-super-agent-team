@@ -17,13 +17,29 @@ import {
 } from '../shared/history.ts'
 import { digest, reread, scanHistory, sourceKey, type HistoryFile } from './history-files.ts'
 import type { NativeHost } from './runtime.ts'
+import { activeClaude, nativeProfile, transcriptPath, NativeFeed } from './native-feed.ts'
+import { boundNativeIds } from './live.ts'
+import { z } from 'zod'
 
 const record = 'plugin:dsh-super-agent-team/history'
+const original = 'plugin:dsh-agent-bridge/native-history'
+const originalSchema = historySnapshot
+  .pick({ id: true, nativeId: true, workspace: true })
+  .extend({ agent: z.enum(['claude', 'codex']) })
 const notice = 'super-agent-history'
 
 declare module '@deepseek-ai/dsh-session' {
   interface PluginRecordMap {
     [record]: HistorySnapshot
+    [original]: z.infer<typeof originalSchema>
+  }
+}
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    agentBridgeHistory: {
+      verify(sid: string, provider: string, cwd: string, signal?: AbortSignal): Promise<string | undefined>
+      occupied(provider: string, id: string, ownsLiveRuntime: boolean): Promise<boolean>
+    }
   }
 }
 declare module '@deepseek-ai/dsh-llm' {
@@ -33,17 +49,37 @@ declare module '@deepseek-ai/dsh-llm' {
 }
 
 type List = Extract<HistoryRequest, { action: 'list' }>
-type Commit = Extract<HistoryRequest, { action: 'import' }>
+type Commit = Extract<HistoryRequest, { action: 'import' | 'resume' }>
 type Bindings = Map<string, string>
 type Journal = {
   recoverySnapshot(sid: string): Promise<{ dshSessionId: string; provider?: string; acpSessionId?: string }>
 }
 const prefix = 'session-sat-history-'
 const importedId = (id: string) => SessionId(prefix + id.slice(0, 40))
+const resumePrefix = 'session-bridge-native-'
+const resumedId = (id: string) => SessionId(resumePrefix + id.slice(0, 40))
 const fail = (note: string): HistoryResult => ({ kind: 'error', note })
 const stale = () => fail('本机历史已变化，请刷新列表并重新预览')
 const revision = (file: HistoryFile) => digest([file.snapshot, file.title])
 const provider = (file: HistoryFile) => 'acp-' + file.snapshot.agent
+
+export function resumeRecord(session: Session, provider: string, workspace: string) {
+  if (!session.id.startsWith(resumePrefix)) return
+  for (const event of session.snapshotEvents()) {
+    const entry = pluginRecordOf(event)
+    if (entry?.type !== original) continue
+    const data = originalSchema.safeParse(entry.data).data
+    if (
+      data &&
+      data.workspace === workspace &&
+      provider === 'acp-' + data.agent &&
+      data.id === sourceKey(data.agent, data.nativeId) &&
+      session.id === resumedId(data.id)
+    )
+      return data
+    return
+  }
+}
 
 export function pendingHistory(session: Session, currentProvider: string) {
   if (!session.id.startsWith(prefix)) return
@@ -120,13 +156,18 @@ export function historyRows(
 
 export class SessionHistory {
   private cache?: { key: string; expires: number; scan: ReturnType<typeof scanHistory> }
-  private inflight = new Map<string, Promise<HistoryResult>>()
+  private inflight = new Map<string, { key: string; promise: Promise<HistoryResult> }>()
   private bound = new Map<string, string | null>()
   constructor(
     private ctx: Context,
     private host: Pick<NativeHost, 'models' | 'agent' | 'rename'>,
     private home = homedir(),
   ) {
+    ctx.provide?.('agentBridgeHistory', {
+      verify: (sid, provider, cwd, signal) => this.verify(sid, provider, cwd, signal),
+      occupied: async (provider, id, ownsLiveRuntime) =>
+        nativeProfile(ctx, provider) === 'claude' && (await activeClaude(id, this.home, ownsLiveRuntime)),
+    })
     // A DSH session with no ACP binding must start clean. Import a notice on
     // first real input instead of fabricating tool events, a WAL or a session
     // binding. Preserve the first token of native slash commands.
@@ -134,6 +175,19 @@ export class SessionHistory {
       'agent/pre-step',
       async ({ agent, step, modelSelection, signal }, next) => {
         const decision = await next()
+        if (
+          agent.id.startsWith(resumePrefix) &&
+          decision.kind === 'enter' &&
+          !agent.session.requestHeader()
+        ) {
+          const space = this.workspaces().find((w) => w.sessionIds.includes(agent.id))
+          if (
+            !space ||
+            !resumeRecord(agent.session, modelSelection.provider, space.id) ||
+            !nativeProfile(ctx, modelSelection.provider)
+          )
+            throw Error('请使用原内核和原工作区继续此会话。')
+        }
         if (!agent.id.startsWith(prefix) || step !== 1 || decision.kind !== 'enter' || signal.aborted)
           return decision
         const accepted = decision.messages.some((m) => {
@@ -159,14 +213,53 @@ export class SessionHistory {
     return this.ctx.workspaceRegistry.list().filter((w) => !!w.path)
   }
 
-  // Prefer an already bound ACP/DSH conversation. The adapter's restore/load
-  // operations apply to its own bindings and do not adopt external identities.
+  private async available(kernel: 'claude' | 'codex', id: string) {
+    const path = (this.ctx as unknown as { get(key: string): ((dir: string) => string) | undefined }).get(
+      'dshHomePath',
+    )
+    if (!path || (await boundNativeIds(path('dsh-acp'))).has(id)) return false
+    return kernel !== 'claude' || !(await activeClaude(id, this.home))
+  }
+
+  // Called by the bundled adapter, after its normal admission checks and
+  // only when it has no binding at all. A moved session, redirected profile
+  // or active writer must never cause a fallback to session/new.
+  private async verify(sid: string, provider: string, cwd: string, signal?: AbortSignal) {
+    const kernel = nativeProfile(this.ctx, provider)
+    if (!kernel || !sid.startsWith(resumePrefix) || signal?.aborted) return
+    const agent = this.ctx.agents.get(SessionId(sid))
+    const current = () =>
+      this.workspaces().find(
+        (w) =>
+          resolve(w.path) === resolve(cwd) &&
+          w.sessionIds.includes(SessionId(sid)) &&
+          !this.ctx.workspaceRegistry.archivedSessionIds.includes(SessionId(sid)),
+      )
+    const work = current()
+    if (!agent || !work || agent.session.header.origin === 'subagent') return
+    const source = resumeRecord(agent.session, provider, work.id)
+    if (!source || source.agent !== kernel) return
+    const id = source.nativeId
+    if (!(await new NativeFeed(this.home).read({ kernel, cwd, id })) || !(await this.available(kernel, id)))
+      return
+    if (
+      !signal?.aborted &&
+      current()?.id === work.id &&
+      this.ctx.agents.get(SessionId(sid)) === agent &&
+      nativeProfile(this.ctx, provider) === kernel
+    )
+      return id
+  }
+
+  // A native intent already exists before its first outbound prompt. Include
+  // both pending and committed bindings to keep repeated opens idempotent.
   private async bindings(files: Iterable<HistoryFile>, useCache = false) {
     const keys = new Map<string, HistorySnapshot>()
     const created = new Map<string, string>()
     for (const { snapshot: s } of files) {
       keys.set(s.id, s)
       created.set(importedId(s.id), s.id)
+      created.set(resumedId(s.id), s.id)
     }
     const attached = this.workspaces().flatMap((w) => w.sessionIds.map((sid) => ({ wid: w.id, sid })))
     const result: Bindings = new Map()
@@ -220,18 +313,37 @@ export class SessionHistory {
     if (!work) return stale()
     const fresh = await reread(file, new Map([[resolve(work.path), workspace]]))
     if (!fresh || revision(fresh) !== request.revision) return stale()
+    const resume = request.action === 'resume'
+    if (resume) {
+      const kernel = nativeProfile(this.ctx, selected.provider)
+      const source = fresh.snapshot.nativeId
+      if (!kernel || (await transcriptPath({ kernel, cwd: work.path, id: source }, this.home)) !== file.path)
+        return fail('当前内核或历史路径不支持原生续接')
+      if (!(await this.available(kernel, source)))
+        return fail('会话已绑定或仍由其他客户端占用。请先关闭原会话，或通过 @ 联系它。')
+    }
     if (!this.workspaces().some((w) => w.id === workspace && w.path === work.path)) return stale()
-    const sid = importedId(id)
+    const sid = resume ? resumedId(id) : importedId(id)
     const created = await this.ctx.sessionController.create({ sessionId: sid, workspaceId: work.id })
     if (created.sessionId !== sid) return fail('宿主返回了不同的会话，请刷新后重试')
     const agent = await this.host.agent(sid)
     if (
       agent.session.requestHeader() ||
-      agent.session.snapshotEvents().some((e) => pluginRecordOf(e)?.type === record)
+      agent.session.snapshotEvents().some((e) => {
+        const type = pluginRecordOf(e)?.type
+        return type === record || type === original
+      })
     )
       return this.existing(sid, workspace)
     agent.model.select(selected)
-    appendPluginRecord(agent.session, record, historySnapshot.parse(fresh.snapshot))
+    if (resume) {
+      const { id, agent: kernel, nativeId, workspace } = fresh.snapshot
+      appendPluginRecord(
+        agent.session,
+        original,
+        originalSchema.parse({ id, agent: kernel, nativeId, workspace }),
+      )
+    } else appendPluginRecord(agent.session, record, historySnapshot.parse(fresh.snapshot))
     await this.host
       .rename(sid, names[fresh.snapshot.agent] + ' · ' + fresh.title.slice(0, 60))
       .catch(() => undefined)
@@ -280,11 +392,13 @@ export class SessionHistory {
       }
       const file = files.get(request.id)
       if (!file || file.snapshot.workspace !== request.workspace) return stale()
-      if (request.action === 'import') {
+      if (request.action === 'import' || request.action === 'resume') {
+        const key = digest(request)
         const pending = this.inflight.get(request.id)
-        if (pending) return await pending
+        if (pending)
+          return pending.key === key ? await pending.promise : fail('此会话正在打开，请稍后重新预览')
         const task = this.commit(request, file)
-        this.inflight.set(request.id, task)
+        this.inflight.set(request.id, { key, promise: task })
         try {
           return await task
         } finally {
@@ -295,7 +409,23 @@ export class SessionHistory {
       const row = historyRows([file], { action: 'list' }, assigned, archived).rows[0]!
       const models = row.sid ? [] : await this.host.models(provider(file)).catch(() => [])
       if (key !== directoryKey()) return stale()
-      return { kind: 'preview', row, snapshot: file.snapshot, models, revision: revision(file) }
+      const kernel = nativeProfile(this.ctx, provider(file))
+      const cwd = spaces.find((w) => w.id === row.workspace)?.path
+      const native =
+        !row.sid &&
+        kernel &&
+        cwd &&
+        (await transcriptPath({ kernel, cwd, id: file.snapshot.nativeId }, this.home).catch(
+          () => undefined,
+        )) === file.path
+      return {
+        kind: 'preview',
+        row,
+        snapshot: file.snapshot,
+        models,
+        revision: revision(file),
+        ...(native ? { native: true } : {}),
+      }
     } catch {
       return fail(
         request.action === 'import'

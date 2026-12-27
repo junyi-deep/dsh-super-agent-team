@@ -5,8 +5,8 @@ import type {
 } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { probeQueue } from '../shared/probes.ts'
 import { chineseEffortName } from './effort-labels.ts'
-import type { LocalAgent } from '../shared/remote.ts'
-import { engines, names, engine } from '../shared/schema.ts'
+import type { LocalAgent } from '../shared/bridge-remote.ts'
+import { engines, names, engine, type Engine } from '../shared/schema.ts'
 
 export interface Health {
   id: string
@@ -26,6 +26,11 @@ export interface Health {
   }
 }
 
+type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string } }
+export type Adapter = HealthAdapter & {
+  selectBlankSessionModel: (id: string, target: ModelCatalogSelection) => Promise<Reply<void>>
+}
+
 export interface HealthAdapter {
   health(
     request: { recheck: false } | { recheck: true; agentId: string },
@@ -43,7 +48,7 @@ const states = {
 export function kernelName(id: string, name?: string) {
   if (!id.startsWith('acp-')) return name ? 'DSH · ' + name : 'DSH'
   const key = engine(id)
-  return key === 'dsh' ? name || id.slice(4) : names[key]
+  return key === 'external' ? name || id.slice(4) : names[key]
 }
 
 // ACP routing identities delegate selection to the agent. They need not
@@ -220,7 +225,7 @@ export function agentRows(
 }
 
 export function providerOption(
-  provider: { id: string; name: string },
+  provider: { id: string; name: string; engine?: Engine; unavailable?: string },
   groups?: readonly ModelProviderGroup[],
 ) {
   const label = kernelName(provider.id, provider.name)
@@ -228,10 +233,34 @@ export function providerOption(
   return {
     id: provider.id,
     provider: provider.id,
+    engine: provider.engine,
+    disabled: !!provider.unavailable,
     label,
-    detail: models?.length ? models.length + ' 个模型 · ' + models[0]!.name : undefined,
-    caption: provider.id.startsWith('acp-') && engine(provider.id) !== 'dsh' ? '' : provider.name,
+    detail:
+      provider.unavailable || (models?.length ? models.length + ' 个模型 · ' + models[0]!.name : undefined),
+    caption: provider.id.startsWith('acp-') && engine(provider.id) !== 'external' ? '' : provider.name,
   }
+}
+
+// Only localize known descriptions. Never change provider model ids, aliases,
+// technical capability fields or unrecognised provider-defined text.
+const modelCaptions = new Map([
+  ['Our most capable and intuitive model.', '综合能力最强，适合复杂任务'],
+  [
+    'Previous generation model for complex coding and professional work.',
+    '上一代模型，适合复杂编程和专业工作',
+  ],
+  ['Fast, go-to model for coding and everyday work.', '适合日常编程，响应快'],
+  ['Efficient model that excels at visual understanding and computer use.', '擅长图像理解和电脑操作'],
+  ['Previous generation model for coding and everyday work.', '上一代日常编程模型'],
+  ['Legacy model for coding and everyday work.', '早期日常编程模型'],
+  ['Fast and affordable model for easier tasks.', '适合简单任务，响应快、费用低'],
+  ['Legacy fast model for simpler tasks.', '早期快速模型，适合简单任务'],
+])
+function modelCaption(text?: string) {
+  if (!text) return
+  const custom = /^Custom (Opus|Fable|Sonnet|Haiku) model\.?$/i.exec(text)
+  return custom ? '自定义 ' + custom[1] + ' 模型' : (modelCaptions.get(text) ?? text)
 }
 
 export function modelDetail(model: ModelProviderGroup['models'][number]) {
@@ -242,7 +271,7 @@ export function modelDetail(model: ModelProviderGroup['models'][number]) {
     [
       badge,
       levels ? '推理 · ' + levels : model.reasoning ? '推理' : undefined,
-      model.description !== model.name ? model.description : undefined,
+      model.description !== model.name ? modelCaption(model.description) : undefined,
     ]
       .filter(Boolean)
       .join(' · ') || '未声明额外能力'

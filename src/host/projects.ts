@@ -1,6 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import type { State, Team, Catalog } from '../shared/schema.ts'
-import { projectAction, starters, waitingForOwner, type ProjectAction } from '../shared/projects.ts'
+import {
+  looksSensitive,
+  isEligibleSource,
+  projectAction,
+  starters,
+  waitingForOwner,
+  type ProjectAction,
+} from '../shared/projects.ts'
 
 export function assignProject(s: State, t: Team, now = Date.now()) {
   const defaultProject = s.projects?.items.find((p) => p.teams.includes(t.id))
@@ -43,6 +50,12 @@ export function validateProjectGraph(s: State) {
         ? p.items.some((x) => x.id === n.target)
         : teams.has(n.target),
   )
+  // A promoted decision is valid only while its accepted version is current.
+  p.notes = p.notes.filter((n) => {
+    if (!n.source) return true
+    const source = roots.get(n.source.mid)
+    return !!source && isEligibleSource(source.team, source.m, n.scope, n.target, n.source.version)
+  })
   p.links = p.links.filter((l) => roots.has(l.mid))
   if (!p.links.length) return
   const graph = new Map<string, string[]>()
@@ -137,6 +150,66 @@ export function applyProject(s: State, input: ProjectAction, catalog: Catalog) {
       else delete root.m.project
       return
     }
+    case 'recipe': {
+      if (looksSensitive(q.outcome) || looksSensitive(q.name)) throw Error('请先移除可能的敏感配置')
+      const entry = roots.get(q.mid)
+      if (!entry || !isEligibleSource(entry.team, entry.m, 'team', entry.team.id, q.version))
+        throw Error('请从已通过终验的本地需求保存模板')
+      if (s.templates.some((x) => x.name === q.name)) throw Error('模板名称已存在')
+      const { team, m } = entry
+      const used = new Set(team.tasks.filter((a) => a.mission === m.id).map((a) => a.sid))
+      used.add(team.leader)
+      const roles = team.members.filter((x) => used.has(x.sid))
+      if (roles.some((r) => looksSensitive(r.role))) throw Error('请先移除角色名中的敏感配置')
+      if (roles.length !== used.size || roles.length > 12) throw Error('有执行成员已移除，请先核对分工')
+      const leader = roles.findIndex((r) => r.sid === team.leader)
+      if (leader < 0) throw Error('主控已变更')
+      // Copy the role structure only. No native sessions, credentials,
+      // command arguments, permissions, tool results or working directories.
+      s.templates.push({
+        id: randomUUID(),
+        name: q.name,
+        leader,
+        recipe: { code: m.code!, outcome: q.outcome },
+        roles: roles.map((r, i) => ({
+          role: r.role,
+          level: i === leader ? 'manage' : 'work',
+          instructions: (i === leader ? '协调分工并核验' : '交付并说明依据') + '。验收目标为' + q.outcome,
+          provider: '',
+          model: '',
+        })),
+      })
+      return
+    }
+    case 'undoAdoption': {
+      const n = p.notes.find((x) => x.id === q.id)
+      if (!n?.source || n.source.adopted !== q.adopted || n.updated !== q.adopted)
+        throw Error('该建议已被编辑或撤销，请核对最新记忆')
+      p.notes = p.notes.filter((x) => x.id !== q.id)
+      return
+    }
+    case 'adopt': {
+      if (looksSensitive(q.text)) throw Error('请先移除可能的敏感配置')
+      const source = roots.get(q.mid)
+      if (!source || !isEligibleSource(source.team, source.m, q.scope, q.target, q.version))
+        throw Error('来源或验收版本已变化，请重新选择')
+      if (
+        p.notes.some(
+          (n) =>
+            n.scope === q.scope && n.target === q.target && (n.source?.mid === q.mid || n.text === q.text),
+        )
+      )
+        throw Error('当前范围已保存该建议')
+      applyProject(
+        s,
+        { action: 'note', scope: q.scope, target: q.target, text: q.text, revision: q.revision },
+        catalog,
+      )
+      const item = p.notes.at(-1)!
+      item.source = { mid: q.mid, code: source.m.code!, version: q.version, adopted: item.updated }
+      if (q.days) item.expires = item.updated + q.days * 86400000
+      return
+    }
     case 'note': {
       const old = p.notes.find((n) => n.id === q.id)
       if (q.id && (!old || old.scope !== q.scope || old.target !== q.target))
@@ -158,8 +231,13 @@ export function applyProject(s: State, input: ProjectAction, catalog: Catalog) {
         text: q.text,
         updated: Date.now(),
       }
-      if (old) Object.assign(old, updated)
-      else p.notes.push(updated)
+      if (old) {
+        updated.updated = Math.max(old.updated + 1, updated.updated)
+        // An authored revision survives reopening its originating delivery.
+        // Retain the expiry the owner chose, never extend it on edit.
+        delete old.source
+        Object.assign(old, updated)
+      } else p.notes.push(updated)
       return
     }
     case 'forgetNote':
@@ -198,6 +276,7 @@ export function projectContext(s: State, t: Team, mid?: string, planner = false)
   const lines: string[] = []
   if (project) lines.push('项目 · ' + project.name + (project.description ? ' · ' + project.description : ''))
   for (const n of p.notes) {
+    if (n.expires !== undefined && n.expires <= Date.now()) continue
     if (n.scope === 'team' && n.target === t.id) lines.push('团队 · ' + n.text)
     if (n.scope === 'bot' && planner && n.target === t.id) lines.push('主控 · ' + n.text)
     if (n.scope === 'project' && n.target === project?.id) lines.push('项目记忆 · ' + n.text)

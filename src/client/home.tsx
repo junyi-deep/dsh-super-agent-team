@@ -1,28 +1,36 @@
+import { SeatBar, onSeatsChanged } from './seat-bar.tsx'
 import type { RenameSession } from './member.tsx'
-import { RequestDesk, type OpenTeam, type Sheet, type BotViews } from './desk.tsx'
-import { HistoryImport } from './history.tsx'
+import { RequestDesk, type OpenTeam, type BotViews } from './desk.tsx'
+import { Navigation, SidebarTip } from './navigation.tsx'
+import type { BridgeNavigation } from './client-state.ts'
+import type { TeamRemote } from '../shared/remote.ts'
+import type { ModelCatalog } from '@deepseek-ai/dsh-api-settings-controller/types'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { ParallelPanel } from './parallel.tsx'
 import { Workflows } from './workflow.tsx'
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { PanelInfo, UsePanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
-import { createPortal } from 'react-dom'
 import { filterOverview, type Overview } from '../shared/overview.ts'
-import { engine, names, type Engine } from '../shared/schema.ts'
-import { Settings, type SettingsProps } from './settings.tsx'
+import { engine, names } from '../shared/schema.ts'
+import { TeamSettings } from './team-settings.tsx'
 import { agentModelLabel } from './kernels.ts'
 import { Action } from './action.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 import { AgentIcon } from './icons.tsx'
 
 const tools = [
-  { label: '导入历史会话', icon: 'history' },
   { label: '并行方案', icon: 'horizontal' },
   { label: '工作流与队列', icon: '关系' },
 ] as const
 
 export const homeId = 'dsh-super-agent-team'
 export const boardView = 'super-agent-team'
-type Props = SettingsProps & BotViews & {
+type Props = BotViews & {
+  from?: { sid: string }
+  consumed: () => void
+  remote: TeamRemote
+  bridge?: BridgeNavigation
+  catalog: () => Promise<RemoteResult<ModelCatalog>>
   rename: RenameSession
   open: OpenTeam
   startSession: () => void
@@ -48,91 +56,11 @@ export function TeamMark({ size }: { size: number }) {
   )
 }
 
-// DSH unmounts row.leading whenever the row has a status. The trailing slot
-// stays mounted even on hover, so use it only as a row-local anchor. Keep
-// the original status, its accessible labels and other decorations intact.
-export function SidebarAgent({ sessionId, agent }: { sessionId: string; agent: Engine }) {
-  const [cell, setCell] = useState<HTMLSpanElement | null>(null)
-  const locate = useCallback(
-    (anchor: HTMLSpanElement | null) => {
-      if (!anchor) return
-      const row = anchor.closest('[role="treeitem"][data-row-key]')
-      const head =
-        row?.getAttribute('data-row-key') === 'session:' + sessionId && row.firstElementChild
-      setCell(head instanceof HTMLSpanElement && !head.contains(anchor) ? head : null)
-    },
-    [sessionId],
-  )
-  const mark = (
-    <span className="sat-session-agent" role="img" aria-label={names[agent]}>
-      <AgentIcon agent={agent} />
-    </span>
-  )
-  return (
-    <>
-      <span ref={locate} hidden />
-      {cell && createPortal(mark, cell)}
-    </>
-  )
-}
-
-// Sidebar owns the actual button and its click / keyboard behavior. Its compact
-// rail already has a tooltip; on the wide rail anchor one to the same button.
 export function SidebarMark({ size }: { size: number }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const [anchor, setAnchor] = useState<DOMRect>()
-  useEffect(() => {
-    const button = ref.current?.closest('button')
-    if (!button || size !== 16) return
-    const on = () => setAnchor(button.getBoundingClientRect()),
-      off = () => setAnchor(undefined)
-    const focus = () => {
-      if (button.matches(':focus-visible')) on()
-    }
-    const hover = (event: PointerEvent) => {
-      if (event.pointerType !== 'touch') on()
-    }
-    button.addEventListener('click', off)
-    window.addEventListener('resize', off)
-    document.addEventListener('scroll', off, true)
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') off()
-    }
-    button.addEventListener('focus', focus)
-    button.addEventListener('blur', off)
-    button.addEventListener('pointerenter', hover)
-    button.addEventListener('pointerleave', off)
-    button.addEventListener('keydown', key)
-    return () => {
-      button.removeEventListener('click', off)
-      window.removeEventListener('resize', off)
-      document.removeEventListener('scroll', off, true)
-      button.removeEventListener('focus', focus)
-      button.removeEventListener('blur', off)
-      button.removeEventListener('pointerenter', hover)
-      button.removeEventListener('pointerleave', off)
-      button.removeEventListener('keydown', key)
-    }
-  }, [size])
   return (
-    <span ref={ref} style={{ display: 'flex' }}>
+    <SidebarTip size={size} label="打开团队总览与设置">
       <TeamMark size={size} />
-      {size === 16 &&
-        anchor &&
-        createPortal(
-          <span
-            className="sat-sidebar-tip"
-            role="tooltip"
-            style={{
-              top: anchor.top + anchor.height / 2,
-              left: Math.min(anchor.right + 8, window.innerWidth - 180),
-            }}
-          >
-            打开团队总览与内核设置
-          </span>,
-          document.body,
-        )}
-    </span>
+    </SidebarTip>
   )
 }
 
@@ -146,54 +74,17 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
     else launcher.current?.focus()
   }, [tool])
   const [tab, setTab] = useState(0)
-  const [visited, setVisited] = useState(false)
-  const tabs = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!props.from) return
+    setTool(undefined)
+    setTab(0)
+  }, [props.from])
   const id = useId()
-  const select = (i: number) => {
-    setTab(i)
-    if (i === 1) setVisited(true)
-  }
   return (
     <div hidden={!active} className="sat-frame">
-      <header className="sat sat-home sat-home-head">
-        <h1>Agent 团队</h1>
-        <div
-          role="tablist"
-          ref={tabs}
-          aria-label="Agent 团队"
-          onKeyDown={(e) => {
-            const i = (
-              { ArrowLeft: 1 - tab, ArrowRight: 1 - tab, Home: 0, End: 1 } as Record<string, number>
-            )[e.key]
-            if (i === undefined) return
-            e.preventDefault()
-            select(i)
-            tabs.current?.querySelectorAll('button')[i]?.focus()
-          }}
-        >
-          {['总览', '设置'].map((label, i) => (
-            <button
-              key={label}
-              type="button"
-              role="tab"
-              tabIndex={tab === i ? 0 : -1}
-              aria-selected={tab === i}
-              id={id + 'tab' + i}
-              aria-controls={id + i}
-              onClick={() => select(i)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </header>
-      <div
-        role="tabpanel"
-        tabIndex={0}
-        hidden={tab !== 0}
-        id={id + 0}
-        aria-labelledby={id + 'tab0'}
-      >
+      <Navigation title="Agent 团队" labels={['总览', '设置']} tab={tab} select={setTab} id={id} />
+
+      <div role="tabpanel" tabIndex={0} hidden={tab !== 0} id={id + 0} aria-labelledby={id + 'tab0'}>
         <div className="sat-dashboard-holder" hidden={tool !== undefined}>
           <Dashboard
             {...props}
@@ -212,22 +103,15 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
                 {tools[tool]?.label}
               </h2>
             </div>
-            {tool === 0 && <HistoryImport remote={props.remote} open={props.open} />}
-            {tool === 1 && (
-              <ParallelPanel remote={props.remote} open={props.open} catalog={props.catalog} />
-            )}
-            {tool === 2 && <Workflows remote={props.remote} open={props.open} />}
+            {tool === 0 && <ParallelPanel remote={props.remote} open={props.open} catalog={props.catalog} />}
+            {tool === 1 && <Workflows remote={props.remote} open={props.open} />}
           </div>
         )}
       </div>
-      <div
-        role="tabpanel"
-        tabIndex={0}
-        hidden={tab !== 1}
-        id={id + 1}
-        aria-labelledby={id + 'tab1'}
-      >
-        {visited && <div className="sat sat-home"><Settings {...props} /></div>}
+      <div role="tabpanel" tabIndex={0} hidden={tab !== 1} id={id + 1} aria-labelledby={id + 'tab1'}>
+        {tab === 1 && active && (
+          <TeamSettings remote={props.remote} open={props.open} bridge={props.bridge} />
+        )}
       </div>
     </div>
   )
@@ -235,6 +119,7 @@ export function Home({ usePanelInfo, ...props }: Props & { usePanelInfo: UsePane
 
 function Dashboard({
   remote,
+  bridge,
   rename,
   schedules,
   chat,
@@ -242,13 +127,15 @@ function Dashboard({
   open,
   startSession,
   launch,
+  from,
+  consumed,
 }: Props & { active: boolean; launch: (i: number, button: HTMLElement) => void }) {
-  const [sheet, setSheet] = useState<Sheet>()
   const [board, setBoard] = useState<Overview>()
+  const [loadedFrom, ready] = useState<typeof from>()
   const [error, setError] = useState(false)
   const [busy, setBusy] = useState(false)
   const [count, refresh] = useState(0)
-  const [query, setQuery] = useState('')
+  useEffect(() => onSeatsChanged(() => refresh((n) => n + 1)), [])
   const [limit, setLimit] = useState(20)
   const [sessionQuery, findSession] = useState('')
   const [attention, setAttention] = useState(false)
@@ -267,7 +154,10 @@ function Dashboard({
       try {
         const response = await remote.overview({}, controller.signal)
         if (controller.signal.aborted) return
-        if (response.ok) setBoard(response.value)
+        if (response.ok) {
+          setBoard(response.value)
+          ready(from)
+        }
         setError(!response.ok)
       } catch {
         if (!controller.signal.aborted) setError(true)
@@ -287,7 +177,7 @@ function Dashboard({
       controller.abort()
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [active, count, remote])
+  }, [active, count, remote, from])
 
   const { teams, sessions, space, byId } = filterOverview(
     board ?? { sessions: [], workspaces: [], teams: [] },
@@ -329,6 +219,13 @@ function Dashboard({
             />
           )}
         </div>
+        {bridge && (
+          <IconAction
+            name="history"
+            label="在 Agent 内核中导入历史会话"
+            onClick={() => bridge.open('history')}
+          />
+        )}
         {tools.map(({ label, icon }, index) => (
           <IconAction
             key={label}
@@ -360,27 +257,19 @@ function Dashboard({
         </div>
         {sessions.slice(0, limit).map((r) => (
           <div className="sat-home-row" key={r.id}>
-            <Action
-              className="sat-row-content"
-              title={'继续对话 · ' + r.title}
-              onClick={() => open(r.id)}
-            >
-              <AgentIcon agent={engine(r.provider)} />
+            <Action className="sat-row-content" title={'继续对话 · ' + r.title} onClick={() => open(r.id)}>
+              <AgentIcon agent={r.engine ?? engine(r.provider)} />
               <span className="sat-home-copy">
                 <strong>{r.title}</strong>
                 <small>
-                  {space(r.wid)} · {names[engine(r.provider)]}
+                  {space(r.wid)} · {names[r.engine ?? engine(r.provider)]}
                   {r.model &&
                     ' · ' +
                       (agentModelLabel(r.provider, r.model) ??
                         (r.model === 'default' ? '默认模型' : r.model))}
                 </small>
               </span>
-              {!!r.pending ? (
-                <span className="sat-queue">待答复</span>
-              ) : (
-                r.running && <span>运行中</span>
-              )}
+              {!!r.pending ? <span className="sat-queue">待答复</span> : r.running && <span>运行中</span>}
             </Action>
             <IconAction
               name="graph"
@@ -389,9 +278,7 @@ function Dashboard({
             />
           </div>
         ))}
-        {!sessions.length && (
-          <p>{sessionQuery.trim() ? '没有匹配的工作区会话' : '还没有可用的工作区会话'}</p>
-        )}
+        {!sessions.length && <p>{sessionQuery.trim() ? '没有匹配的工作区会话' : '还没有可用的工作区会话'}</p>}
         {sessions.length > limit && (
           <button className="sat-home-more" onClick={() => setLimit(limit + 20)}>
             显示更多会话
@@ -404,9 +291,7 @@ function Dashboard({
     <>
       {error && (
         <div className="sat-home-error" role="alert">
-          {board
-            ? '刷新失败，仍显示上次结果'
-            : '暂时无法读取团队和会话，请检查 DSH 连接或重启核心。'}
+          {board ? '刷新失败，仍显示上次结果' : '暂时无法读取团队和会话，请检查 DSH 连接或重启核心。'}
           <button disabled={busy} onClick={() => refresh((v) => v + 1)}>
             重试
           </button>
@@ -419,6 +304,9 @@ function Dashboard({
     return (
       <div className="sat-dashboard sat-desk-wrap">
         <RequestDesk
+          key={board.desk.ownerKey}
+          from={loadedFrom === from ? from : undefined}
+          consumed={consumed}
           chat={chat}
           schedules={schedules}
           desk={board.desk}
@@ -427,8 +315,6 @@ function Dashboard({
             refresh((v) => v + 1)
           }}
           board={board}
-          query={query}
-          search={setQuery}
           workspace={workspace}
           notice={notice}
           startSession={startSession}
@@ -438,8 +324,6 @@ function Dashboard({
           remote={remote}
           open={open}
           refresh={() => refresh((v) => v + 1)}
-          sheet={sheet}
-          setSheet={setSheet}
         />
       </div>
     )
@@ -485,9 +369,7 @@ function Dashboard({
             {visible.map((t) => {
               const owner = byId.get(t.leader)
               const ready = owner?.wid === t.wid
-              const target = ready
-                ? t.leader
-                : t.members.find((sid) => byId.get(sid)?.wid === t.wid)
+              const target = ready ? t.leader : t.members.find((sid) => byId.get(sid)?.wid === t.wid)
               const status =
                 t.reason ||
                 (t.paused
@@ -534,6 +416,14 @@ function Dashboard({
                     </span>
                     <Glyph name="arrow" />
                   </Action>
+                  {!!t.vacancies?.length && (
+                    <SeatBar
+                      team={t}
+                      sessions={board.sessions}
+                      workspaces={board.workspaces}
+                      remote={remote}
+                    />
+                  )}
                   {ready && (
                     <IconAction
                       name="chat"

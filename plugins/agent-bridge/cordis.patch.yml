@@ -1,18 +1,18 @@
 # Load the pinned adapter through our own entry. A standalone bundle owns its own configuration.
 - insert:
     - id: sat-acp
-      name: dsh-super-agent-team/acp
+      name: dsh-agent-bridge/acp
       disabled: !!js "ctx.get('profileContext')?.startedBundles?.includes('@zaimokuza/dsh-acp-adapter')"
       config: {}
-    - id: super-agent-team
-      name: dsh-super-agent-team
+    - id: agent-bridge
+      name: dsh-agent-bridge
 
 # Adapted from the ACP adapter legacy preset. See NOTICE.
 # Existing sessions refer to this preset by ID and require its original tool composition.
 - insert:
     - id: sat-acp-legacy-presets
       disabled: !!js "ctx.get('profileContext')?.startedBundles?.includes('@zaimokuza/dsh-acp-adapter')"
-      name: dsh-super-agent-team/legacy-preset
+      name: dsh-agent-bridge/legacy-preset
       group: true
       config:
         - id: sat-preset-acp-adapter

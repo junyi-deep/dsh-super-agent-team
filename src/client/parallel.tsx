@@ -13,9 +13,10 @@ import { Choice } from './choice.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 import { AgentIcon } from './icons.tsx'
 import { agentModelLabel, kernelName, modelChoices } from './kernels.ts'
-import type { SettingsProps } from './settings.tsx'
+import type { TeamRemote } from '../shared/remote.ts'
+import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 
-type Props = Pick<SettingsProps, 'remote' | 'catalog'> & { open: (sid: string) => void }
+type Props = { remote: TeamRemote; catalog: () => Promise<RemoteResult<ModelCatalog>>; open: (sid: string) => void }
 type Request = (q: ParallelRequest) => Promise<ParallelResult | undefined>
 type Decision = {
   title: string

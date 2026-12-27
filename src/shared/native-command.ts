@@ -14,8 +14,10 @@ export function parseToken(value: string) {
   if (!match || commandName(match[2]!) !== match[2]) return
   return { provider: match[1]!, name: match[2]! }
 }
-export function nativeSpelling(provider: string, name: string) {
-  return provider === 'acp-codex' && name.startsWith('$') ? name : '/' + name
+export function nativeSpelling(_provider: string, name: string) {
+  // The live ACP catalog owns the spelling. A Codex profile can have any
+  // route id, and commandBlocks verifies this exact token before dispatch.
+  return name.startsWith('$') ? name : '/' + name
 }
 
 export function unwrapCommand(provider: string, text: string) {

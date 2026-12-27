@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { cliCandidates, scanAgents } from '../src/host/local-agents.ts'
+import { cliCandidates, findCli, scanAgents } from '../src/host/local-agents.ts'
 import { isAbsolute, join } from 'node:path'
 import { evaluate } from '@deepseek-ai/cordis-plugin-loader'
 import { test } from 'node:test'
@@ -83,7 +83,7 @@ test('explicit executable paths and native ACP commands pass through untouched',
 })
 
 test('built-in and legacy entries defer to the standalone bundle in either order', () => {
-  const yaml = readFileSync(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
+  const yaml = readFileSync(new URL('../plugins/agent-bridge/cordis.patch.yml', import.meta.url), 'utf8')
   const guards = [...yaml.matchAll(/^      disabled: !!js "(.*)"$/gm)]
   assert.equal(guards.length, 2)
   const team = 'dsh-super-agent-team'
@@ -151,4 +151,54 @@ test('native OpenCode uses the exact configured path even outside PATH', async (
   assert.deepEqual(await scanAgents({ custom: { command: path, env: { PATH: '' } } }), [
     { id: 'custom', cli: 'opencode', found: true, path },
   ])
+})
+
+test(
+  'Pi from the previous private tools directory is a last resort only',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const HOME = await mkdtemp(join(tmpdir(), 'bridge-pi-'))
+    t.after(() => rm(HOME, { recursive: true, force: true }))
+    const folder = join(HOME, '.local/share/dsh-super-agent-team/tools/node_modules/.bin')
+    await mkdir(folder, { recursive: true })
+    const file = join(folder, 'pi')
+    await writeFile(file, 'not executed', { mode: 0o700 })
+    const host = { HOME, PATH: '' }
+    const bridge = { cli: 'pi', variable: 'PI_ACP_PI_COMMAND' }
+    assert.equal(await findCli(bridge, {}, host), file)
+    assert.equal(await findCli(bridge, { PATH: '/no-cli' }, host), undefined)
+    assert.equal(await findCli(bridge, { PI_ACP_PI_COMMAND: '/missing-pi' }, host), undefined)
+    await writeFile(join(HOME, 'pi'), 'not executed', { mode: 0o700 })
+    assert.equal(await findCli(bridge, {}, { ...host, PATH: HOME }), join(HOME, 'pi'))
+  },
+)
+
+test('only structured Codex setup rejections can mark a new prompt unsent, never leaking the backend', async () => {
+  const { codexRestoreIssue, codexRestoreMessage } = await import(
+    new URL('../scripts/acp-recovery.mjs', import.meta.url).href
+  )
+  for (const [reason, keyword] of [
+    ['thread_active_writer', '客户端'],
+    ['model_provider_mismatch', '不一致'],
+    ['model_provider_not_configured', '找不到'],
+    ['model_provider_policy_conflict', '策略'],
+  ]) {
+    const rpc = {
+      code: -32600,
+      data: { reason, details: 'private-provider-error', threadId: 'private-thread' },
+    }
+    const hint = codexRestoreMessage(rpc, 'zh-CN', true)
+    assert.ok(hint.includes(keyword))
+    assert.match(hint, /未发送/)
+    assert.doesNotMatch(hint, /private/)
+    assert.doesNotMatch(codexRestoreMessage(rpc, 'zh', false), /未发送/)
+    assert.match(codexRestoreMessage(rpc, 'en', true), /not sent/)
+    assert.equal(
+      codexRestoreIssue(rpc),
+      reason === 'thread_active_writer' ? 'ACP_CODEX_SESSION_IN_USE' : 'ACP_CODEX_PROVIDER_CHANGED',
+    )
+    assert.equal(codexRestoreIssue({ ...rpc, code: -32603 }), undefined)
+  }
+  for (const data of [null, {}, 'thread_active_writer', { reason: 'toString' }, { reason: 'unknown' }])
+    assert.equal(codexRestoreMessage({ code: -32600, data }, 'zh', true), undefined)
 })

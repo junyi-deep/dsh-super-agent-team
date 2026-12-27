@@ -13,7 +13,7 @@ export function Identity({ id, row, who, open }: People & { id: string; open?: (
   const label = (
     <>
       {r ? (
-        <AgentIcon agent={engine(r.provider)} />
+        <AgentIcon agent={r.engine ?? engine(r.provider)} />
       ) : (
         <Glyph name={id === 'user' ? 'user' : id === 'system' ? '设置' : '成员'} />
       )}
@@ -102,7 +102,7 @@ export function Post({
     return (
       <div className="sat-event">
         <span title={'调度器 · ' + people.who(task.sid)}>
-          {r ? <AgentIcon agent={engine(r.provider)} /> : <Glyph name="设置" />}
+          {r ? <AgentIcon agent={r.engine ?? engine(r.provider)} /> : <Glyph name="设置" />}
         </span>
         {tag}
         <span className="sat-note">{note}</span>

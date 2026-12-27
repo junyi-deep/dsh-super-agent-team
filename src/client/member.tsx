@@ -72,7 +72,7 @@ export function SessionName({
           disabled={r.archived}
           onClick={() => open(r.id)}
         >
-          <AgentIcon agent={engine(r.provider)} />
+          <AgentIcon agent={r.engine ?? engine(r.provider)} />
           <span>{r.title}</span>
         </Action>
         {!r.archived && (

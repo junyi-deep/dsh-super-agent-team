@@ -1,6 +1,7 @@
 import { desk } from './desk.ts'
 import { z } from 'zod'
-import { session, workspace, engine, names, type Snapshot } from './schema.ts'
+import { session, workspace, engine, names, vacancyGroup, type Snapshot } from './schema.ts'
+import { vacancies } from './seats.ts'
 
 // A navigation refresh should never ship transcripts, results, or worker prompts.
 export const overview = z.object({
@@ -33,6 +34,7 @@ export const overview = z.object({
       running: z.number(),
       attention: z.number(),
       reason: z.string(),
+      vacancies: z.array(vacancyGroup).optional(),
     }),
   ),
 })
@@ -43,7 +45,11 @@ export function summarize({ sessions, workspaces, data }: Snapshot): Overview {
     .map((r) => (r.blank && r.title === '会话 ' + r.id.slice(-8) ? { ...r, title: '新会话' } : r))
   const rows = new Map(roots.map((r) => [r.id, r]))
   const teams = data.teams.map((t) => {
-    const closed = new Set(t.missions?.filter((m) => m.archived || m.accepted).map((m) => m.id))
+    const closed = new Set(
+      t.missions
+        ?.filter((m) => m.archived || m.accepted || m.dismissed || m.cancelRequested)
+        .map((m) => m.id),
+    )
     const tasks = t.tasks.filter((a) => !a.mission || !closed.has(a.mission))
     const waiting = tasks.filter(
       (a) =>
@@ -65,11 +71,12 @@ export function summarize({ sessions, workspaces, data }: Snapshot): Overview {
     const latest = t.messages.at(-1)
     const outcome = latest?.from === 'system' && latest.to === 'user' ? latest.text : ''
     const failedPlan = outcome.startsWith('未派发')
+    const slots = vacancies(t)
     const reason = missing
       ? '主会话不可用'
       : pending
         ? '等待答复'
-        : waiting.some((a) => a.vacancy) || outcome.includes('待补齐')
+        : slots.length
           ? '待补员'
           : waiting.some((a) => a.phase === 'failed' || a.phase === 'unknown')
             ? '需核对'
@@ -86,6 +93,7 @@ export function summarize({ sessions, workspaces, data }: Snapshot): Overview {
       wid: t.wid,
       leader: t.leader,
       members: t.members.map((m) => m.sid),
+      ...(slots.length && { vacancies: slots }),
       at: tasks.reduce(
         (at, a) => Math.max(at, a.created, a.started),
         Math.max(t.chatAt ?? 0, latest?.at ?? 0),

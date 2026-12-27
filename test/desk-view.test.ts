@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { age, botGroups, presence, scopeDesk, timeline, type Scope } from '../src/client/desk-view.ts'
+import {
+  age,
+  botGroups,
+  cardBadge,
+  elapsed,
+  firstTeam,
+  presence,
+  resultKey,
+  scopeDesk,
+  timeline,
+  type Scope,
+} from '../src/client/desk-view.ts'
 import type { Card, Desk } from '../src/shared/desk.ts'
 import { applyCommand } from '../src/host/board.ts'
 import { summarize } from '../src/shared/overview.ts'
@@ -81,8 +92,93 @@ function example() {
   }
   const scope: Scope = { tid: '', source: '', project: '', query: '', mode: 'all' }
   const show = (q: Partial<Scope>) => scopeDesk(summarize(v), desk, { ...scope, ...q })
-  return { show, team, v }
+  return { show, team, v, desk, scope }
 }
+
+test('results follow the latest delivery version independently from decisions and archive', () => {
+  const { v, desk, scope, team } = example()
+  const card = desk.cards[0]!
+  card.deliveryVersion = 2
+  desk.cards[1]!.deliveryVersion = 1
+  desk.cards[2]!.deliveryVersion = 9
+  desk.issues.push({ tid: team, mid: card.mid, task: 'a', sid: 'user', reason: '等待确认', at: 1 })
+  const read = new Map([[resultKey(card), 1]])
+  const view = (filter: Partial<Scope>) => scopeDesk(summarize(v), desk, { ...scope, ...filter }, read)
+  assert.equal(view({}).unread, 2)
+  assert.equal(view({}).issues.length, 2)
+  assert.deepEqual(
+    view({ mode: 'results' }).cards.map((c) => c.mid),
+    ['m2', 'm1'],
+  )
+  assert.equal(view({ source: 'DSH' }).unread, 1)
+  assert.equal(view({ source: 'DSH' }).newResults.get(team), 2)
+  assert.equal(view({ project: '其他' }).unread, 0)
+  read.set(resultKey(card), 2)
+  assert.equal(view({}).issues.length, 2)
+  assert.deepEqual(
+    view({ mode: 'results' }).cards.map((c) => c.mid),
+    ['m2'],
+  )
+  assert.equal(view({ mode: 'archive' }).isUnread(desk.cards[2]!), false)
+  card.deliveryVersion = 3
+  assert.equal(view({ mode: 'results' }).newResults.get(team), 2)
+})
+
+test('first run binds a blank root in plan mode without sending or granting membership to another session', () => {
+  const { v } = example()
+  const s = fresh()
+  const root = { ...v.sessions[0]!, blank: true, title: '新会话' }
+  const other = { ...root, id: 'other' }
+  const board = summarize({
+    ...v,
+    sessions: [root, other],
+    workspaces: [{ ...v.workspaces[0]!, title: 'default-workspace' }],
+    data: s,
+  })
+  const q = firstTeam(board, root.id, s.revision)!
+  assert.deepEqual(q, {
+    action: 'team',
+    sid: root.id,
+    workspace: root.wid,
+    title: '我的团队',
+    mode: 'plan',
+    revision: s.revision,
+  })
+  assert.equal(firstTeam(board, 'missing', 0), undefined)
+  assert.equal(firstTeam({ ...board, sessions: [other] }, root.id, 0), undefined)
+  assert.equal(firstTeam({ ...board, sessions: [{ ...root, archived: true }] }, root.id, 0), undefined)
+  assert.equal(firstTeam({ ...board, sessions: [{ ...root, child: true }] }, root.id, 0), undefined)
+  assert.equal(
+    firstTeam({ ...board, sessions: [{ ...root, unavailable: 'offline' }] }, root.id, 0),
+    undefined,
+  )
+  applyCommand(s, { ...v, sessions: [root, other] }, q)
+  assert.equal(s.teams.length, 1)
+  assert.equal(s.teams[0]?.leader, root.id)
+  assert.deepEqual(
+    s.teams[0]?.members.map((m) => m.sid),
+    [root.id],
+  )
+  assert.equal(s.teams[0]?.tasks.length, 0)
+  assert.equal(s.jobs.length, 0)
+  assert.equal(firstTeam(summarize({ ...v, data: s }), root.id, 0), undefined)
+})
+
+test('a card avoids repeating its section name but keeps blockers and completed counts', () => {
+  const { desk } = example()
+  const c = desk.cards[0]!
+  assert.equal(cardBadge({ ...c, group: 'todo', status: '待办' }, true), '')
+  assert.equal(cardBadge({ ...c, group: 'running', status: '执行中' }, false), '')
+  assert.equal(cardBadge({ ...c, group: 'done', status: '已完成', done: 2 }, true), '2/2')
+  assert.equal(cardBadge({ ...c, group: 'attention', reason: '等待答复' }, true), '等待答复')
+})
+
+test('elapsed time cannot turn negative when a host clock is ahead', () => {
+  assert.equal(elapsed(1000, 100), '0 秒')
+  assert.equal(elapsed(1000, 60000), '59 秒')
+  assert.equal(elapsed(1000, 62000), '1 分 1 秒')
+  assert.equal(elapsed(1000, 3661000), '1 小时 1 分')
+})
 
 test('desk combines Bot aliases, workspaces, projects, source and stable references and keeps historical sources searchable', () => {
   const { show, team } = example()

@@ -3,13 +3,14 @@ import type { TeamRemote } from '../shared/remote.ts'
 import { Projects } from './projects.tsx'
 
 type Props = {
+  templates?: boolean
   data: Snapshot
   remote: TeamRemote
   refresh: () => Promise<void>
   tid?: string
   mid?: string
 }
-export function DeskAdmin({ data, remote, refresh, tid, mid }: Props) {
+export function DeskAdmin({ data, remote, refresh, tid, mid, templates }: Props) {
   const revision = data.data.revision
   async function save(call: ReturnType<TeamRemote['command']>): Promise<Result> {
     const r = await call
@@ -20,6 +21,7 @@ export function DeskAdmin({ data, remote, refresh, tid, mid }: Props) {
   }
   return (
     <Projects
+      templates={templates}
       data={data}
       tid={tid}
       mid={mid}

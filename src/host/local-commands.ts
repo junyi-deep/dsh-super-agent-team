@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { parse } from 'yaml'
 import { commandName } from '../shared/native-command.ts'
-import type { LocalCommand } from '../shared/remote.ts'
+import type { LocalCommand } from '../shared/bridge-remote.ts'
 import { engine, type Engine } from '../shared/schema.ts'
 
 type Source = [path: string, kind: LocalCommand['kind']]
@@ -114,9 +114,14 @@ export async function localCommands(
   provider: string,
   cwd: string,
   home = homedir(),
+  scope?: { kernel: Engine; projectOnly: boolean },
 ): Promise<LocalCommand[]> {
-  const kernel = engine(provider)
+  const kernel = scope?.kernel ?? engine(provider)
   if (kernel === 'dsh' || !isAbsolute(cwd) || !(await info(cwd))?.isDirectory()) return []
+  if (scope?.projectOnly) {
+    const real = await realpath(cwd).catch(() => undefined)
+    if (!real || dirname(real) === real || real === (await realpath(home).catch(() => home))) return []
+  }
   const rows: LocalCommand[] = []
   const seen = new Set<string>()
   let remaining = 768
@@ -176,8 +181,9 @@ export async function localCommands(
   }
 
   const project = kernel !== 'pi' || (await piProjectTrusted(cwd, home).catch(() => false))
-  const roots = project ? await projectRoots(cwd, home) : []
-  if (home !== cwd && isAbsolute(home) && (await info(home))?.isDirectory()) roots.push(home)
+  const roots = !project ? [] : scope?.projectOnly ? [cwd] : await projectRoots(cwd, home)
+  if (!scope?.projectOnly && home !== cwd && isAbsolute(home) && (await info(home))?.isDirectory())
+    roots.push(home)
   for (const base of roots) {
     for (const [relative, kind] of sources(kernel, base === home)) {
       if (remaining <= 0 || files <= 0) break

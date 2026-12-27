@@ -83,7 +83,14 @@ export async function findCli(
 ) {
   const command = variable && (value(env, variable) ?? value(host, variable))
   const path = value(env, 'PATH') ?? (process.platform === 'win32' ? windowsPath(host) : (host.PATH ?? ''))
-  for (const file of cliCandidates(cli, executable || command || cli, path)) {
+  const files = cliCandidates(cli, executable || command || cli, path)
+  // Early Team installations put Pi in a private tools directory. Resolve
+  // just that executable, never prepend its bundled tools to other agents' PATH.
+  if (cli === 'pi' && !command && !executable && value(env, 'PATH') === undefined &&
+      process.platform !== 'win32' && host.HOME && posix.isAbsolute(host.HOME)) {
+    files.push(posix.join(host.HOME, '.local/share/dsh-super-agent-team/tools/node_modules/.bin/pi'))
+  }
+  for (const file of files) {
     try {
       if (!(await stat(file)).isFile()) continue
       await access(file, constants.X_OK)
@@ -105,4 +112,20 @@ export async function scanAgents(agents: Record<string, { command: string; env: 
       : []
   })
   return Promise.all(checks)
+}
+
+// The configured runtime and the command determine the product. Display names
+// and registry catalog labels are editable and must never select an account.
+export function profileEngine(id: string, profile: { command: string; runtime?: string }) {
+  const runtime = profile.runtime ?? id
+  if (runtime === 'claude' || runtime === 'codex') return runtime
+  if (profile.runtime) return 'external'
+  const cmd = win32.basename(profile.command).replace(/\.(?:exe|cmd|bat)$/i, '')
+  switch (cmd) {
+    case 'claude-agent-acp': return 'claude'
+    case 'codex-acp': return 'codex'
+    case 'pi-acp': return 'pi'
+    case 'opencode': return 'opencode'
+    default: return 'external'
+  }
 }

@@ -5,7 +5,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { createPortal } from 'react-dom'
 import { useState, useLayoutEffect, useEffect, useRef } from 'react'
 import { engine } from '../shared/schema.ts'
-import type { TeamRemote } from '../shared/remote.ts'
+import type { BridgeRemote } from '../shared/bridge-remote.ts'
 import type { ThreadRow, Line, ThreadsRequest } from '../shared/threads.ts'
 import { AgentIcon } from './icons.tsx'
 import { Action } from './action.tsx'
@@ -29,7 +29,7 @@ function chip(item: Chip): ReferenceInsert {
     clipboardText: '@' + item.label,
   }
 }
-export function installThreads(ctx: Context, remote: TeamRemote) {
+export function installThreads(ctx: Context, remote: BridgeRemote) {
   // While DSH is still admitting the request, render its one-use receipt
   // as a status. The accepted turn later carries ordinary readable text.
   ctx.inject(['uiConversation'], (scope) => {
@@ -122,10 +122,12 @@ export function installThreads(ctx: Context, remote: TeamRemote) {
   })
 }
 export type ThreadActions = {
-  remote: TeamRemote
+  remote: BridgeRemote
   insert: (ref: ReferenceInsert) => boolean
   quote: (text: string) => boolean
   open: (id: string) => void
+  openChild: (parent:string, child:string) => void
+  compact: (provider:string) => Promise<boolean>
 }
 export type Route = { provider: string; model: string }
 export function ThreadPicker({
@@ -318,7 +320,7 @@ export function ThreadPicker({
       {mode &&
         createPortal(
           <section
-            className="sat sat-threads"
+            className="sab sat-threads"
             role="dialog"
             aria-label={title}
             ref={card}
@@ -362,7 +364,7 @@ export function ThreadPicker({
                   <Action disabled={saving} onClick={() => close()}>
                     取消
                   </Action>
-                  <Action className="sat-primary" disabled={locked || saving} onClick={() => void branch()}>
+                  <Action className="main" disabled={locked || saving} onClick={() => void branch()}>
                     {saving ? '正在接续…' : '确认接续'}
                   </Action>
                 </footer>
@@ -490,7 +492,7 @@ export function ThreadPicker({
                       >
                         打开原会话
                       </Action>
-                      <Action className="sat-primary" onClick={() => insert(preview)}>
+                      <Action className="main" onClick={() => insert(preview)}>
                         引用到草稿
                       </Action>
                     </footer>

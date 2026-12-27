@@ -1,21 +1,26 @@
-import { useRef, useState } from 'react'
-import type { Command, Snapshot } from '../shared/schema.ts'
+import { useEffect, useId, useRef, useState } from 'react'
+import { sessionPaused, type Command, type Snapshot } from '../shared/schema.ts'
 import {
   blockedBy,
   memoryScopes,
   starters,
   templateStatus,
   usageOf,
+  usageBreakdown,
+  isEligibleSource,
+  suggestedDecisions,
+  looksSensitive,
   dependencyUsers,
   type Project,
   type ProjectAction,
   type ProjectNote,
 } from '../shared/projects.ts'
-import { Action } from './action.tsx'
+import { Action, Disclosure } from './action.tsx'
 import { Choice } from './choice.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 
 type Props = {
+  templates?: boolean
   data: Snapshot
   send: (q: ProjectAction) => Promise<void>
   command: (q: Command) => Promise<void>
@@ -28,6 +33,13 @@ type View = Omit<Props, 'send' | 'command'> & {
 }
 type Item = { id: string; label: string }
 const tabs = ['项目', '依赖', '记忆', '用量', '模板'] as const
+const tabHints = {
+  项目: '管理项目、工作区和默认主控',
+  依赖: '安排前置需求与项目归属',
+  记忆: '查看约定，核对并采纳记忆建议',
+  用量: '查看验收进度、耗时与 Token 用量',
+  模板: '为团队选择模板，或保存已有分工',
+}
 const teams = (view: Snapshot) =>
   view.data.teams.map((t) => ({
     id: t.id,
@@ -48,13 +60,20 @@ const missions = (view: Snapshot, tid?: string) =>
     )
     .sort((a, b) => b.at - a.at)
 const workspaces = (view: Snapshot) =>
-  view.workspaces.map((w) => ({ id: w.id, label: w.title || w.path }))
+  view.workspaces.map((w) => ({
+    id: w.id,
+    label: w.title === 'default-workspace' ? '默认工作区' : w.title || w.path,
+  }))
 
-export function Projects({ data, tid, mid, command, send }: Props) {
-  const [tab, select] = useState<(typeof tabs)[number]>(mid ? '依赖' : '项目')
+export function Projects({ data, tid, mid, command, send, templates }: Props) {
+  const [tab, select] = useState<(typeof tabs)[number]>(mid ? '依赖' : templates ? '模板' : '项目')
   const [busy, lock] = useState(false)
   const [notice, set] = useState({ error: false, text: '' })
   const guard = useRef(false)
+  const feedback = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (notice.error) feedback.current?.scrollIntoView({ block: 'nearest' })
+  }, [notice])
   async function save(q: Update, text = '已保存') {
     if (guard.current) return false
     guard.current = true
@@ -81,6 +100,7 @@ export function Projects({ data, tid, mid, command, send }: Props) {
           <Action
             key={name}
             type="button"
+            title={tabHints[name]}
             aria-pressed={tab === name}
             disabled={busy}
             onClick={() => {
@@ -93,7 +113,8 @@ export function Projects({ data, tid, mid, command, send }: Props) {
         ))}
       </div>
       {(busy || notice.text) && (
-        <div role={notice.error ? 'alert' : 'status'} className="sp-status">
+        <div ref={feedback} role={notice.error ? 'alert' : 'status'} className="sp-status">
+          <Glyph name={busy ? 'running' : notice.error ? 'failed' : 'check'} solid={!busy && !notice.error} />
           {busy ? '保存中…' : notice.text}
         </div>
       )}
@@ -166,6 +187,7 @@ function Multi({
                 type="button"
                 className="sp-chip"
                 title={'移除关联 · ' + title}
+                aria-label={'移除关联 · ' + title}
                 onClick={() => change(selected.filter((x) => x !== id))}
               >
                 <span>{title}</span>
@@ -190,9 +212,7 @@ function ProjectList(props: View) {
         <IconAction label="新建项目" name="plus" onClick={() => edit('')} />
       </div>
       {!rows.length && !editing && (
-        <small>
-          项目可关联多个工作区。绑定主控后，新需求使用项目编号和简介，原有权限保持不变。
-        </small>
+        <small>项目可关联多个工作区。绑定主控后，新需求使用项目编号和简介，原有权限保持不变。</small>
       )}
       {editing === '' && <ProjectForm {...props} close={() => edit(undefined)} />}
       {rows.map((p) =>
@@ -212,10 +232,7 @@ function ProjectList(props: View) {
             <Remove
               label={p.name}
               action={() =>
-                save(
-                  { action: 'removeProject', revision: data.data.revision, id: p.id },
-                  '项目已删除',
-                )
+                save({ action: 'removeProject', revision: data.data.revision, id: p.id }, '项目已删除')
               }
             />
           </div>
@@ -404,20 +421,46 @@ const audience = {
   project: '关联此项目的需求可见，可能涉及多个团队',
   mission: '仅该需求的规划和执行成员可见',
 }
+const deliveryLabel = (version: number) => (version ? 'v' + version : '历史版本')
 function Memory({ data, save, tid, mid }: View) {
   const [scope, pick] = useState<ProjectNote['scope']>(mid ? 'mission' : 'team')
-  const [target, select] = useState(mid || tid || '')
+  const defaultTeam = tid || (data.data.teams.length === 1 ? data.data.teams[0]!.id : '')
+  const [target, select] = useState(mid || defaultTeam)
+  const [candidate, setCandidate] = useState<ReturnType<typeof suggestedDecisions>[number]>()
+  const [days, setDays] = useState<0 | 7 | 30 | 90>(30)
+  const suggestions = suggestedDecisions(data.data, scope, target)
   const [editing, edit] = useState<string>()
   const [text, write] = useState('')
+  const editor = useRef<HTMLTextAreaElement>(null)
+  const help = useId()
+  const focus = () =>
+    requestAnimationFrame(() => {
+      editor.current?.focus({ preventScroll: true })
+      editor.current?.scrollIntoView({ block: 'nearest' })
+    })
   const reset = () => {
     edit(undefined)
+    setCandidate(undefined)
+    setDays(30)
     write('')
   }
-  const options =
-    scope === 'mission' ? missions(data) : scope === 'project' ? projects(data) : teams(data)
-  const notes =
-    data.data.projects?.notes.filter((n) => n.scope === scope && n.target === target) ?? []
+  const options = scope === 'mission' ? missions(data) : scope === 'project' ? projects(data) : teams(data)
+  const notes = data.data.projects?.notes.filter((n) => n.scope === scope && n.target === target) ?? []
   const available = options.some((x) => x.id === target)
+  const filled = notes.reduce((n, item) => n + (item.id === editing ? 0 : item.text.length), 0)
+  const remaining = Math.min(800, 1600 - filled)
+  const blocked =
+    candidate && !suggestions.some((s) => s.mid === candidate.mid && s.version === candidate.version)
+      ? '建议或验收版本已变化，请重新选择。'
+      : editing && !notes.some((n) => n.id === editing)
+        ? '这条记忆已移除，请取消编辑。'
+        : candidate && looksSensitive(text)
+          ? '请先移除敏感配置，再确认采纳。'
+          : !editing && notes.length >= 12
+            ? '此范围已存满 12 条记忆，请合并或删除后再添加。'
+            : text.trim().length > remaining
+              ? '此范围的记忆总计最多 1600 字，请精简内容。'
+              : ''
   return (
     <>
       <div className="sp-grid">
@@ -427,7 +470,7 @@ function Memory({ data, save, tid, mid }: View) {
           items={Object.entries(memoryScopes).map(([id, label]) => ({ id, label }))}
           onChange={(value) => {
             pick(value as ProjectNote['scope'])
-            select(value === 'mission' ? (mid ?? '') : value === 'project' ? '' : (tid ?? ''))
+            select(value === 'mission' ? (mid ?? '') : value === 'project' ? '' : defaultTeam)
             reset()
           }}
         />
@@ -442,69 +485,195 @@ function Memory({ data, save, tid, mid }: View) {
           }}
         />
       </div>
-      <small>{audience[scope]}。已进入会话的内容不会随删除而撤回。</small>
+      <small id={help}>{audience[scope]}。已进入会话的内容不会随删除而撤回。</small>
+      {!available && (
+        <small className="sp-empty">
+          {options.length ? '请选择要查看的' + memoryScopes[scope] : '暂无可用的' + memoryScopes[scope]}
+        </small>
+      )}
       {available && (
         <>
+          {!candidate && !editing && !text && suggestions.length > 0 && (
+            <details className="sp-suggestions">
+              <Disclosure title="从已验收的需求核对约定">
+                <Glyph name="plan" />
+                记忆建议 <small>{suggestions.length}</small>
+                <Glyph name="down" />
+              </Disclosure>
+              <div className="sp-candidates">
+                {suggestions.map((item) => (
+                  <div key={item.mid} className="sp-row">
+                    <div className="sp-fill">
+                      <small>
+                        {item.code} · 已验收 · {deliveryLabel(item.version)}
+                      </small>
+                      <span className="sp-preview">{item.text}</span>
+                    </div>
+                    <Action
+                      type="button"
+                      title={'核对并编辑 ' + item.code + ' 的约定'}
+                      aria-label={'查看建议 · ' + item.code}
+                      onClick={() => {
+                        setCandidate(item)
+                        setDays(30)
+                        write(item.text)
+                        focus()
+                      }}
+                    >
+                      查看
+                      <Glyph name="arrow" />
+                    </Action>
+                  </div>
+                ))}
+              </div>
+            </details>
+          )}
+          {candidate && (
+            <div className="sp-line sp-candidate">
+              <small className="sp-fill">
+                来自 {candidate.code} · {deliveryLabel(candidate.version)} · 确认后写入{memoryScopes[scope]}
+                记忆
+              </small>
+              <Choice
+                label="记忆有效期"
+                value={String(days)}
+                items={[7, 30, 90, 0].map((v) => ({
+                  id: String(v),
+                  label: v ? '有效期 ' + v + ' 天' : '长期有效',
+                }))}
+                onChange={(v) => setDays(Number(v) as 0 | 7 | 30 | 90)}
+              />
+            </div>
+          )}
           <textarea
+            ref={editor}
             maxLength={800}
             rows={3}
             value={text}
             aria-label="记忆内容"
+            aria-describedby={help}
+            aria-invalid={!!blocked}
             placeholder="写下需要长期遵守的约定或已确认的决策"
             onChange={(e) => write(e.target.value)}
           />
+          {blocked && <small role="alert">{blocked}</small>}
           <div className="sp-end">
-            {editing && (
-              <Action type="button" onClick={reset}>
+            <small className="sp-fill sp-counter">
+              {text.trim().length} / {remaining} 字
+            </small>
+            {(editing || candidate) && (
+              <Action type="button" onClick={reset} title="放弃当前编辑，保留原有记忆">
                 取消
               </Action>
             )}
             <Action
               type="button"
               className="main"
-              disabled={!text.trim()}
+              disabled={!text.trim() || !!blocked}
+              title={
+                (candidate ? '确认将建议写入' : editing ? '保存修改到' : '添加约定到') +
+                memoryScopes[scope] +
+                '记忆'
+              }
               onClick={async () => {
                 if (
-                  await save({
-                    action: 'note',
-                    id: editing,
-                    scope,
-                    target,
-                    text,
-                    revision: data.data.revision,
-                  })
+                  await save(
+                    candidate
+                      ? {
+                          action: 'adopt',
+                          mid: candidate.mid,
+                          version: candidate.version,
+                          scope,
+                          target,
+                          text,
+                          days,
+                          revision: data.data.revision,
+                        }
+                      : {
+                          action: 'note',
+                          id: editing,
+                          scope,
+                          target,
+                          text,
+                          revision: data.data.revision,
+                        },
+                    candidate ? '已采纳，可在下方撤销' : editing ? '记忆已更新' : '记忆已添加',
+                  )
                 )
                   reset()
               }}
             >
-              {editing ? '保存修改' : '添加记忆'}
+              <Glyph name={editing || candidate ? 'check' : 'plus'} />
+              {candidate ? '确认采纳' : editing ? '保存修改' : '添加记忆'}
             </Action>
           </div>
-          {notes.map((n) => (
-            <div className="sp-row" key={n.id}>
+          {!!notes.length && (
+            <strong className="sp-section">
+              已保存 <small>{notes.length}</small>
+            </strong>
+          )}
+          {notes.map((n, i) => (
+            <div className="sp-row sp-note-row" key={n.id}>
               <div className="sp-fill sp-note">
                 {n.text}
-                <small>{new Date(n.updated).toLocaleDateString()}</small>
+                <small>
+                  {[
+                    n.source ? n.source.code + ' · ' + deliveryLabel(n.source.version) : '',
+                    new Date(n.updated).toLocaleDateString(),
+                    n.expires
+                      ? n.expires <= Date.now()
+                        ? '已过期'
+                        : new Date(n.expires).toLocaleDateString() + ' 到期'
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
               </div>
-              <IconAction
-                name="edit"
-                label="编辑此条记忆"
-                onClick={() => {
-                  edit(n.id)
-                  write(n.text)
-                }}
-              />
-              <Remove
-                label="此条记忆"
-                action={async () => {
-                  const done = await save(
-                    { action: 'forgetNote', revision: data.data.revision, id: n.id },
-                    '记忆已删除',
-                  )
-                  if (done && editing === n.id) reset()
-                  return done
-                }}
-              />
+              <div className="sp-note-actions">
+                {n.source && n.updated === n.source.adopted && (
+                  <IconAction
+                    name="back"
+                    label={'撤销采纳 · ' + n.source.code}
+                    onClick={async () => {
+                      if (
+                        (await save(
+                          {
+                            action: 'undoAdoption',
+                            revision: data.data.revision,
+                            id: n.id,
+                            adopted: n.updated,
+                          },
+                          '已撤销采纳',
+                        )) &&
+                        editing === n.id
+                      )
+                        reset()
+                    }}
+                  />
+                )}
+                <IconAction
+                  name="edit"
+                  label={'编辑第 ' + (i + 1) + ' 条记忆'}
+                  onClick={() => {
+                    setCandidate(undefined)
+                    edit(n.id)
+                    write(n.text)
+                    focus()
+                  }}
+                />
+                <Remove
+                  label={'第 ' + (i + 1) + ' 条记忆'}
+                  action={async () => {
+                    const done = await save(
+                      { action: 'forgetNote', revision: data.data.revision, id: n.id },
+                      '记忆已删除',
+                    )
+                    if (done && editing === n.id) reset()
+                    return done
+                  }}
+                />
+              </div>
             </div>
           ))}
         </>
@@ -527,17 +696,25 @@ function Usage({ data, tid, mid }: View) {
   const [days, period] = useState('0')
   const since = days === '0' ? 0 : Date.now() - Number(days) * 86400000
   const stats = usageOf(data.data, owner, id, since)
+  const breakdown = usageBreakdown(data.data, owner, id, since)
+  const total = stats.tokens + breakdown.planTokens
   const rows = [
     ['验收完成率', stats.total ? Math.round((stats.accepted * 100) / stats.total) + '%' : '—'],
-    ['已验收 / 需求', stats.accepted + ' / ' + stats.total],
+    ['已验收 / 总需求', stats.accepted + ' / ' + stats.total],
+    ['已记录 Token', total ? total.toLocaleString() : '—'],
     ['平均验收耗时', duration(stats.averageMs)],
-    ['累计待人处理', duration(stats.waitingMs)],
-    ['执行失败 / 次数', stats.failed + ' / ' + stats.attempts],
-    ['已记录 Token', stats.tokens.toLocaleString()],
+    ['累计等待处理', duration(stats.waitingMs)],
+    ['失败 / 总执行次数', stats.failed + ' / ' + stats.attempts],
   ]
+  const stages = [
+    ['规划与诊断', breakdown.plans, breakdown.planTokens],
+    ['首次执行', stats.attempts - breakdown.reworked, breakdown.first],
+    ['重试与返工', breakdown.reworked, breakdown.rework],
+  ] as const
+  const selected = missions(data, owner)
   return (
     <>
-      <div className="sp-grid">
+      <div className="sp-grid sp-period">
         <Choice
           label="按主控筛选"
           items={[{ id: '', label: '全部主控' }, ...teams(data)]}
@@ -560,22 +737,70 @@ function Usage({ data, tid, mid }: View) {
       </div>
       <Choice
         label="按需求筛选"
-        items={[{ id: '', label: '全部需求' }, ...missions(data, owner)]}
+        items={[{ id: '', label: '全部需求' }, ...selected]}
         value={id}
         onChange={select}
       />
-      <dl>
-        {rows.map(([k, v]) => (
-          <div className="sp-row" key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
-      <small>
-        按需求创建时间筛选。耗时从创建算到终验，缺少时间记录的旧需求不计入平均值。待人时长从启用统计后累计。Token
-        仅计步骤回执，不含主控聊天或未上报用量。
-      </small>
+      {!stats.total ? (
+        <div role="status" className="sp-empty">
+          {id && selected.some((m) => m.id === id && m.at < since)
+            ? '该需求的创建时间早于筛选范围。'
+            : '当前筛选范围内暂无需求。'}
+          {!!(owner || id || days !== '0') && (
+            <Action
+              type="button"
+              title="查看全部主控与所有时间的用量"
+              onClick={() => {
+                pick('')
+                select('')
+                period('0')
+              }}
+            >
+              <Glyph name="refresh" />
+              清除筛选
+            </Action>
+          )}
+        </div>
+      ) : (
+        <>
+          <dl className="sp-stats" aria-label="需求用量与验收统计">
+            {rows.map(([k, v]) => (
+              <div key={k}>
+                <dt>{k}</dt>
+                <dd>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          <details className="sp-suggestions">
+            <Disclosure title="规划、首次执行和返工用量">
+              <Glyph name="horizontal" />
+              用量明细 <small>Token</small>
+              <Glyph name="down" />
+            </Disclosure>
+            {stages.map(([label, count, value]) => (
+              <div className="sp-usage" key={label}>
+                <span>
+                  {label}
+                  <small>{count} 次</small>
+                </span>
+                <progress
+                  max={total || 1}
+                  value={value}
+                  aria-label={label + '的已记录 Token 占比'}
+                  aria-valuetext={total ? Math.round((value / total) * 100) + '%' : '没有已上报用量'}
+                />
+                <span>{value ? value.toLocaleString() : '—'}</span>
+              </div>
+            ))}
+            {!!breakdown.unknown && (
+              <small className="sp-missing">
+                {breakdown.unknown} 次调用未上报用量，合计仅包含已记录的 Token。
+              </small>
+            )}
+          </details>
+          <small>按需求创建时间统计，不含普通聊天。未上报用量显示为 —，不折算费用。</small>
+        </>
+      )}
     </>
   )
 }
@@ -586,18 +811,34 @@ function Gallery(props: View) {
   const [source, pick] = useState(props.tid ?? '')
   const [name, rename] = useState('')
   const { templates, revision } = data.data
+  const [added, setAdded] = useState('')
+  // Save returns before React necessarily commits the refreshed snapshot.
+  // A starter supplies only the recipe. Never restore a previous seat mapping.
+  useEffect(() => {
+    if (!added) return
+    const row = templates.find((t) => t.name === added)
+    if (row) {
+      select(row.id)
+      setAdded('')
+    }
+  }, [templates, added])
   return (
     <>
-      <strong>团队模板</strong>
+      <strong className="sp-section">团队模板</strong>
       {templates.map((t) => {
         const recipe = Object.values(starters).find((x) => x.name === t.name)
         return (
-          <div key={t.id} className="sp-stack">
+          <div key={t.id} className="sp-stack sp-template">
             <div className="sp-row">
               <div className="sp-fill">
                 <strong>{t.name}</strong>
                 <small>{t.roles.map((r) => r.role).join(' · ')}</small>
-                {recipe && (
+                {t.recipe && (
+                  <small>
+                    {t.recipe.code} · {t.recipe.outcome}
+                  </small>
+                )}
+                {!t.recipe && recipe && (
                   <small>
                     {recipe.example} → {recipe.outcome}
                   </small>
@@ -606,14 +847,17 @@ function Gallery(props: View) {
               <Action
                 type="button"
                 aria-expanded={using === t.id}
-                title={'选择工作区和成员 · ' + t.name}
-                onClick={() => select(using === t.id ? '' : t.id)}
+                title={(using === t.id ? '收起并清除本次绑定 · ' : '选择工作区和成员 · ') + t.name}
+                onClick={() => {
+                  setAdded('')
+                  select(using === t.id ? '' : t.id)
+                }}
               >
                 {using === t.id ? '收起' : '使用'}
                 <Glyph name="down" />
               </Action>
             </div>
-            {using === t.id && <BindTemplate {...props} template={t} />}
+            {using === t.id && <BindTemplate {...props} template={t} close={() => select('')} />}
           </div>
         )
       })}
@@ -631,117 +875,281 @@ function Gallery(props: View) {
             <IconAction
               name="plus"
               label={'添加模板 · ' + recipe.name}
-              onClick={() =>
-                void save(
-                  { action: 'starter', key: key as keyof typeof starters, revision },
-                  '已加入模板，请选择使用并绑定会话',
+              onClick={async () => {
+                if (
+                  await save(
+                    { action: 'starter', key: key as keyof typeof starters, revision },
+                    '已添加「' + recipe.name + '」，请为各角色选择会话',
+                  )
                 )
-              }
+                  setAdded(recipe.name)
+              }}
             />
           </div>
         ))}
-      <strong>保存已有团队的分工</strong>
-      <Choice
-        label="模板来源"
-        value={source}
-        onChange={pick}
-        placeholder="选择团队"
-        items={teams(data)}
-      />
-      {source && (
-        <div className="sp-line">
-          <input
-            className="sp-fill"
-            aria-label="模板名称"
-            placeholder="模板名称"
-            maxLength={80}
-            value={name}
-            onChange={(e) => rename(e.target.value)}
-          />
-          <Action
-            type="button"
-            disabled={!name.trim()}
-            onClick={async () => {
-              if (
-                await save(
-                  { action: 'template', team: source, title: name.trim(), revision },
-                  '已保存模板',
-                )
-              )
-                rename('')
-            }}
-          >
-            保存模板
-          </Action>
-        </div>
+      <Recipe {...props} />
+      {!!data.data.teams.length && (
+        <details className="sp-suggestions">
+          <Disclosure title="将已有团队的角色和分工保存为模板">
+            <Glyph name="成员" />
+            保存已有团队的分工
+            <Glyph name="down" />
+          </Disclosure>
+          <div className="sp-stack">
+            <Choice
+              label="模板来源"
+              value={source}
+              onChange={pick}
+              placeholder="选择团队"
+              items={teams(data)}
+            />
+            {source && data.data.teams.some((t) => t.id === source) && (
+              <div className="sp-line">
+                <input
+                  className="sp-fill"
+                  aria-label="模板名称"
+                  placeholder="模板名称"
+                  maxLength={80}
+                  value={name}
+                  onChange={(e) => rename(e.target.value)}
+                />
+                <Action
+                  type="button"
+                  title="保存此团队的角色与分工，使用时重新选择会话"
+                  disabled={!name.trim() || looksSensitive(name)}
+                  onClick={async () => {
+                    if (
+                      await save(
+                        { action: 'template', team: source, title: name.trim(), revision },
+                        '已保存模板',
+                      )
+                    )
+                      rename('')
+                  }}
+                >
+                  <Glyph name="bookmark" />
+                  保存模板
+                </Action>
+              </div>
+            )}
+            {looksSensitive(name) && <small role="alert">请移除模板名称中的敏感配置。</small>}
+          </div>
+        </details>
       )}
     </>
   )
 }
 
+function Recipe({ data, save, tid }: View) {
+  const [source, pick] = useState('')
+  const [name, rename] = useState('')
+  const [outcome, describe] = useState('')
+  const all = data.data.teams
+    .filter((t) => !tid || t.id === tid)
+    .flatMap((t) =>
+      (t.missions ?? [])
+        .filter((m) => isEligibleSource(t, m, 'team', t.id, m.deliveryVersion ?? 0))
+        .map((m) => ({ t, m })),
+    )
+  const item = all.find((x) => x.m.id === source)
+  if (!all.length) return null
+  return (
+    <details className="sp-suggestions">
+      <Disclosure title="从已验收的需求保存分工与验收目标">
+        <Glyph name="审批" />
+        从已验收需求保存模板 <Glyph name="down" />
+      </Disclosure>
+      <div className="sp-stack">
+        <Choice
+          label="已验收需求"
+          placeholder="选择需求"
+          value={source}
+          items={all.map(({ m }) => ({
+            id: m.id,
+            label: m.code + ' · ' + m.title + ' · ' + deliveryLabel(m.deliveryVersion ?? 0),
+          }))}
+          onChange={(v) => {
+            pick(v)
+            rename('')
+            describe('')
+          }}
+        />
+        {item && (
+          <>
+            <div className="sp-line">
+              {item.t.members
+                .filter(
+                  (r) =>
+                    r.sid === item.t.leader ||
+                    item.t.tasks.some((a) => a.mission === source && a.sid === r.sid),
+                )
+                .map((r) => (
+                  <span className="sp-role" key={r.sid}>
+                    {r.role}
+                  </span>
+                ))}
+            </div>
+            <input
+              aria-label="新模板名称"
+              placeholder="模板名称"
+              maxLength={80}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+            />
+            <textarea
+              aria-label="验收目标"
+              placeholder="后续每次执行都要满足的条件"
+              maxLength={240}
+              value={outcome}
+              onChange={(e) => describe(e.target.value)}
+            />
+            <small>仅保存参与角色和此次填写的验收目标。使用时重新选择会话，确认权限。</small>
+            {(looksSensitive(name) || looksSensitive(outcome)) && <small role="alert">请移除敏感配置</small>}
+            <div className="sp-end">
+              <Action
+                type="button"
+                className="main"
+                title="仅保存参与角色和验收目标"
+                disabled={!name.trim() || !outcome.trim() || looksSensitive(name) || looksSensitive(outcome)}
+                onClick={async () => {
+                  if (
+                    await save(
+                      {
+                        action: 'recipe',
+                        mid: source,
+                        name,
+                        outcome,
+                        version: item.m.deliveryVersion ?? 0,
+                        revision: data.data.revision,
+                      },
+                      '已保存分工与验收目标',
+                    )
+                  ) {
+                    pick('')
+                    rename('')
+                    describe('')
+                  }
+                }}
+              >
+                <Glyph name="bookmark" />
+                保存模板
+              </Action>
+            </div>
+          </>
+        )}
+      </div>
+    </details>
+  )
+}
 function BindTemplate({
   data,
   template,
   save,
-}: View & { template: Snapshot['data']['templates'][number] }) {
-  const [wid, choose] = useState('')
-  const [slots, bind] = useState<string[]>([])
+  close,
+}: View & { template: Snapshot['data']['templates'][number]; close: () => void }) {
+  const [wid, choose] = useState(() => (data.workspaces.length === 1 ? data.workspaces[0]!.id : ''))
+  const [slots, bind] = useState<string[]>(() => template.roles.map(() => ''))
   const [name, rename] = useState(template.name)
-  const reason = templateStatus(data, template, wid, slots)
-  const sessions = data.sessions.filter((s) => !s.archived && !s.child && s.wid === wid)
-  const ready = !reason && !!name.trim()
+  const pane = useRef<HTMLDivElement>(null)
+  const info = useId()
+  useEffect(() => {
+    pane.current?.focus({ preventScroll: true })
+    pane.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
+  const workspace = data.workspaces.find((w) => w.id === wid)
+  const sessions = data.sessions
+    .filter((s) => !s.archived && !s.child && s.wid === wid)
+    .map((s) => ({
+      ...s,
+      reason:
+        s.unavailable ||
+        (s.running ? '执行中' : s.pending ? '等待答复' : sessionPaused(data.data, s.id) ? '已暂缓' : ''),
+    }))
+  const missing = template.roles.length - sessions.filter((s) => !s.reason).length
+  const check = templateStatus(data, template, wid, slots)
+  const reason = !workspace
+    ? wid
+      ? '工作区已失效，请重新选择'
+      : check
+    : missing > 0 && (check.startsWith('此工作区还缺') || check === '为每个角色选择会话')
+      ? '还需 ' + missing + ' 个空闲会话。请在此工作区新建会话，或等待现有会话空闲。'
+      : check
+  const ready = !reason && !!name.trim() && !looksSensitive(name)
   return (
-    <div className="sp-stack sp-edit">
-      <input
-        aria-label="新团队名称"
-        maxLength={80}
-        value={name}
-        onChange={(e) => rename(e.target.value)}
-      />
-      <Choice
-        label="新团队所在工作区"
-        placeholder="选择工作区"
-        items={workspaces(data)}
-        value={wid}
-        onChange={(v) => {
-          choose(v)
-          bind(template.roles.map(() => ''))
-        }}
-      />
-      {wid &&
+    <div
+      className="sp-stack sp-edit sp-bind"
+      role="group"
+      tabIndex={-1}
+      ref={pane}
+      aria-label={'配置模板 · ' + template.name}
+    >
+      <div className="sp-grid">
+        <input aria-label="新团队名称" maxLength={80} value={name} onChange={(e) => rename(e.target.value)} />
+        <Choice
+          label="新团队所在工作区"
+          placeholder="选择工作区"
+          items={workspaces(data)}
+          value={wid}
+          onChange={(v) => {
+            choose(v)
+            bind(template.roles.map(() => ''))
+          }}
+        />
+      </div>
+      {looksSensitive(name) && <small role="alert">请移除团队名称中的敏感配置。</small>}
+      {workspace &&
         template.roles.map((role, i) => {
           const label =
             role.role +
-            (i === template.leader ? ' · 主控' : '') +
+            (i === template.leader && role.role !== '主控' ? ' · 主控' : '') +
             ' · ' +
             { manage: '管理', work: '协作', read: '只读', chat: '通信' }[role.level]
           return (
-            <div key={i} className="sp-stack">
-              <small>
-                {label}
-                {role.model ? ' · 参考模型 ' + role.model : ''}
-              </small>
+            <div key={i} className="sp-seat">
+              <div>
+                <strong>{label}</strong>
+                {role.model && <small>参考模型 · {role.model}</small>}
+              </div>
               <Choice
                 label={label}
-                placeholder="选择原生会话"
+                placeholder={slots[i] ? '会话已失效，请重新选择' : '选择原生会话'}
                 value={slots[i] ?? ''}
-                items={sessions.map((r) => ({
-                  id: r.id,
-                  provider: r.provider,
-                  label: [r.title, r.model, r.id.slice(-6)].filter(Boolean).join(' · '),
-                  disabled: slots.some((sid, j) => i !== j && sid === r.id),
-                }))}
+                items={sessions.map((r) => {
+                  const busy = slots.some((sid, j) => i !== j && sid === r.id)
+                  return {
+                    id: r.id,
+                    provider: r.provider || 'dsh',
+                    engine: r.engine,
+                    label: [r.title, r.model, r.id.slice(-6)].filter(Boolean).join(' · '),
+                    disabled: !!r.reason || busy,
+                    detail: r.reason || (busy ? '已分配给其他角色' : undefined),
+                  }
+                })}
                 onChange={(id) => bind(slots.map((x, j) => (i === j ? id : x)))}
               />
+              {slots[i] && (
+                <IconAction
+                  label={'清除会话绑定 · ' + role.role}
+                  name="close"
+                  onClick={() => bind(slots.map((x, j) => (i === j ? '' : x)))}
+                />
+              )}
               {role.instructions && <small>{role.instructions}</small>}
             </div>
           )
         })}
-      <small>{reason || '会话已就绪，沿用各自内核和模型。创建协作团队后不会自动派发。'}</small>
+      <small role="status" id={info}>
+        {reason || '确认后按上列权限建队，沿用各会话内核和模型，暂不派发任务。'}
+      </small>
       <div className="sp-end">
+        <small className="sp-fill sp-counter">
+          已选择 {slots.filter(Boolean).length} / {template.roles.length} 个会话
+        </small>
         <Action
           type="button"
           className="main"
+          title="按上述角色和权限创建团队，暂不派发任务"
+          aria-describedby={info}
           disabled={!ready}
           onClick={async () => {
             if (
@@ -758,11 +1166,11 @@ function BindTemplate({
                 '团队已创建，可在总览查看主控',
               )
             ) {
-              choose('')
-              bind([])
+              close()
             }
           }}
         >
+          <Glyph name="check" />
           确认建队
         </Action>
       </div>

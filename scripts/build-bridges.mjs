@@ -2,7 +2,9 @@
 // on the upstream npm packages that install a second platform-specific CLI.
 import assert from 'node:assert/strict'
 import { clarifyClaudeError } from './claude-api-error.mjs'
-import { copyFile, mkdir, readFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises'
+import { advertiseAtomicSteering } from './acp-runtime-bridge.mjs'
+import { installBridgeResources } from './acp-resources.mjs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { build } from 'esbuild'
@@ -18,7 +20,7 @@ for (const name of ['codex-acp', 'claude-agent-acp']) {
   const outfile = join(dest, name + '.js')
   if (name === 'codex-acp') {
     // Already a standalone ESM bundle when CODEX_PATH is supplied.
-    await copyFile(entry, outfile)
+    await writeFile(outfile, advertiseAtomicSteering(await readFile(entry, 'utf8')))
     continue
   }
   const sdk = createRequire(manifest).resolve('@anthropic-ai/claude-agent-sdk')
@@ -33,7 +35,8 @@ for (const name of ['codex-acp', 'claude-agent-acp']) {
           builder.onLoad(
             { filter: /[\\/]dist[\\/](v1[\\/]acp-agent|v2[\\/]session)\.js$/ },
             async ({ path }) => {
-              const source = await readFile(path, 'utf8')
+              const upstream = await readFile(path, 'utf8')
+              const source = path.endsWith('acp-agent.js') ? advertiseAtomicSteering(upstream) : upstream
               errorBoundaries.add(path)
               const [before, after] = path.endsWith('acp-agent.js')
                 ? [
@@ -60,3 +63,4 @@ for (const name of ['codex-acp', 'claude-agent-acp']) {
   })
   assert.equal(errorBoundaries.size, 2, 'Missing Claude SDK error boundary')
 }
+await installBridgeResources(dest)

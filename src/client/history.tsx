@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { TeamRemote } from '../shared/remote.ts'
+import type { BridgeRemote } from '../shared/bridge-remote.ts'
 import { names } from '../shared/schema.ts'
 import {
   historyEngines,
@@ -14,7 +14,7 @@ import { Glyph, IconAction } from './glyph.tsx'
 import { AgentIcon } from './icons.tsx'
 import { agentModelLabel } from './kernels.ts'
 
-type Props = { remote: TeamRemote; open: (sid: string) => void }
+type Props = { remote: BridgeRemote; open: (sid: string) => void }
 type Page = Extract<HistoryResult, { kind: 'list' }>
 type Preview = Extract<HistoryResult, { kind: 'preview' }>
 type Filters = Extract<HistoryRequest, { action: 'list' }>
@@ -196,10 +196,13 @@ export function HistoryImport({ remote, open }: Props) {
           ) : (
             <>
               <p>
-                将下方{snapshot.truncated ? '最近的' : ''} {snapshot.messages.length} 条可见消息带入新的{' '}
-                {source} 会话。首次发送普通消息时提供给所选模型，原会话保持不变。
+                {preview.native
+                  ? '续接原会话将在首次发送时恢复原生上下文。只想带走下方消息，可选择复制摘录。'
+                  : '复制下方 ' +
+                    snapshot.messages.length +
+                    ' 条可见消息到新会话。首次发送时提供给所选模型，原会话保持不变。'}
               </p>
-              {!models.length && <p>当前内核没有可用模型，请在「设置」中检查连接。</p>}
+              {!models.length && <p>当前内核没有可用模型，请在「内核设置」中检查连接。</p>}
             </>
           )}
           <div className="sat-import-bar">
@@ -213,7 +216,7 @@ export function HistoryImport({ remote, open }: Props) {
               />
             )}
             <Action
-              className="main"
+              className={preview.native && !known ? undefined : 'main'}
               type="button"
               title={known ? '打开已关联的 DSH 会话' : '仅导入下方预览，等待下一条消息'}
               disabled={loading || row.archived || (!known && !model)}
@@ -228,8 +231,28 @@ export function HistoryImport({ remote, open }: Props) {
               }
             >
               <Glyph name={loading ? 'running' : 'arrow'} />
-              {loading ? '正在打开…' : known ? '打开会话' : '导入并打开'}
+              {loading && busy === 'import'
+                ? '正在打开…'
+                : known
+                  ? '打开会话'
+                  : preview.native
+                    ? '复制摘录'
+                    : '导入并打开'}
             </Action>
+            {preview.native && !known && (
+              <Action
+                className="main"
+                type="button"
+                title="绑定此原生会话，首次发送时恢复原上下文"
+                disabled={loading || !model || row.archived}
+                onClick={() =>
+                  void load({ action: 'resume', id: row.id, workspace: row.workspace, revision, model })
+                }
+              >
+                <Glyph name={loading && busy === 'resume' ? 'running' : 'history'} />
+                续接原会话
+              </Action>
+            )}
           </div>
         </div>
         {error && <p role="alert">{error}</p>}
@@ -250,7 +273,7 @@ export function HistoryImport({ remote, open }: Props) {
   return (
     <section className="sat-import" aria-label="本机历史">
       <div className="sat-import-bar">
-        <div className="sat-home-search">
+        <div className="sab-home-search">
           <Glyph name="search" />
           <input
             ref={search}

@@ -202,20 +202,30 @@ function fakeHost(cwd: string, home: string, bound = false) {
   const archived: string[] = []
   type Step = (event: unknown, next: () => Promise<unknown>) => Promise<{ messages: unknown[] }>
   let before!: Step
+  let verifier!: Context['agentBridgeHistory']
+  const agents = new Map<string, { session: Session }>()
   const ctx = {
+    agents,
+    provide: (_key: string, value: Context['agentBridgeHistory']) => {
+      verifier = value
+    },
     on: (event: string, listener: Step) => {
       if (event === 'agent/pre-step') before = listener
     },
-    get: () =>
-      bound
-        ? {
-            recoverySnapshot: async () => ({
-              dshSessionId: 'live',
-              acpSessionId: 'claude-a',
-              provider: 'acp-claude',
-            }),
-          }
-        : undefined,
+    get: (key: string) =>
+      key === 'satLocalAgents'
+        ? { commandScope: (kernel: string) => ({ kernel }) }
+        : key === 'dshHomePath'
+          ? (subdir: string) => join(home, subdir)
+          : key === 'dshAcp' && bound
+            ? {
+                recoverySnapshot: async () => ({
+                  dshSessionId: 'live',
+                  acpSessionId: 'claude-a',
+                  provider: 'acp-claude',
+                }),
+              }
+            : undefined,
     llm: { resolveCallConfig: async () => {} },
     workspaceRegistry: { list: () => [workspace], archivedSessionIds: archived },
     sessionController: {
@@ -225,6 +235,7 @@ function fakeHost(cwd: string, home: string, bound = false) {
         sessions.push(
           Session.fromData(new ArraySessionData(log, { getState: () => undefined }), { mode: 'create' }),
         )
+        agents.set(id, { session: sessions.at(-1)! })
         return { sessionId: id }
       },
     },
@@ -257,8 +268,37 @@ function fakeHost(cwd: string, home: string, bound = false) {
     assert.deepEqual(decision.messages.at(-1), input)
     return decision.messages
   }
-  return { sessions, archived, selected, run, prepare, send }
+  return { sessions, archived, selected, run, prepare, send, verifier }
 }
+
+test('native continuation is idempotent, rechecks the writer and never injects a history excerpt', async (t) => {
+  const { home, cwd, write, claude } = await project(t)
+  const sessionId = '00112233-4455-4677-8899-aabbccddeeff'
+  const folder = cwd.replace(/[^a-zA-Z0-9]/g, '-')
+  await write('.claude/projects/' + folder + '/' + sessionId + '.jsonl', { ...claude, sessionId })
+  const { run, prepare, sessions, archived, send, verifier } = fakeHost(cwd, home)
+  const request = { ...(await prepare()), action: 'resume' } as const
+  const occupy = () => write('.claude/sessions/' + process.pid + '.json', { sessionId, pid: process.pid })
+  const path = await occupy()
+  assert.equal((await run(request)).kind, 'error')
+  assert.equal(sessions.length, 0)
+  await rm(path)
+  const [first, ...others] = await Promise.all(Array.from({ length: 8 }, () => run(request)))
+  assert(first?.kind === 'opened')
+  for (const result of others) assert.deepEqual(first, result)
+  assert.deepEqual(await run(request), first)
+  assert.equal(sessions.length, 1)
+  assert.equal(sessions[0]!.snapshotEvents().length, 1)
+  assert.equal((await send('next')).length, 1)
+  assert.equal(await verifier.verify(first.sid, 'acp-codex', cwd), undefined)
+  assert.equal(await verifier.verify(first.sid, 'acp-claude', home), undefined)
+  assert.equal(await verifier.verify(first.sid, 'acp-claude', cwd), sessionId)
+  await occupy()
+  assert.equal(await verifier.verify(first.sid, 'acp-claude', cwd), undefined)
+  await rm(path)
+  archived.push(first.sid)
+  assert.equal(await verifier.verify(first.sid, 'acp-claude', cwd), undefined)
+})
 
 test('double import uses one real DSH session record; it is not a fabricated turn and enters context once', async (t) => {
   const { home, cwd, write, claude } = await project(t)

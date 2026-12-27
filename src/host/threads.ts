@@ -7,6 +7,9 @@ import type { Line, Link, ThreadRow, ThreadsRequest, ThreadsResult } from '../sh
 import { mention } from '../shared/threads.ts'
 import { deliveryText, type NativeHost } from './runtime.ts'
 import { kernelTarget, type Grant, redeem } from './thread-delegation.ts'
+import { NativeFeed, nativeProfile } from './native-feed.ts'
+import { nativeTurns, type NativeJournal } from './native-turns.ts'
+import { resumeRecord } from './history.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -78,6 +81,7 @@ const summary = (title: string, text: string) =>
 export class Threads {
   private grants = new Map<string, Grant>()
   private busy = new Set<string>()
+  private feed = new NativeFeed()
   constructor(
     private ctx: Context,
     private host: NativeHost,
@@ -98,8 +102,142 @@ export class Threads {
     )
   }
 
+  private async native(
+    input: Extract<ThreadsRequest, { action: 'native' | 'fork' }>,
+  ): Promise<ThreadsResult> {
+    const { sid } = input
+    const space = this.ctx.workspaceRegistry.list().find((w) => w.sessionIds.includes(sid as SessionId))
+    if (!space || !this.inWorkspace(sid, space.id)) return invalid('请先打开工作区会话')
+    const agent = await this.host.agent(sid)
+    const selection = agent.model.current()
+    if (!selection) return invalid('请先选择内核和模型')
+    const { provider, model } = selection
+    const kernel = nativeProfile(this.ctx, provider)
+    const engine = this.ctx.get('agentBridgeV1', false)?.describe(provider)?.engine
+    const journal = this.ctx.get('dshAcp' as never, false) as NativeJournal | undefined
+    const { session } = agent
+    if (!journal || session.header.origin === 'subagent' || (engine !== 'claude' && engine !== 'codex'))
+      return invalid('当前会话不支持本机原生历史')
+    const state = await journal.recoverySnapshot(sid)
+    if (
+      state.dshSessionId !== sid ||
+      (state.acpSessionId && state.provider !== provider) ||
+      (state.provider && state.provider !== provider)
+    )
+      return invalid('内核绑定已更改，请重新打开会话')
+    const intended = resumeRecord(session, provider, space.id)
+    const id = state.acpSessionId ?? intended?.nativeId
+    if (!id) return invalid('首条消息建立原生会话后即可查看')
+    if (state.acpSessionId) {
+      const bound = await journal.backendOf(sid)
+      if (bound.state !== 'established' || !bound.acpBinding || bound.provider !== provider)
+        return invalid('无法确认原生会话绑定，请重新连接')
+    }
+    const current = () =>
+      this.inWorkspace(sid, space.id) &&
+      this.ctx.agents.get(agent.id) === agent &&
+      agent.model.current()?.provider === provider &&
+      !this.signal.aborted
+    const events = session.snapshotEvents()
+    const turns =
+      state.kind === 'healthy' && state.acpSessionId && typeof journal.registerNativeFork === 'function'
+        ? nativeTurns(events, sid, id)
+        : []
+    if (input.action === 'native') {
+      // Aliases and redirected profiles can still use their verified native
+      // cursor. Never look up their IDs under the default CLI's home.
+      const feed =
+        kernel &&
+        (await this.feed.read({ kernel, cwd: session.header.cwd ?? space.path, id }).catch(() => undefined))
+      if (!current()) return invalid('会话已关闭')
+      return {
+        ok: true,
+        turns,
+        lines: feed?.lines ?? [],
+        earlier: feed?.earlier,
+        note: !kernel
+          ? '自定义内核仅显示已确认的分支位置'
+          : !feed
+            ? '暂时无法读取原生记录'
+            : !state.acpSessionId
+              ? '发送首条消息时恢复原生会话'
+              : state.kind !== 'healthy'
+                ? '请先恢复原会话连接'
+                : undefined,
+      }
+    }
+    const cut = turns.find((t) => t.seq === input.through)
+    if (!cut) return invalid('此处没有可验证的原生分支位置，请重新选择已完成的回复')
+    const idle = () =>
+      current() &&
+      session.seq === events.length &&
+      agent.status === 'idle' &&
+      !agent.inbox.nextTurn.length &&
+      !agent.inbox.nextStep.length &&
+      agent.model.current()?.model === model
+    if (this.busy.has(sid) || !idle()) return invalid('请等待会话空闲后再创建分支')
+    this.busy.add(sid)
+    try {
+      const scope = journal.nativeForkScope(sid)
+      if (await journal.nativeForkUnsupported(sid, cut.seq, scope))
+        return invalid('当前内核无法在此位置创建原生分支')
+      const descendants = await this.ctx.subagents.listDescendants(agent.id, this.signal)
+      if (
+        descendants.some(
+          (item) =>
+            item.kind === 'child' &&
+            item.activity === 'running' &&
+            this.ctx.agents.get(item.id)?.status !== 'idle',
+        )
+      )
+        return invalid('请先等待子代理完成')
+      if (!idle() || journal.nativeForkScope(sid) !== scope) return invalid('原会话已变化，请重新选择回复')
+      const { sessionId: child } = await this.ctx.sessionController.fork({
+        sessionId: agent.id,
+        atSeq: cut.seq,
+        allowMigration: false,
+      })
+      try {
+        if (!idle() || !this.inWorkspace(child, space.id)) throw Error('Changed fork source')
+        const created = await this.host.agent(child)
+        await journal.registerNativeFork(child, sid, cut.seq)
+        const selected = created.model.current()
+        if (selected?.provider !== provider || selected.model !== model)
+          created.model.select({ provider, model })
+        const lines = visibleLines(events.slice(0, cut.seq + 1))
+        await this.links.put(child, {
+          from: sid,
+          through: cut.seq,
+          anchor: anchor(lines),
+          workspace: space.id,
+          provider,
+          model,
+          native: true,
+          created: Date.now(),
+        })
+      } catch {
+        const created = this.ctx.agents.get(child)
+        if (
+          created?.status === 'idle' &&
+          !created.inbox.nextStep.length &&
+          !created.inbox.nextTurn.length &&
+          created.session
+            .snapshotEvents()
+            .slice(cut.seq + 1)
+            .every((e) => e.type === 'session/title' || e.type === 'model/selection')
+        )
+          await this.ctx.workspaceRegistry.archiveSession(child).catch(() => undefined)
+        return invalid('原生分支登记失败，原会话已保留')
+      }
+      return { ok: true, sid: child, note: '已保留原会话，首条新消息将从所选位置创建原生分支' }
+    } finally {
+      this.busy.delete(sid)
+    }
+  }
+
   async run(input: ThreadsRequest): Promise<ThreadsResult> {
     try {
+      if (input.action === 'native' || input.action === 'fork') return await this.native(input)
       const { sid } = input
       const { sessions, workspaces } = await this.host.catalog(false)
       const owner = new Map<string, string>(
@@ -254,6 +392,7 @@ export class Threads {
     const workspace = next.workspace
     while (
       next &&
+      !next.native &&
       segments.length < maxDepth &&
       next.workspace === workspace &&
       this.inWorkspace(next.from, workspace)
@@ -271,6 +410,7 @@ export class Threads {
     const model = agent?.model.current()
     if (
       !link ||
+      link.native ||
       link.provider !== model?.provider ||
       link.model !== model.model ||
       !agent?.session
@@ -296,6 +436,7 @@ export class Threads {
     const link = this.links.get(agent.id)
     if (
       link &&
+      !link.native &&
       !agent.session
         .snapshotEvents()
         .some((e) => e.type === 'user/message' && e.data.source.kind === 'super-team-transfer')

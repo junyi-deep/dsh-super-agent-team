@@ -69,10 +69,18 @@
 .sat-rail-head {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex: none;
   height: 51px;
   padding-inline: 5px 0;
+}
+.sat-rail .sat-rail-head h2 {
+  font-size: 14px;
+  line-height: 1.4;
+  margin: 0;
+}
+.sat-rail-head > .sat-glyph {
+  color: var(--sub);
 }
 .sat-rail-head button {
   margin-inline-start: auto;
@@ -248,7 +256,8 @@
 }
 .sat-rail-foot {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: auto auto auto;
+  justify-content: space-between;
   gap: 2px;
   padding: 9px 0;
   border-top: 1px solid var(--line);
@@ -257,19 +266,17 @@
   scrollbar-width: thin;
 }
 .sat-rail-foot button:not(.sat-icon) {
-  gap: 6px;
+  gap: 4px;
   font-size: 12.5px;
   white-space: nowrap;
-  padding-inline: 7px;
-}
-.sat-rail:not([data-folded='true']) .sat-rail-foot > button:last-child {
-  grid-column: 1 / -1;
+  padding-inline: 4px;
 }
 .sat-rail-foot .sat-glyph {
   width: 16px;
   height: 16px;
 }
 .sat-rail[data-folded='true'] .sat-rail-foot {
+  justify-content: stretch;
   grid-template-columns: 1fr;
 }
 .sat-rail[data-folded='true'] button:not(.sat-icon) {

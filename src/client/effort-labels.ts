@@ -1,5 +1,15 @@
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
 
+export function managedCaption(state: ModelDirectoryState) {
+  const { current, status, groups, failures } = state
+  if (!current?.provider.startsWith('acp-') || status !== 'ready') return
+  if (failures.some((group) => group.id === current.provider)) return
+  const group = groups.find((g) => g.id === current.provider)
+  if (!group?.models.length || group.models.some((m) => m.id === current.model)) return
+  if (current.model === 'dsh-acp:current-config') return '跟随内核'
+  if (current.model === 'dsh-acp:agent-managed') return '内核管理'
+}
+
 const names = new Map([
   ['default', '默认'],
   ['none', '无'],

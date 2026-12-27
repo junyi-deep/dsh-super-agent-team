@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { ClaudeUsage, TeamRemote } from '../shared/remote.ts'
+import type { ClaudeUsage, BridgeRemote } from '../shared/bridge-remote.ts'
 
 const fields = [
   ['input', '未缓存输入'],
@@ -13,7 +13,7 @@ export function ClaudeUsagePanel({
   sid,
   running,
 }: {
-  remote: TeamRemote
+  remote: BridgeRemote
   sid: string
   running: boolean
 }) {

@@ -160,3 +160,43 @@ test(
     assert.deepEqual(await scan('acp-claude'), [])
   },
 )
+
+test('an alias of a bundled Codex or Claude launch previews only the selected project', async (t) => {
+  const { commandScope } = await import('../src/host/acp-defaults.ts')
+  const { cwd, home, put } = await fixture(t)
+  for (const kernel of ['claude', 'codex'] as const) {
+    const command = kernel === 'codex' ? 'codex-acp' : 'claude-agent-acp'
+    const profile = { command, env: {}, args: [], runtime: kernel }
+    const scope = commandScope('work', profile, {})
+    assert.deepEqual(scope, { kernel, projectOnly: true })
+    const path = kernel === 'codex' ? '.agents/skills/' : '.claude/skills/'
+    const header = '---\ndescription: Check\n---\nprivate contents'
+    await put(path + 'review/SKILL.md', header)
+    await put(path + 'private/SKILL.md', header, home)
+    assert.deepEqual(await localCommands('acp-work', cwd, home, scope), [
+      { kind: 'skill', name: kernel === 'codex' ? '$review' : 'review', description: 'Check' },
+    ])
+    const nested = join(cwd, 'nested')
+    await mkdir(nested, { recursive: true })
+    assert.deepEqual(await localCommands('acp-work', nested, home, scope), [])
+    assert.deepEqual(await localCommands('acp-work', home, home, scope), [])
+    assert.equal(commandScope(kernel, profile, {})?.projectOnly, false)
+    const customized: Parameters<typeof commandScope>[1][] = [
+      { ...profile, env: { HOME: '/elsewhere' } },
+      { ...profile, env: { CLAUDE_CONFIG_DIR: '/elsewhere' } },
+      { ...profile, env: { CODEX_HOME: '/elsewhere' } },
+      { ...profile, args: ['--profile', 'different'] },
+      { ...profile, command: '/opt/other/' + command },
+      { ...profile, command: 'wrapper' },
+      { ...profile, runtime: kernel === 'codex' ? 'claude' : 'codex' },
+    ]
+    for (const alternate of customized) {
+      assert.equal(commandScope('work', alternate, {}), undefined)
+      assert.equal(commandScope(kernel, alternate, {}), undefined)
+    }
+    assert.equal(
+      commandScope('work', profile, { [kernel === 'claude' ? 'claude_config_dir' : 'codex_home']: '/other' }),
+      undefined,
+    )
+  }
+})

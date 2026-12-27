@@ -1,4 +1,4 @@
-import { blockedBy } from '../shared/projects.ts'
+import { blockedBy, looksSensitive, templateStatus } from '../shared/projects.ts'
 import { attach, control, record, downstream } from './missions.ts'
 import { randomUUID } from 'node:crypto'
 import {
@@ -15,11 +15,9 @@ import {
   type Limits,
   type Member,
 } from '../shared/schema.ts'
+import { need } from './session-utils.ts'
+export { need } from './session-utils.ts'
 const uid = () => randomUUID()
-export function need<T>(v: T | null | undefined | false, error = '缺少有效参数'): T {
-  if (!v) throw Error(error)
-  return v
-}
 export const active = (t: Task) => t.phase === 'running' || t.phase === 'waiting'
 export const terminal = (t: Task) => ['done', 'failed', 'cancelled'].includes(t.phase)
 export const findTeam = (s: State, id?: string) =>
@@ -112,7 +110,7 @@ export function notify(
 }
 
 export const readOnlyDelivery = (job?: Job) =>
-  !!job?.botMessage || job?.replyMode === 'receipt' || job?.replyMode === 'notice'
+  !!job?.recovery || !!job?.botMessage || job?.replyMode === 'receipt' || job?.replyMode === 'notice'
 
 // A dispatched turn settles when it ends. A later reply cannot resume its
 // task or replace an answer already returned to the original caller.
@@ -127,6 +125,21 @@ export function deliveryAllowed(t: Team, j: Job, catalog?: Catalog) {
       (!catalog || catalog.sessions.some((r) => r.id === sid && !r.child && !r.archived && r.wid === m.wid))
     )
   }
+  if (j.recovery)
+    return (
+      t.leader === j.sid &&
+      granted(j.sid) &&
+      granted(j.from) &&
+      t.tasks.some(
+        (a) =>
+          a.id === j.task &&
+          a.sid === j.from &&
+          a.recovery?.job === j.id &&
+          a.recovery.state === 'assessing' &&
+          a.phase === 'blocked' &&
+          a.recovery.until > Date.now(),
+      )
+    )
   if (j.botMessage) {
     const { sourceWorkspace, handle } = j.botMessage
     return (
@@ -226,7 +239,7 @@ function hasCycle(tasks: Task[]) {
 export function refresh(s: State, now = Date.now()) {
   for (const t of s.teams) {
     for (const a of t.tasks)
-      if (['ready', 'blocked'].includes(a.phase))
+      if (['ready', 'blocked'].includes(a.phase) && a.recovery?.state !== 'assessing')
         a.phase = a.sid && !a.vacancy && ready(t, a) ? 'ready' : 'blocked'
     if (t.paused) continue
     t.waits = t.waits.filter((w) => {
@@ -274,6 +287,10 @@ export function applyCommand(
         '每个角色需要不同会话',
       )
       need(template.roles.length <= Math.min(s.limits.members, defaults.members), '团队人数超过限制')
+      // Recheck the exact live members on submit. An agent can have become
+      // busy, paused or disconnected while the picker was open.
+      const issue = templateStatus({ ...c, data: s }, template, wid, q.deps ?? [])
+      if (issue) throw Error(issue)
     }
     const lead = template ? q.deps?.[template.leader] : owner ? q.sid : actor
     if (lead) need(live(c, lead).wid === wid, '初始负责人须在本工作区')
@@ -463,11 +480,22 @@ export function applyCommand(
     }
     case 'template':
       admin()
+      need(
+        !looksSensitive(q.title ?? t.name) &&
+          !t.members.some((r) => looksSensitive(r.role) || looksSensitive(r.instructions)),
+        '请先移除模板名称、角色或指令中的敏感配置',
+      )
       s.templates.push({
         id: uid(),
         name: q.title ?? t.name,
         leader: t.members.findIndex((m) => m.sid === t.leader),
-        roles: t.members.map(({ sid, wid, depth, ...r }) => r),
+        roles: t.members.map(({ sid, role, instructions, level }) => ({
+          role,
+          instructions,
+          level: sid !== t.leader && level === 'manage' ? 'work' : level,
+          provider: '',
+          model: '',
+        })),
       })
       break
     case 'member': {
@@ -488,6 +516,7 @@ export function applyCommand(
         role: q.role ?? old?.role ?? r.title,
         level,
         instructions: q.instructions ?? old?.instructions ?? '',
+        engine: r.engine,
         provider: r.provider,
         model: r.model,
         depth: old?.depth ?? 0,
@@ -519,7 +548,11 @@ export function applyCommand(
     case 'task': {
       manage()
       if (sid) worker(sid)
-      else need(owner && q.role && engines.some((k) => k === q.provider), '未指定执行者')
+      else
+        need(
+          owner && q.role && (q.provider === 'external' || engines.some((k) => k === q.provider)),
+          '未指定执行者',
+        )
       if (q.review === 'agent') {
         need(q.reviewer && q.reviewer !== sid, '需要独立评审者')
         worker(need(q.reviewer))
@@ -531,7 +564,10 @@ export function applyCommand(
         title: need(q.title),
         vacancy: sid
           ? undefined
-          : { role: need(q.role), engine: need(engines.find((k) => k === q.provider)) },
+          : {
+              role: need(q.role),
+              engine: q.provider === 'external' ? 'external' : need(engines.find((k) => k === q.provider)),
+            },
         description: q.text ?? '',
         sid,
         review: q.review ?? 'self',
@@ -561,6 +597,7 @@ export function applyCommand(
       manage()
       need(owner || t.mode !== 'manual')
       const a = task()
+      need(a.recovery?.state !== 'assessing' && a.recovery?.state !== 'fixing', '请先停止自动修复')
       if (a.vacancy) admin()
       need(['blocked', 'ready', 'failed'].includes(a.phase), '已开始的任务不能改派')
       const reassigned = !!sid && sid !== a.sid
@@ -584,6 +621,12 @@ export function applyCommand(
     case 'approve':
     case 'reject': {
       const a = task()
+      // A stale return form must never become a refusal to run a pending plan.
+      if (q.deliveryVersion !== undefined)
+        need(
+          a.phase === 'review' && (a.deliveryVersion ?? 0) === q.deliveryVersion,
+          '交付版本或状态已变化，请重新查看结果',
+        )
       if (a.phase === 'review') {
         need(owner || (a.review === 'agent' && a.reviewer === actor), '无验收权限')
         if (q.action === 'approve') settle(s, t, a, 'done', q.text ?? '验收通过')
@@ -620,9 +663,13 @@ export function applyCommand(
     case 'report': {
       const a = task()
       need((owner || a.sid === actor) && active(a), '只能回报自己的运行任务')
+      need(!a.failureReport, '已报告失败，等待原生回合结束')
       a.result = need(q.text)
       a.proof = ''
-      if (q.flag) settle(s, t, a, 'failed', '执行失败')
+      if (q.flag && !owner && run && run === a.run) {
+        a.failureReport = run
+        a.note = '已报告失败，等待原生回合结束'
+      } else if (q.flag) settle(s, t, a, 'failed', '执行失败')
       else a.note = '已回报，等待本轮结束'
       break
     }
@@ -634,6 +681,10 @@ export function applyCommand(
       need(['unknown', 'cancelled', 'failed'].includes(a.phase), '该任务无需重试')
       need(a.attempt <= limit(s, t, 'retries') || q.flag, '超过重试次数')
       if (!a.history?.some((h) => h.number === a.attempt)) record(a)
+      delete a.recovery
+      delete a.recoveryGrant
+      delete a.failureReport
+      delete a.failureHint
       a.approved = true
       a.result = ''
       a.proof = ''

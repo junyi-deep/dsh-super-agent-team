@@ -1,0 +1,369 @@
+/* Leave other sessions and standalone panel providers alone. */
+[data-session-panel]:has(.sat-claude-usage) [data-session-panel-section='claude-style-tokens'],
+[data-session-panel]:has([data-session-panel-section='dsh-context'])
+  [data-session-panel-section='claude-style-context']:has(.dsh-claude-panel-context[aria-hidden='true']) {
+  display: none !important;
+}
+.sat-claude-usage {
+  color: var(--dsw-alias-label-secondary, inherit);
+  font-size: 13px;
+}
+.sat-claude-usage dl {
+  margin: 0;
+}
+.sat-claude-usage dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 2px;
+}
+.sat-claude-usage dd {
+  color: var(--dsw-alias-label-primary, inherit);
+  font-variant-numeric: tabular-nums;
+  margin: 0;
+}
+.sat-kernel {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+.sat-kernel .sat-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: clamp(76px, 17vw, 156px);
+  min-width: 0;
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  padding: 4px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+}
+.sat-kernel .sat-trigger:enabled:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.sat-kernel .sat-trigger:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+.sat-kernel .sat-trigger > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sat-kernel .sat-trigger svg {
+  flex-shrink: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-kernel .sat-trigger svg {
+    transition: transform 120ms ease;
+  }
+}
+.sat-kernel .sat-trigger[aria-expanded='true'] > svg:last-child {
+  transform: rotate(180deg);
+}
+.sat-kernel .sat-trigger:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.sat-kernel [role='alert'] {
+  color: var(--dsw-alias-state-error-primary);
+  max-width: 10em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sat-kernel .sat-trigger > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat-kernel .sat-trigger > .am-agent-icon {
+  flex: none;
+}
+/* Only grow the leading cell that owns our icon. DSH keeps the native
+   status in the same cell and already lets the title ellipsize. */
+[role='treeitem'][data-row-key^='session:'] > span:first-child:has(> .sat-session-agent) {
+  width: max-content;
+  min-width: 16px;
+  column-gap: 2px;
+}
+.sat-session-agent {
+  display: inline-flex;
+  order: -1;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+/* Archived rows reserve a blank cell and explain their state on hover. */
+[role='treeitem'][data-row-key^='session:'][aria-description] > span:first-child > .sat-session-agent {
+  display: none;
+}
+.sat-home .sat-settings-note:not(:empty) {
+  color: var(--sub);
+  margin: 6px 0;
+}
+.sat-home .sat-health strong {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  font-weight: 550;
+}
+.sat-home .sat-health {
+  padding-block: 10px;
+}
+.sat-home .sat-health button,
+.sat-home .sat-health-heading button {
+  padding-block: 4px;
+  min-height: 29px;
+}
+.sat-home .sat-defaults {
+  margin-bottom: 10px;
+}
+.sat-home .sat-defaults label {
+  font-weight: 500;
+}
+.sat-home .sat-settings p {
+  font-size: 12px;
+}
+.sat-home .sat-health-heading {
+  margin-top: 24px;
+}
+@container sat (max-width: 610px) {
+  .sat-home .sat-health {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .sat-home .sat-version {
+    text-align: left;
+    font-size: 12px;
+  }
+}
+.sat-home .sat-defaults {
+  display: flex;
+  gap: 10px;
+  align-items: end;
+  flex-wrap: wrap;
+}
+.sat-home .sat-defaults label {
+  flex: 1 1 145px;
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+}
+.sat-home .sat-health {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.2fr) minmax(0, 1fr) 6.5em;
+  align-items: center;
+  border-bottom: 1px solid var(--edge);
+}
+.sat-home .sat-health button {
+  justify-self: end;
+}
+.sat-home .sat-health strong {
+  padding-inline-start: 5px;
+}
+.sat-home .sat-health .sat-health-name {
+  justify-self: start;
+  padding-inline: 5px;
+  border: 0;
+  background: transparent;
+  font-weight: 550;
+}
+.sat-home .sat-health-name .sat-glyph {
+  width: 14px;
+  color: var(--sub);
+}
+.sat-home .sat-health-name[aria-expanded='true'] .sat-glyph {
+  transform: rotate(180deg);
+}
+.sat-home .sat-health-state {
+  color: var(--sub);
+}
+.sat-home .sat-health-state[data-ok] {
+  color: var(--ink);
+}
+.sat-home .sat-health-state[data-ok]::before {
+  display: inline-block;
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-success-primary, var(--ink));
+  vertical-align: middle;
+}
+.sat-home .sat-version {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--sub);
+}
+.sat-home .sat-health-detail {
+  grid-column: 1/-1;
+  padding: 8px 12px;
+  background: var(--hover);
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--sub);
+  user-select: text;
+  line-height: 1.7;
+}
+@container sat (max-width: 610px) {
+  .sat-home .sat-health {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) auto;
+    gap: 2px 6px;
+  }
+  .sat-home .sat-health-state {
+    grid-column: 2;
+    grid-row: 1/3;
+  }
+  .sat-home .sat-version {
+    grid-column: 1;
+    grid-row: 2;
+    text-align: left;
+    padding-left: 28px;
+  }
+  .sat-home .sat-health button:not(.sat-health-name) {
+    grid-column: 3;
+    grid-row: 1/3;
+    padding-inline: 7px;
+  }
+  .sat-home .sat-defaults label {
+    flex-basis: 100%;
+  }
+}
+
+.sat-home.sat-dashboard .sat-import {
+  padding-top: 18px;
+}
+.sat-health-state,
+.sat-version {
+  font-size: 12px;
+}
+.sat-home .sat-health-name {
+  min-width: 0;
+  max-width: 100%;
+}
+.sat-home .sat-health-name:hover {
+  background: var(--hover);
+}
+.sat-home .sat-health-detail {
+  overflow-wrap: anywhere;
+}
+
+/* Native composer dock. Local replies stay separate from the model transcript. */
+.sab-live {
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 0 6px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 10px);
+  padding: 4px 6px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base, Canvas);
+  font: inherit;
+  font-size: 13px;
+  container-type: inline-size;
+}
+.sab-live-row,
+.sab-live-row button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+.sab-live-row button {
+  border: none;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 5px;
+  cursor: pointer;
+}
+.sab-live-row button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sab-live-row button:enabled:is(:hover, :focus-visible) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.sab-live-row .sab-live-summary {
+  flex: 1;
+  gap: 7px;
+}
+.sab-live-row svg,
+.sab-live-row span {
+  flex-shrink: 0;
+}
+.sab-live-summary strong {
+  font-weight: 550;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sab-live-row span {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sab-live-row [role='status'] {
+  margin-inline-start: auto;
+}
+.sab-live-summary[aria-expanded='true'] .sat-glyph {
+  transform: rotate(180deg);
+}
+.sab-live-body {
+  max-height: min(24vh, 192px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1px 6px 4px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.sab-live-question {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-secondary);
+}
+.sab-live[data-phase='reply'] [role='status'] {
+  color: var(--dsw-alias-text-success, var(--dsw-alias-label-primary));
+}
+.sab-live[data-pending='true'] [role='status']::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  margin: 0 5px 2px 0;
+}
+@container (width < 380px) {
+  .sab-live-id {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sab-live[data-pending='true'] [role='status']::before {
+    animation: sab-live-wait 1.3s ease-in-out infinite alternate;
+  }
+  .sab-live-summary .sat-glyph {
+    transition: transform 140ms ease-out;
+  }
+}
+@keyframes sab-live-wait {
+  to {
+    opacity: 0.25;
+  }
+}

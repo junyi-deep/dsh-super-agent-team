@@ -1,11 +1,14 @@
+import { NativeSession } from './native-session.tsx'
 import { ThreadPicker, type Route, type ThreadActions } from './threads.tsx'
 import { Choice } from './choice.tsx'
+import { IconAction } from './glyph.tsx'
 import { useMemo, useState, useSyncExternalStore } from 'react'
 import type { ModelDirectory, ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import type { Adapter } from './panel.tsx'
+import type { Adapter } from './kernels.ts'
 import { agentModelLabel, kernelChoices, kernelName, routeFor } from './kernels.ts'
 
 type Props = {
+  settings: () => void
   actions: ThreadActions
   directory: ModelDirectory
   adapter: () => Adapter | undefined
@@ -14,7 +17,7 @@ type Props = {
   locked: boolean
 }
 
-export function KernelPicker({ directory, sid, blank, locked, adapter, actions }: Props) {
+export function KernelPicker({ directory, sid, blank, locked, adapter, actions, settings }: Props) {
   const state = useSyncExternalStore<ModelDirectoryState>(
     (fn) => directory.store.subscribe(fn),
     () => directory.store.getSnapshot(),
@@ -28,6 +31,9 @@ export function KernelPicker({ directory, sid, blank, locked, adapter, actions }
   const selected = choices.find((x) => x.id === currentKey)
   const delegated = agentModelLabel(current, state.current?.model ?? '')
   const online = state.groups.some((g) => g.id === current && g.models.length)
+  const scanning = state.status === 'loading' || state.status === 'idle'
+  const offline = !scanning && ((current.startsWith('acp-') && !online) || !choices.some((x) => 'model' in x))
+  const switching = pending || state.status === 'selecting'
   async function change(id: string) {
     const choice = choices.find((x) => x.id === id)
     if (!choice || !('model' in choice)) return
@@ -61,28 +67,36 @@ export function KernelPicker({ directory, sid, blank, locked, adapter, actions }
     }
   }
   return (
-    <div className="sat-kernel">
+    <div className="sat-kernel" aria-busy={scanning || switching}>
       <Choice
         grouped
         label="选择内核"
-        title={state.error || '选择内核与模型 · ' + (selected?.label ?? kernelName(current))}
-        value={currentKey}
-        disabled={
-          locked || pending || state.status === 'selecting' || state.status === 'loading' || !choices.length
+        title={
+          scanning
+            ? '正在读取本机内核与模型'
+            : switching
+              ? '正在切换模型'
+              : state.error || '选择内核与模型 · ' + (selected?.label ?? kernelName(current))
         }
+        value={currentKey}
+        disabled={locked || switching || scanning || !choices.length}
         placeholder={
-          !current
-            ? '选择内核'
-            : kernelName(current) +
-              (delegated && online
-                ? ' · ' + delegated
-                : state.status === 'loading'
-                  ? ' · 加载中'
-                  : '（不可用）')
+          scanning
+            ? '读取内核中…'
+            : switching
+              ? '正在切换…'
+              : offline && !current
+                ? '暂无可用模型'
+                : !current || (blank && !current.startsWith('acp-') && !online && !offline)
+                  ? '选择内核'
+                  : kernelName(current) + (delegated && online ? ' · ' + delegated : '（不可用）')
         }
         onChange={(id) => void change(id)}
         items={choices}
       />
+      {(offline || error) && !switching && (
+        <IconAction name="设置" label="检查内核连接或重新扫描" onClick={settings} />
+      )}
       <ThreadPicker
         sid={sid}
         blank={blank}
@@ -92,6 +106,15 @@ export function KernelPicker({ directory, sid, blank, locked, adapter, actions }
         destination={destination}
         reset={() => setDestination(undefined)}
       />
+      {!blank && current.startsWith('acp-') && (
+        <NativeSession
+          key={sid + ':' + current}
+          sid={sid}
+          provider={current}
+          locked={locked}
+          actions={actions}
+        />
+      )}
       {error && (
         <span role="alert" title={error}>
           {error}

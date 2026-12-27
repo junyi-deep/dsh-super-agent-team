@@ -1,3 +1,5 @@
+import type { Overview } from '../shared/overview.ts'
+import { SeatBar, onSeatsChanged } from './seat-bar.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { Result } from '../shared/schema.ts'
 import type { TeamRemote } from '../shared/remote.ts'
@@ -39,13 +41,41 @@ export function PlanNotice({ remote, sid, running, onBoard, start, open }: Props
       ctrl.abort()
     }
   }, [running, remote, sid])
+  const [board, setBoard] = useState<Overview>()
+  const tid = result?.vacancies?.length ? result.id : undefined
+  useEffect(() => {
+    if (!tid || onBoard) return
+    let seq = 0
+    const load = async () => {
+      const n = ++seq
+      const res = await remote.overview({}).catch(() => null)
+      if (n !== seq || !res?.ok) return
+      const team = res.value.teams.find((t) => t.id === tid)
+      setBoard(res.value)
+      if (!team?.vacancies?.length)
+        set(
+          team ? { id: tid, ok: true, note: '已补齐 · 现有 ' + team.members.length + ' 名成员' } : undefined,
+        )
+    }
+    const stop = onSeatsChanged(() => void load())
+    void load()
+    return () => {
+      seq++
+      stop()
+    }
+  }, [tid, remote, onBoard])
+  const team = board?.teams.find((t) => t.id === tid)
   if (!result || onBoard || running) return null
   const action = result.retryDraft ? '填回编队指令' : result.leader ? '查看会话' : '查看编排'
   return (
     <div className="sat sat-notice" role="status">
       <Action
         className="sat-notice-body"
-        title={result.note + ' · ' + action}
+        title={
+          (team?.vacancies?.length ? '尚缺 ' + team.vacancies.map((v) => v.role).join('、') : result.note) +
+          ' · ' +
+          action
+        }
         onClick={() => {
           if (result.retryDraft) {
             if (start(result.retryDraft)) set(undefined)
@@ -58,11 +88,18 @@ export function PlanNotice({ remote, sid, running, onBoard, start, open }: Props
         }}
       >
         <Glyph name={result.ok ? 'check' : 'failed'} solid={result.ok} />
-        <span>{result.note}</span>
+        <span>{team?.vacancies?.length ? '小队已建立 · ' + team.members.length + ' 人' : result.note}</span>
         {action}
         <Glyph name="arrow" />
       </Action>
-      <IconAction name="close" label={result.leader ? "收起本次消息回执" : "收起本次编排结果"} onClick={() => set(undefined)} />
+      <IconAction
+        name="close"
+        label={result.leader ? '收起本次消息回执' : '收起本次编排结果'}
+        onClick={() => set(undefined)}
+      />
+      {board && team && (
+        <SeatBar team={team} sessions={board.sessions} workspaces={board.workspaces} remote={remote} />
+      )}
     </div>
   )
 }

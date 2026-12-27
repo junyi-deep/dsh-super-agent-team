@@ -1,3 +1,19 @@
+.sat-send-team {
+  appearance: none;
+  display: inline-grid;
+  place-items: center;
+  border: 0;
+  border-radius: 7px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  cursor: pointer;
+  background: transparent;
+  color: inherit;
+}
+.sat-send-team:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
 .sat-desk-sheet {
   max-width: 820px;
   margin-inline: auto;
@@ -196,6 +212,26 @@
   padding: 15px 0 13px;
   gap: 9px;
 }
+.sat-desk .sat-unread-switch:not([data-count='0']) small {
+  color: color-mix(in srgb, var(--active) 75%, var(--ink));
+  background: color-mix(in srgb, var(--active) 11%, transparent);
+}
+.sat-desk-shell [data-unread='true'] :is(.sat-desk-title, .sat-rail-name strong)::before,
+.sat-desk-shell .sat-mini-item[data-unread='true'] > span:first-child::before {
+  content: '';
+  display: inline-block;
+  vertical-align: 0.12em;
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 5px;
+  border-radius: 50%;
+  background: var(--active);
+}
+.sat-desk-shell .sat-elapsed {
+  color: color-mix(in srgb, var(--active) 75%, var(--ink));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .sat-desk-heading {
   flex: 1;
   min-width: 0;
@@ -298,7 +334,7 @@
   margin: 0 0 7px;
   color: var(--ink);
 }
-.sat-issues button:not(.sat-home-more) {
+.sat-issues > button:not(.sat-home-more) {
   display: flex;
   width: 100%;
   padding: 8px;
@@ -336,7 +372,7 @@
 .sat-inbox-reason[data-failed='true'] {
   color: var(--danger);
 }
-.sat-issues button > svg:last-child {
+.sat-issues > button > svg:last-child {
   width: 14px;
   color: var(--dim);
 }
@@ -574,10 +610,24 @@
 }
 .sat-desk .sat-no-cards,
 .sat-desk .sat-empty-teams {
-  margin: 32px auto;
+  margin: auto;
   text-align: center;
   background: none;
   max-width: 360px;
+}
+.sat-desk:has(> .sat-empty-teams, > .sat-desk-content > .sat-no-cards),
+.sat-desk-content:has(> .sat-no-cards) {
+  display: flex;
+  flex-direction: column;
+}
+.sat-desk:has(> .sat-empty-teams, > .sat-desk-content > .sat-no-cards) {
+  min-height: 100%;
+}
+.sat-desk-content:has(> .sat-no-cards) {
+  flex: 1;
+}
+.sat-desk .sat-no-cards {
+  padding-block: 18px;
 }
 .sat-desk :is(.sat-no-cards, .sat-empty-teams) > svg {
   color: var(--sub);
@@ -587,10 +637,23 @@
 }
 .sat-desk :is(.sat-no-cards, .sat-empty-teams) > strong {
   display: block;
+  font-size: 15px;
+  font-weight: 600;
 }
 .sat-desk :is(.sat-no-cards, .sat-empty-teams) > button {
   margin: 9px 3px;
   padding: 4px 9px;
+}
+.sat-desk .sat-empty-teams {
+  width: 100%;
+}
+.sat-desk .sat-empty-teams .sat-trigger {
+  margin: 12px 0 4px;
+  padding: 7px 9px;
+  gap: 7px;
+}
+.sat-desk .sat-empty-teams p[role='alert'] {
+  color: var(--danger);
 }
 @container desk-main (max-width:800px) {
   .sat-desk-board {
@@ -624,7 +687,7 @@
     max-width: none;
     margin-bottom: 4px;
   }
-  .sat-desk-controls .sat-inbox-switch {
+  .sat-desk-controls .sat-unread-switch {
     margin-inline-end: auto;
   }
   .sat-desk-main .sat-desk-head {

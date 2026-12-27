@@ -1,0 +1,101 @@
+.sat .sat-seats {
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  margin: 4px 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--canvas, var(--hover));
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 1.4;
+  border: 1px solid var(--edge);
+  overflow-wrap: anywhere;
+}
+.sat
+  .sat-seats
+  :is(.sat-seat-summary, .sat-seat-label, .sat-seat-actions, .sat-seat-picker, .sat-seat-picker > span) {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+.sat .sat-seat-summary,
+.sat .sat-seat-picker {
+  flex-wrap: wrap;
+}
+.sat .sat-seats .sat-seat-label {
+  flex: 1 1 145px;
+  color: var(--pending, var(--sub));
+}
+.sat .sat-seat-label strong {
+  white-space: nowrap;
+  font-weight: 550;
+}
+.sat .sat-seat-label span {
+  color: var(--sub);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sat .sat-seat-actions {
+  flex-wrap: wrap;
+}
+.sat .sat-seat-actions button[aria-expanded='true'] svg:last-child {
+  transform: rotate(180deg);
+}
+.sat .sat-seat-picker {
+  margin-top: 6px;
+}
+.sat .sat-seat-picker .sat-choice {
+  flex: 1 1 126px;
+  min-width: 0;
+  max-width: 100%;
+}
+.sat .sat-seats :is(button, button.sat-trigger) {
+  font: inherit;
+  min-height: 26px;
+  height: 26px;
+  padding: 3px 7px;
+  gap: 4px;
+  width: auto;
+  white-space: nowrap;
+}
+.sat .sat-seats button.sat-trigger {
+  width: 100%;
+  max-width: 100%;
+  justify-content: space-between;
+}
+.sat .sat-seats svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.sat .sat-seats [role='alert'] {
+  color: var(--danger);
+  margin-top: 5px;
+  max-height: 74px;
+  overflow: auto;
+}
+.sat.sat-squads .sat-seats {
+  margin: 2px 0 5px;
+}
+.sat.sat-notice:has(.sat-seats) {
+  flex-wrap: wrap;
+}
+.sat.sat-notice .sat-seats {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.sat .sat-seat-inbox {
+  padding-block: 3px;
+}
+.sat .sat-seat-inbox > strong {
+  font: inherit;
+  font-weight: 550;
+  margin-inline-start: 8px;
+}
+.sat .sat-seat-picker > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

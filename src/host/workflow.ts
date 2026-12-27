@@ -23,18 +23,7 @@ import {
 } from './board.ts'
 import { addMission } from './missions.ts'
 
-// A missing reset time needs a deliberate wake. Only structured provider
-// failures count, never text written by an assistant or returned by a tool.
-export function quotaUntil(
-  error: { code: string; status?: number; providerRetryAfterMs?: number },
-  at: number,
-) {
-  if (error.code !== 'RATE_LIMIT' && error.status !== 429 && error.code !== 'QUOTA_EXCEEDED') return
-  const ms = error.providerRetryAfterMs
-  if (ms === undefined || !Number.isFinite(ms) || ms < 0 || at + ms > 8640000000000000) return 0
-  return Math.ceil(at + ms)
-}
-
+export { quotaUntil } from './session-utils.ts'
 export function pauseQuota(s: State, sid: string, until?: number, now = Date.now()) {
   if (until === undefined || (until && until <= now)) return
   const w = (s.workflows ??= emptyWorkflows())

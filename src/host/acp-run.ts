@@ -6,7 +6,9 @@ import { bridges, findCli } from './local-agents.ts'
 const command = process.argv[2] ?? ''
 const bridge = bridges.get(command)
 if (!bridge) throw new Error('Unknown ACP bridge')
-const cli = await findCli(bridge, process.env)
+const explicit = process.env.DSH_BRIDGE_EXPLICIT_PATH === '1'
+delete process.env.DSH_BRIDGE_EXPLICIT_PATH
+const cli = await findCli(bridge, explicit ? process.env : {})
 if (!cli) throw new Error('Local CLI not found: ' + bridge.cli)
 process.env[bridge.variable] = cli
 const entry =

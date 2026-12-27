@@ -1,6 +1,6 @@
 import type { Task, Member, Row, Team } from '../shared/schema.ts'
 
-type Phase = Pick<Task, 'phase' | 'approved'>
+type Phase = Pick<Task, 'phase' | 'approved' | 'recovery'>
 const labels = {
   blocked: '等待依赖',
   ready: '排队中',
@@ -13,7 +13,11 @@ const labels = {
   cancelled: '已取消',
 }
 export const needsPlan = (a: Phase) => !a.approved && (a.phase === 'ready' || a.phase === 'blocked')
-export const status = (a: Phase) => (needsPlan(a) ? '待批准' : labels[a.phase])
+export function status(a: Phase) {
+  if (a.recovery?.state === 'assessing') return '主控核对'
+  if (a.recovery?.state === 'fixing' && a.phase === 'running') return '修复中'
+  return needsPlan(a) ? '待批准' : labels[a.phase]
+}
 
 const phaseIcons = {
   blocked: 'blocked',
@@ -27,6 +31,7 @@ const phaseIcons = {
   cancelled: 'cancelled',
 } as const
 export function taskState(a: Phase & Partial<Pick<Task, 'vacancy'>>) {
+  if (a.recovery?.state === 'assessing') return { icon: 'running', label: status(a) } as const
   if (a.phase === 'blocked' && a.vacancy) return { icon: 'plus', label: '确认分配' } as const
   return { icon: needsPlan(a) ? '审批' : phaseIcons[a.phase], label: status(a) } as const
 }

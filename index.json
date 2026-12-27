@@ -1,13 +1,13 @@
 {
   "format": 1,
-  "title": "DSH Super Agent Team",
+  "title": "DSH Agent Bridge & Super Agent Team",
   "plugins": [
     {
       "name": "dsh-super-agent-team",
       "title": "Super Agent Team",
       "description": {
-        "zh": "在 DSH 会话中切换内核，编排跨工作区团队、任务依赖与审批。",
-        "en": "Choose a session backend and coordinate teams, task dependencies and approvals across workspaces."
+        "zh": "在 DSH 原生会话中编排团队、任务、协作与验收。外部内核可选装 Agent Bridge。",
+        "en": "Team coordination, task planning and cross-workspace collaboration in DeepSeek Harness"
       },
       "author": "junyi-deep",
       "homepage": "https://github.com/junyi-deep/dsh-super-agent-team",
@@ -15,6 +15,18 @@
         "url": "https://github.com/junyi-deep/dsh-super-agent-team"
       },
       "versions": [
+        {
+          "version": "0.12.0",
+          "publishTimestamp": 1798382626,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/junyi-deep/dsh-super-agent-team",
+            "commit": "c5d35755b904fa667e01ed047c35a0cbb8ab1320"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+          }
+        },
         {
           "version": "0.11.1",
           "publishTimestamp": 1797778470,
@@ -280,6 +292,34 @@
           }
         }
       ]
+    },
+    {
+      "name": "dsh-agent-bridge",
+      "title": "Agent Bridge",
+      "author": "junyi-deep",
+      "homepage": "https://github.com/junyi-deep/dsh-super-agent-team",
+      "repository": {
+        "url": "https://github.com/junyi-deep/dsh-super-agent-team"
+      },
+      "versions": [
+        {
+          "version": "0.1.0",
+          "publishTimestamp": 1798382626,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/junyi-deep/dsh-super-agent-team",
+            "commit": "b900089b5aad68259b358679980784c435e13e72",
+            "path": "agent-bridge"
+          },
+          "engines": {
+            "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+          }
+        }
+      ],
+      "description": {
+        "zh": "在 DSH 原生会话中使用 Claude Code、Codex、OpenCode 和 Pi。",
+        "en": "Claude Code, Codex, OpenCode and Pi in native DeepSeek Harness sessions"
+      }
     }
   ]
 }

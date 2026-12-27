@@ -72,6 +72,34 @@ test('kernel picker omits failed and empty ACP routes but keeps native errors an
   )
 })
 
+test('kernel menus localize known descriptions without rewriting ids or private provider labels', () => {
+  const rows = modelChoices([
+    {
+      id: 'acp-claude',
+      name: 'Claude Code',
+      models: [
+        { id: 'opus', name: 'kimi (opus)', description: 'Custom Opus model' },
+        { id: 'profile', name: 'Workspace', description: 'Local routing policy' },
+      ],
+    },
+    {
+      id: 'acp-codex',
+      name: 'Codex',
+      models: [
+        { id: 'native-id', name: 'Sol', description: 'Fast, go-to model for coding and everyday work.' },
+      ],
+    },
+  ])
+  assert.deepEqual(
+    rows.map((r) => [r.model, r.detail]),
+    [
+      ['opus', '自定义 Opus 模型'],
+      ['profile', 'Local routing policy'],
+      ['native-id', '适合日常编程，响应快'],
+    ],
+  )
+})
+
 test('settings distinguish unavailable, unconfigured and unknown agents and prefer the handshake version', () => {
   const rows = agentRows(
     groups,

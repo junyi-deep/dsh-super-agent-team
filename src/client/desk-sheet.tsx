@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { engine } from '../shared/schema.ts'
-import type { Command, Result, Snapshot, Team } from '../shared/schema.ts'
+import type { Command, Result, Snapshot, Team, Task } from '../shared/schema.ts'
 import type { DeskAction } from '../shared/desk.ts'
 import { historical, missionsOf, type Group } from '../shared/missions.ts'
 import { blockedBy } from '../shared/projects.ts'
@@ -14,6 +14,8 @@ import { DeskAdmin } from './desk-admin.tsx'
 import type { DeskProps, Sheet } from './desk.tsx'
 import { scopeDesk, timeline } from './desk-view.ts'
 import { taskState } from './presentation.ts'
+import { TaskRecovery } from './task-recovery.tsx'
+import { useDeskScroll } from './desk-scroll.ts'
 import { stamp } from './workflow-common.tsx'
 
 const heading = {
@@ -23,7 +25,6 @@ const heading = {
   projects: '项目与团队',
 }
 type Props = DeskProps & {
-  drafts: Map<string, { tid: string; text: string; draft: boolean }>
   sheet: Sheet
   view: ReturnType<typeof scopeDesk>
 }
@@ -96,7 +97,17 @@ export function DeskSheet(props: Props) {
     try {
       const r = 'tid' in value ? await remote.desk(value) : await remote.command(value)
       if (!r.ok) throw r.error
-      notify({ ok: r.value.ok, note: r.value.note })
+      let note = r.value.note
+      if (r.value.ok && note === '已更新') {
+        if (value.action === 'acceptMission')
+          note =
+            value.flag === false
+              ? '已重新打开需求'
+              : '已通过终验' + (value.deliveryVersion ? ' · v' + value.deliveryVersion : '')
+        if (value.action === 'rework') note = '已退回修改，关联交付将重新验收'
+        if (value.action === 'archiveMission') note = value.flag ? '已归档，进度与证据已保留' : '已恢复需求'
+      }
+      notify({ ok: r.value.ok, note })
       await update()
       return r.value
     } catch {
@@ -113,6 +124,9 @@ export function DeskSheet(props: Props) {
   return (
     <section
       className="sat-desk-sheet"
+      onClickCapture={() => {
+        if (notice?.ok) notify(undefined)
+      }}
       onKeyDown={(e) => {
         if (
           !busy &&
@@ -160,6 +174,7 @@ export function DeskSheet(props: Props) {
         <fieldset disabled={busy || !!error} aria-busy={busy}>
           {sheet.kind === 'projects' ? (
             <DeskAdmin
+              templates={sheet.templates}
               data={data.snapshot}
               remote={remote}
               refresh={update}
@@ -235,9 +250,7 @@ function Profile({ snapshot, team, open, send, view }: Context & { team: Team })
           />
         </label>
       </div>
-      <small>
-        以小写字母开头，可用数字、下划线和短横线，共 2–32 个字符。改名后请用新别名点名。
-      </small>
+      <small>以小写字母开头，可用数字、下划线和短横线，共 2–32 个字符。改名后请用新别名点名。</small>
       <label>
         职责简介
         <textarea
@@ -262,38 +275,30 @@ function Profile({ snapshot, team, open, send, view }: Context & { team: Team })
   )
 }
 
-function Composer({ snapshot, view, sheet, desk, send, setSheet, root, drafts }: Context & { root?: Group }) {
-  // In-memory only. Returning to another Bot or request must never carry over this text.
-  const key = JSON.stringify([sheet.kind, sheet.tid, root?.id])
-  const [initial] = useState(() => drafts.get(key))
-  const [tid, pick] = useState(
-    initial?.tid ?? (sheet.tid || (desk.bots.length === 1 ? desk.bots[0]!.tid : '')),
-  )
-  const [text, write] = useState(initial?.text ?? '')
-  const bot = desk.bots.find((b) => b.tid === tid)
-  const [draft, save] = useState(initial?.draft ?? false)
-  useLayoutEffect(() => {
-    if (text) drafts.set(key, { tid, text, draft })
-    else drafts.delete(key)
-  }, [drafts, key, tid, text, draft])
-  const canSubmit =
-    !!bot && !!text.trim() && (root || bot.accepting) && (draft || bot.available || !!root)
-  return (
-    <form
-      className="sat-desk-form"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        if (!canSubmit) return
-        const base = { tid, revision: snapshot.data.revision, text: text.trim() }
-        const result = await send(
-          root ? { action: 'append', mid: root.id, ...base } : { action: 'create', draft, ...base },
+function Composer(props: Context & { root?: Group }) {
+  const { snapshot, sheet, view, desk, openFrom, root } = props
+  const [tid, pick] = useState(sheet.tid || (desk.bots.length === 1 ? desk.bots[0]!.tid : ''))
+  const [target, select] = useState('')
+  const team = snapshot.data.teams.find((t) => t.id === tid)
+  const source = !root ? openFrom : undefined
+  const sourceRow = source && view.byId.get(source.sid)
+  const related =
+    source && team
+      ? missionsOf(team).filter(
+          (m) =>
+            m.source?.sid === source.sid &&
+            m.source.wid === source.wid &&
+            !m.external &&
+            !m.archived &&
+            !m.accepted &&
+            !m.cancelRequested &&
+            !m.dismissed &&
+            (!m.pending || m.planning),
         )
-        if (!result?.ok) return
-        drafts.delete(key)
-        write('')
-        if (!root && result.id) setSheet({ kind: 'request', tid, mid: result.id })
-      }}
-    >
+      : []
+  const current = root ?? related.find((m) => m.id === target)
+  return (
+    <section className="sat-desk-form">
       {!root && (
         <label>
           交给主控
@@ -309,32 +314,137 @@ function Composer({ snapshot, view, sheet, desk, send, setSheet, root, drafts }:
                 ' · @' +
                 b.handle +
                 (b.reason ? ' · ' + b.reason : ''),
-              disabled: !b.accepting,
+              disabled: !b.accepting && !source,
             }))}
-            onChange={pick}
+            onChange={(id) => {
+              pick(id)
+              select('')
+            }}
           />
         </label>
       )}
+      {source && (
+        <small className="sat-request-origin">
+          <Glyph name="link" />
+          {sourceRow?.wid === source.wid
+            ? '来源 · ' + view.space(source.wid) + ' / ' + sourceRow.title
+            : '来源会话不可用'}
+        </small>
+      )}
+      {!root && (related.length > 0 || target) && (
+        <label>
+          需求归属
+          <Choice
+            label="新建或补充原需求"
+            value={target}
+            required
+            items={[
+              { id: '', label: '新建需求' },
+              ...related.map((m) => ({ id: m.id, label: '补充 · ' + m.code + ' ' + m.title })),
+            ]}
+            onChange={select}
+          />
+        </label>
+      )}
+      {target && !current ? (
+        <p role="alert">原需求状态已改变，请重新选择。</p>
+      ) : (
+        <DraftEditor
+          {...props}
+          key={JSON.stringify([tid, current?.id, source])}
+          team={team}
+          root={current}
+          source={source}
+        />
+      )}
+    </section>
+  )
+}
+
+type Draft = { key: string; text: string; draft: boolean }
+function DraftEditor({
+  snapshot,
+  desk,
+  send,
+  setSheet,
+  team,
+  root,
+  source,
+  storage,
+  sheet,
+}: Context & {
+  team?: Team
+  root?: Group
+  source?: { sid: string; wid: string }
+}) {
+  const tid = team?.id ?? ''
+  const parts = ['draft', team?.wid ?? '', tid, root?.id ?? '', source?.wid ?? '', source?.sid ?? '']
+  const [value, update] = useState<Draft>(() => {
+    const saved = team && storage.get<Draft>(parts)
+    if (saved && typeof saved.key === 'string' && typeof saved.text === 'string' && saved.text.length <= 5000)
+      return { ...saved, draft: !root && saved.draft === true }
+    return { key: crypto.randomUUID(), text: '', draft: false }
+  })
+  const change = (patch: Partial<Draft>) => {
+    const next = { ...value, ...patch, key: crypto.randomUUID() }
+    update(next)
+    if (team) storage.set(parts, next.text ? next : undefined)
+  }
+  const { text, draft, key } = value
+  const bot = desk.bots.find((b) => b.tid === tid)
+  const validSource =
+    !source ||
+    snapshot.sessions.some((r) => r.id === source.sid && r.wid === source.wid && !r.archived && !r.child)
+  const canSubmit =
+    validSource && !!bot && !!text.trim() && (root || bot.accepting) && (draft || bot.available)
+  return (
+    <form
+      className="sat-desk-form sat-request-editor"
+      onSubmit={async (e) => {
+        e.preventDefault()
+        if (!canSubmit) return
+        const base = { tid, revision: snapshot.data.revision, text: text.trim(), key, source }
+        const result = await send(
+          root ? { action: 'append', mid: root.id, ...base } : { action: 'create', draft, ...base },
+        )
+        if (!result?.ok) return
+        change({ text: '' })
+        if (sheet.kind === 'new' && result.id) setSheet({ kind: 'request', tid, mid: result.id })
+      }}
+    >
       <label>
         {root ? '补充要求' : '需求内容'}
         <textarea
           rows={root ? 3 : 6}
           required
           value={text}
+          disabled={!team}
           maxLength={5000}
-          onChange={(e) => write(e.target.value)}
-          placeholder={root ? '追加到本次需求，交给原主控规划' : '描述要解决的问题与预期交付…'}
+          onChange={(e) => change({ text: e.target.value })}
+          placeholder={
+            !team
+              ? '先选择接收需求的主控'
+              : root
+                ? '补充验收条件、边界或新发现…'
+                : '描述要解决的问题与预期交付…'
+          }
         />
       </label>
       {!root && (
         <label className="sat-desk-check">
-          <input type="checkbox" checked={draft} onChange={(e) => save(e.target.checked)} />
+          <input type="checkbox" checked={draft} onChange={(e) => change({ draft: e.target.checked })} />
           只存入待办，稍后规划
         </label>
       )}
       <div className="sat-desk-inline">
         <small>
-          {bot?.reason || (draft ? '不会唤醒主控' : '主控会按当前团队的审批规则规划和派发')}
+          {root?.planning
+            ? '正在规划，补充将排入下一轮'
+            : !validSource
+              ? '请从有效的来源会话重试'
+              : draft
+                ? '不会唤醒主控'
+                : ((!root || !bot?.available) && bot?.reason) || '按当前团队审批规则执行'}
         </small>
         <Action
           type="submit"
@@ -355,6 +465,9 @@ const kinds = {
   plan: ['规划', 'plan'],
   error: ['需核对', 'failed'],
   append: ['补充要求', 'plus'],
+  comment: ['批注', '消息'],
+  rework: ['退回修改', 'back'],
+  recovery: ['工作交接', 'handoff'],
   dismiss: ['忽略', 'cancelled'],
   cancel: ['取消申请', 'cancelled'],
   review: ['终验', '审批'],
@@ -366,6 +479,49 @@ function Detail(props: Context & { root: Group; team: Team }) {
   const supplement = useRef<HTMLDivElement>(null)
   const appendButton = useRef<HTMLButtonElement | null>(null)
   const [confirm, arm] = useState(false)
+  const detail = useRef<HTMLDivElement>(null)
+  const { storage, active, onRead } = props
+  const origin = !m.external && m.source && view.byId.get(m.source.sid)
+  const source =
+    origin && origin.wid === (m.source?.wid || t.members.find((member) => member.sid === origin.id)?.wid)
+      ? origin
+      : undefined
+  const latest =
+    m.deliveryVersion &&
+    m.steps.find((a) => a.deliveryVersion === m.deliveryVersion && ['done', 'review'].includes(a.phase))
+  const [opened, setOpened] = useState(m.deliveryVersion)
+  const readingPane = useRef<HTMLElement>(null)
+  const readingScope = JSON.stringify(['reading', t.wid, t.id, m.id])
+  useLayoutEffect(() => {
+    readingPane.current = detail.current?.closest<HTMLElement>('.sat-desk-main') ?? null
+  }, [])
+  useDeskScroll(readingPane, storage, readingScope, active)
+  useEffect(() => {
+    // Mark only the version loaded into this detail. A polling update that
+    // arrives while reading a previous outcome requires an explicit view.
+    const node = detail.current?.querySelector<HTMLElement>('.sat-latest-result')
+    if (!node || !active || !opened || opened !== m.deliveryVersion) return
+    let visible = false
+    const read = () => {
+      if (
+        visible &&
+        document.visibilityState === 'visible' &&
+        node.isConnected &&
+        node.dataset.version === String(opened)
+      )
+        onRead(t.id, m.id, opened)
+    }
+    const observer = new IntersectionObserver((entries) => {
+      visible = !!entries.at(-1)?.isIntersecting
+      read()
+    })
+    observer.observe(node)
+    document.addEventListener('visibilitychange', read)
+    return () => {
+      observer.disconnect()
+      document.removeEventListener('visibilitychange', read)
+    }
+  }, [active, opened, m.deliveryVersion, m.id, t.id, onRead, !!latest])
   const resolve = (cancel: boolean) =>
     send({
       action: 'resolveCancel',
@@ -379,7 +535,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
   const sid = [t.leader, ...t.members.map((r) => r.sid)].find((id) => view.byId.get(id)?.wid === t.wid)
   const go = (task?: string) => sid && open(sid, t.id, false, { mission: m.id, task, page: 'tasks' })
   const command = (action: Command['action'], flag = true) =>
-    send({ action, revision, mission: m.id, team: t.id, flag })
+    send({ action, revision, mission: m.id, team: t.id, flag, deliveryVersion: m.deliveryVersion })
   const act = (action: 'start' | 'dismiss') => send({ action, tid: t.id, revision, mid: m.id })
   const planner = m.external
     ? m.isolated?.find((x) => x.member === t.leader)?.sid
@@ -417,7 +573,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
   const legacy = m.id === historical
   const closed = m.accepted || m.archived || m.dismissed || m.cancelRequested
   const canPlan = m.pending && !m.planning && !closed
-  const canAppend = !legacy && !closed && !m.pending && !m.planning
+  const canAppend = !legacy && !closed && (!m.pending || !!m.planning)
   const next = !canPlan && !closed && (answer || (issue?.task && sid))
   useLayoutEffect(() => {
     if (extra !== 'append') return
@@ -430,7 +586,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
     return () => clearTimeout(timer)
   }, [confirm])
   return (
-    <div className="sat-desk-detail" data-phase={group}>
+    <div ref={detail} className="sat-desk-detail" data-phase={group}>
       <div className="sat-request-head">
         <h3>{m.title}</h3>
         <span role="status" className="sat-request-state">
@@ -445,11 +601,22 @@ function Detail(props: Context & { root: Group; team: Team }) {
             {card.project}
           </span>
         )}
-        {card?.source && (
-          <span>
-            <Glyph name={m.external ? 'link' : 'chat'} />
-            {card.source}
-          </span>
+        {source ? (
+          <Action
+            className="sat-request-origin"
+            title={'返回来源会话 · ' + view.space(source.wid) + ' / ' + source.title}
+            onClick={() => open(source.id)}
+          >
+            <Glyph name="link" />
+            <span>{source.title}</span>
+          </Action>
+        ) : (
+          card?.source && (
+            <span>
+              <Glyph name={m.external ? 'link' : 'chat'} />
+              {m.source ? '来源会话不可用' : card.source}
+            </span>
+          )
         )}
         {!!m.created && (
           <span>
@@ -467,6 +634,27 @@ function Detail(props: Context & { root: Group; team: Team }) {
       {m.request !== m.title && <p className="sat-desk-brief">{m.request}</p>}
       {summary && <p className="sat-request-hint">{summary}</p>}
       {m.pending && m.pending !== m.request && <p className="sat-desk-brief">待处理要求 · {m.pending}</p>}
+      {m.followup && <p className="sat-desk-brief">下一轮补充 · {m.followup.text}</p>}
+      {latest &&
+        (opened === m.deliveryVersion ? (
+          <div className="sat-latest-result" data-version={opened}>
+            <small>
+              <Glyph name="check" solid />
+              {m.accepted ? '已验收' : '最新成果'} · v{opened}
+              <span>{latest.title}</span>
+            </small>
+            <p>{latest.result || latest.proof || latest.note}</p>
+          </div>
+        ) : (
+          <Action
+            className="sat-latest-open"
+            title="查看最新交付，原版本的批注保留在动态中"
+            onClick={() => setOpened(m.deliveryVersion)}
+          >
+            <Glyph name="preview" />
+            查看新成果 · v{m.deliveryVersion}
+          </Action>
+        ))}
       {m.cancelRequested && (
         <div role="alert">
           <p>来源已申请取消。确认后将停止未完成的步骤，请先核对执行中的工作。</p>
@@ -526,6 +714,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
           !m.planning &&
           m.ready &&
           !m.hold &&
+          (!latest || opened === m.deliveryVersion) &&
           !m.archived && (
             <Action
               className={m.accepted ? '' : 'main'}
@@ -543,7 +732,11 @@ function Detail(props: Context & { root: Group; team: Team }) {
             root={m}
             cmd={send}
             deleted={() => {
-              props.drafts.delete(JSON.stringify([props.sheet.kind, t.id, m.id]))
+              props.storage.set(['draft', t.wid, t.id, m.id, '', ''], undefined)
+              props.storage.set(['scroll', readingScope], undefined)
+              for (const a of m.steps) props.storage.set(['feedback', t.wid, t.id, m.id, a.id], undefined)
+              if (m.source?.wid)
+                props.storage.set(['draft', t.wid, t.id, m.id, m.source.wid, m.source.sid], undefined)
               props.setSheet()
             }}
           />
@@ -609,14 +802,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
         </div>
       )}
       {extra && extra !== 'append' && (
-        <DeskAdmin
-          key={extra}
-          data={snapshot}
-          remote={remote}
-          refresh={reload}
-          tid={t.id}
-          mid={m.id}
-        />
+        <DeskAdmin key={extra} data={snapshot} remote={remote} refresh={reload} tid={t.id} mid={m.id} />
       )}
       {!!m.units.length && (
         <section className="sat-request-deliveries" aria-label="交付进度">
@@ -631,7 +817,7 @@ function Detail(props: Context & { root: Group; team: Team }) {
             </small>
           </h3>
           {m.units.map((u) => (
-            <Unit key={u.id} unit={u} view={view} open={open} locate={sid ? go : undefined} />
+            <Unit key={u.id} unit={u} context={props} locate={sid ? go : undefined} />
           ))}
         </section>
       )}
@@ -642,15 +828,14 @@ function Detail(props: Context & { root: Group; team: Team }) {
 
 function Unit({
   unit,
-  view,
-  open,
+  context,
   locate,
 }: {
   unit: Group['units'][number]
-  view: Context['view']
-  open: Context['open']
+  context: Context & { team: Team; root: Group }
   locate?: (task: string) => void
 }) {
+  const { view, open, team, root } = context
   const [folded, fold] = useState(false)
   const grouped = unit.tasks.length > 1 || unit.tasks[0]?.title !== unit.title
   return (
@@ -670,38 +855,63 @@ function Unit({
       <div hidden={grouped && folded}>
         {unit.tasks.map((a) => {
           const state = taskState(a)
-          const r = view.byId.get(a.routed ?? a.sid)
+          const row = view.byId.get(a.routed ?? a.sid)
+          const expected = team.members.find((member) => member.sid === a.sid)?.wid
+          const r = row?.wid === expected ? row : undefined
           return (
             <div key={a.id} className="sat-request-task" data-step={state.icon}>
               <div className="sat-desk-step">
-                <Action
-                  title={'定位步骤 · ' + a.title}
-                  disabled={!locate}
-                  onClick={() => locate?.(a.id)}
-                >
+                <Action title={'定位步骤 · ' + a.title} disabled={!locate} onClick={() => locate?.(a.id)}>
                   <Glyph key={state.icon} name={state.icon} solid />
                   <span>{a.title}</span>
                   <small>{state.label}</small>
                 </Action>
                 {r && (
-                  <Action title={'打开执行会话 · ' + r.title} onClick={() => open(r.id)}>
-                    <AgentIcon agent={engine(r.provider)} />
+                  <Action
+                    title={'打开执行会话 · ' + view.space(r.wid) + ' / ' + r.title}
+                    onClick={() => open(r.id)}
+                  >
+                    <AgentIcon agent={r.engine ?? engine(r.provider)} />
                     <span>{r.title}</span>
                   </Action>
                 )}
               </div>
-              {(a.result || a.proof || a.files.length > 0 || a.note) && (
+              <TaskRecovery task={a} />
+              {(a.result || a.proof || a.files.length > 0 || a.note || !!a.history?.length) && (
                 <details>
                   <Disclosure title={'查看结果和证据 · ' + a.title}>
                     <Glyph name="down" />
-                    结果与证据
+                    结果与证据{a.deliveryVersion ? ' · v' + a.deliveryVersion : ''}
                   </Disclosure>
+                  {r && (
+                    <small>
+                      {view.space(r.wid)} / {r.title}
+                      {a.attempt ? ' · 第 ' + a.attempt + ' 次执行' : ''}
+                    </small>
+                  )}
                   {a.result && <p>{a.result}</p>}
-                  {a.note && <p>{a.note}</p>}
+                  {a.note && a.note !== a.result && <p>{a.note}</p>}
                   {a.proof && <p>证据 · {a.proof}</p>}
-                  {!!a.files.length && <p>关联文件 · {a.files.join('、')}</p>}
+                  {!!a.files.length && <p>指派范围 · {a.files.join('、')}</p>}
+                  {a.history
+                    ?.filter((h) => h.run !== a.run || h.number !== a.attempt)
+                    .map((h) => (
+                      <details key={h.number}>
+                        <Disclosure title={'查看第 ' + h.number + ' 次执行的原始结果'}>
+                          <Glyph name="down" />第 {h.number} 次执行
+                          {h.deliveryVersion ? ' · v' + h.deliveryVersion : ''} · {stamp(h.ended)}
+                        </Disclosure>
+                        <p>{h.result || h.note}</p>
+                        {h.proof && <p>证据 · {h.proof}</p>}
+                      </details>
+                    ))}
                 </details>
               )}
+              {!!a.deliveryVersion &&
+                ['done', 'review'].includes(a.phase) &&
+                !root.archived &&
+                !root.dismissed &&
+                !root.cancelRequested && <StepReview context={context} task={a} />}
             </div>
           )
         })}
@@ -737,15 +947,174 @@ function Activity({ events }: { events: ReturnType<typeof timeline> }) {
         })}
       </ol>
       {events.length > limit && (
-        <Action
-          title="展开更早的往来动态"
-          className="sat-home-more"
-          onClick={() => more(limit + 12)}
-        >
+        <Action title="展开更早的往来动态" className="sat-home-more" onClick={() => more(limit + 12)}>
           <Glyph name="down" />
           更早的动态 · 还剩 {events.length - limit} 条
         </Action>
       )}
     </section>
+  )
+}
+
+// A review always retains the version that was visible when the editor was opened.
+// New outcomes can arrive between keystrokes without redirecting the user's note.
+function StepReview({ context, task }: { context: Context & { team: Team; root: Group }; task: Task }) {
+  const { root, team, snapshot, send, storage } = context
+  const [edit, choose] = useState<{ kind: 'comment' | 'rework'; version: number }>()
+  const area = useRef<HTMLTextAreaElement>(null)
+  const opener = useRef<HTMLButtonElement>(null)
+  const parts = ['feedback', team.wid, team.id, root.id, task.id]
+  const [value, update] = useState(() => {
+    const saved = storage.get<{ text: string; key: string; version: number }>(parts)
+    return saved &&
+      typeof saved.text === 'string' &&
+      typeof saved.key === 'string' &&
+      typeof saved.version === 'number' &&
+      saved.text.length <= 4000
+      ? saved
+      : { text: '', key: crypto.randomUUID(), version: task.deliveryVersion! }
+  })
+  const change = (text: string) => {
+    const next = { text, key: crypto.randomUUID(), version: edit?.version ?? task.deliveryVersion! }
+    update(next)
+    storage.set(parts, text ? next : undefined)
+  }
+  useLayoutEffect(() => {
+    if (!edit || !area.current) return
+    area.current.focus({ preventScroll: true })
+    area.current.form?.scrollIntoView({ block: 'nearest' })
+  }, [edit])
+  const close = () => {
+    choose(undefined)
+    opener.current?.focus()
+  }
+  const rework = edit?.kind === 'rework'
+  const pending = !!(root.pending || root.planning || root.followup)
+  const stale =
+    !!edit && (task.deliveryVersion !== edit.version || (!!value.text && value.version !== edit.version))
+  const comments =
+    root.events?.filter(
+      (e) => e.kind === 'comment' && e.task === task.id && e.version === task.deliveryVersion,
+    ) ?? []
+  return (
+    <div className="sat-step-review">
+      <div>
+        <Action
+          aria-expanded={edit?.kind === 'comment'}
+          title="添加当前版本的批注，不重新派发"
+          onClick={(e) => {
+            opener.current = e.currentTarget
+            choose(edit?.kind === 'comment' ? undefined : { kind: 'comment', version: task.deliveryVersion! })
+          }}
+        >
+          <Glyph name="消息" />
+          批注{!!comments.length && ' · ' + comments.length}
+        </Action>
+        {!pending && (
+          <Action
+            aria-expanded={rework}
+            title="填写意见，退回此步骤并复验受影响的后续步骤"
+            onClick={(e) => {
+              opener.current = e.currentTarget
+              choose(rework ? undefined : { kind: 'rework', version: task.deliveryVersion! })
+            }}
+          >
+            <Glyph name="back" />
+            退回修改
+          </Action>
+        )}
+      </div>
+      {edit && (
+        <form
+          className="sat-desk-form sat-step-editor"
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+              e.stopPropagation()
+              close()
+            }
+          }}
+          onSubmit={async (e) => {
+            e.preventDefault()
+            if (stale || !value.text.trim() || (rework && pending)) return
+            const common = {
+              revision: snapshot.data.revision,
+              task: task.id,
+              deliveryVersion: edit.version,
+              text: value.text.trim(),
+            }
+            const result = await send(
+              rework
+                ? { action: 'rework', team: team.id, mission: root.id, ...common }
+                : { action: 'comment', tid: team.id, mid: root.id, key: value.key, ...common },
+            )
+            if (result?.ok) {
+              change('')
+              close()
+            }
+          }}
+        >
+          {!rework &&
+            comments.map((note, i) => (
+              <blockquote key={i}>
+                <small>{stamp(note.at)}</small>
+                <p>{note.text.slice(note.text.indexOf('\n') + 1)}</p>
+              </blockquote>
+            ))}
+          <label>
+            {rework ? '修改意见' : '批注'} · v{value.text ? value.version : edit.version}
+            <textarea
+              ref={area}
+              required
+              readOnly={stale}
+              maxLength={4000}
+              rows={2}
+              value={value.text}
+              onChange={(e) => change(e.target.value)}
+              placeholder="可注明文件、行号与期望结果…"
+            />
+          </label>
+          {stale && (
+            <div className="sat-desk-inline">
+              <small role="alert">成果已更新，请核对新版本。</small>
+              <Action
+                type="button"
+                title="保留草稿内容，改为针对最新成果填写"
+                onClick={() => {
+                  const version = task.deliveryVersion!
+                  const next = { ...value, version, key: crypto.randomUUID() }
+                  update(next)
+                  storage.set(parts, next.text ? next : undefined)
+                  choose({ ...edit, version })
+                }}
+              >
+                <Glyph name="refresh" />
+                切换至 v{task.deliveryVersion}
+              </Action>
+            </div>
+          )}
+          {rework && (
+            <small>
+              {pending
+                ? '正在处理新要求，请先完成规划。'
+                : '按团队审批规则重新执行。仅复验依赖本步骤的交付。'}
+            </small>
+          )}
+          <div className="sat-desk-inline">
+            <Action type="button" onClick={close}>
+              取消
+            </Action>
+            <Action
+              type="submit"
+              className="main"
+              disabled={!!stale || !value.text.trim() || (rework && pending)}
+              title={rework ? '确认退回并按团队策略重新派发' : '保存此版本的批注'}
+            >
+              <Glyph name={rework ? 'back' : 'check'} />
+              {rework ? '确认退回' : '保存批注'}
+            </Action>
+          </div>
+        </form>
+      )}
+    </div>
   )
 }

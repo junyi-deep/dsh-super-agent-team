@@ -3,7 +3,12 @@
 // the upstream directory layout for its workers, subprocesses and registry.
 import assert from 'node:assert/strict'
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { interruptedRecovery, reconnectInterrupted } from './acp-recovery.mjs'
+import {
+  interruptedRecovery,
+  reconnectInterrupted,
+  codexRestoreIssue,
+  codexRestoreMessage,
+} from './acp-recovery.mjs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
@@ -43,6 +48,34 @@ function insert(text, anchor, replacement) {
   assert.equal(text.split(anchor).length, 2, 'Unexpected ACP adapter binding: ' + anchor)
   return text.replace(anchor, replacement)
 }
+// Codex refuses concurrent writers and provider changes on the original
+// thread. Preserve the binding and present a precise setup error. Do not
+// reinterpret a later prompt error, retry a turn, or rebind a blank thread.
+const connection = join(dest, 'lib/protocol/v1/connection.js')
+await writeFile(
+  connection,
+  insert(
+    await readFile(connection, 'utf8'),
+    'export function isRetryableAcpSessionLock(error) {',
+    `$&
+    if (error instanceof acp.RequestError && error.code === -32600 && error.data?.reason === 'thread_active_writer')
+        return true;`,
+  ),
+)
+const recoveryFile = join(dirname(registry), 'profile-recovery.js')
+const recoverySource = insert(
+  await readFile(recoveryFile, 'utf8'),
+  'export function retryableRestoreMessage(error, locale, unsent) {',
+  `$&
+    if (error instanceof AcpClientError && error.cause instanceof RequestError) {
+        const hint = codexRestoreMessage(error.cause, locale, unsent);
+        if (hint) return hint;
+    }`,
+)
+await writeFile(
+  recoveryFile,
+  codexRestoreIssue.toString() + '\n' + codexRestoreMessage.toString() + '\n' + recoverySource,
+)
 await cp('scripts/claude-settings.mjs', join(dirname(registry), 'claude-settings.mjs'))
 let source = "import { ClaudeSettings } from './claude-settings.mjs';\n" + (await readFile(registry, 'utf8'))
 source = insert(
@@ -93,6 +126,39 @@ ${interruptedRecovery.toString()}
 )
 const adapter = join(dest, 'lib/host/composition/profile-adapter.js')
 let profile = await readFile(adapter, 'utf8')
+// The retry action crosses a separate RPC boundary. Store only our static
+// hint on the recovery record, never a provider error or executable path.
+for (const [stage, receiver] of [
+  ['retry', 'this'],
+  ['session restore', 'self'],
+]) {
+  const marker = 'const detail = `ACP ' + stage + ' failed:'
+  profile = insert(
+    profile,
+    marker,
+    'const detail = (codexRestoreIssue(error?.cause) && retryableRestoreMessage(error, hostLocale(' +
+      receiver +
+      '.hostRoot), false)) ?? `ACP ' +
+      stage +
+      ' failed:',
+  )
+}
+profile = insert(
+  profile,
+  "code: recovery.kind === 'session-lost' ? recovery.code : 'ACP_RETRY_FAILED',",
+  "code: recovery.kind === 'session-lost' ? recovery.code : codexRestoreIssue(error?.cause) ?? 'ACP_RETRY_FAILED',",
+)
+const remoteErrors = join(dest, 'lib/remote/errors.js')
+await writeFile(
+  remoteErrors,
+  insert(
+    await readFile(remoteErrors, 'utf8'),
+    "if (error instanceof LlmError && error.code === 'ACP_SESSION_CWD_UNAVAILABLE')",
+    `if (error instanceof LlmError && (error.code === 'ACP_CODEX_SESSION_IN_USE' || error.code === 'ACP_CODEX_PROVIDER_CHANGED'))
+            throw acpRemoteFailure('resume-conflict', error.message, error);
+        $&`,
+  ),
+)
 profile = insert(profile, 'async closeOwnedResources() {', '$&\n        this.satSettings?.close();')
 profile = insert(
   profile,
@@ -116,6 +182,11 @@ profile = insert(
                 }
                 $&`,
 )
+profile = insert(
+  profile,
+  'code: auth ? error.code : recovery.code,',
+  'code: auth ? error.code : codexRestoreIssue(error.cause) ?? recovery.code,',
+)
 const retry = 'const priorRecovery = await this.sidecar.readRecoveryState(sessionId);'
 const restore = 'const result = await this.recoverEditedLaunch(sessionId, binding, profile, {'
 assert.equal(profile.split(retry).length, 2)
@@ -125,6 +196,7 @@ await writeFile(
   `const satProcessStarted = Date.now() - process.uptime() * 1000;
 ${interruptedRecovery.toString()}
 ${reconnectInterrupted.toString()}
+${codexRestoreIssue.toString()}
 ` +
     profile.replace(retry, retry.replace('const ', 'let ')).replace(
       restore,
@@ -135,3 +207,13 @@ ${reconnectInterrupted.toString()}
             ${restore}`,
     ),
 )
+
+import { installResourceCapture } from './acp-resources.mjs'
+await installResourceCapture(dest)
+
+const { patchNativeHistory } = await import('./acp-native.mjs')
+await writeFile(adapter, patchNativeHistory(await readFile(adapter, 'utf8')))
+const { buildChildSessions } = await import('./build-child-sessions.mjs')
+await buildChildSessions(dest)
+const { buildRuntimeBridge } = await import('./acp-runtime-bridge.mjs')
+await buildRuntimeBridge(dest)

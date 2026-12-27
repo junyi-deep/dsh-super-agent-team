@@ -31,7 +31,8 @@ export function MissionItem({
 }) {
   const revision = data.revision
   const legacy = r.id === historical
-  const act = (action: Command['action'], flag = true) => cmd({ action, flag, mission: r.id, revision })
+  const act = (action: Command['action'], flag = true) =>
+    cmd({ action, flag, mission: r.id, revision, deliveryVersion: r.deliveryVersion })
   const [expanded, expand] = useState(selected || !!r.hold)
   const [options, manage] = useState(false)
   useEffect(() => {
@@ -91,7 +92,7 @@ export function MissionItem({
               确认 {r.units.length} 项交付物
             </Action>
           )}
-          {!legacy && !r.hold && r.ready && (
+          {!legacy && !r.hold && r.ready && !r.pending && !r.planning && !r.cancelRequested && (
             <Action onClick={() => act('acceptMission', !r.accepted)}>
               {r.accepted ? '重新打开' : '最终验收通过'}
             </Action>
@@ -218,13 +219,14 @@ export function StepRecords({
         </details>
       )}
       {root && !root.archived && a.phase === 'done' && (
-        <details>
+        <details key={a.deliveryVersion ?? 0}>
           <Disclosure title="退回修改">退回修改</Disclosure>
           <form
             onSubmit={(e) => {
               e.preventDefault()
               void cmd({
                 action: 'rework',
+                deliveryVersion: a.deliveryVersion,
                 mission: root.id,
                 task: a.id,
                 revision,

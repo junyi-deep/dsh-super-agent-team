@@ -24,6 +24,8 @@ const note = z.strictObject({
   target: id,
   text: z.string().trim().min(1).max(800),
   updated: z.number(),
+  expires: z.number().optional(),
+  source: z.strictObject({ mid: id, code: id, version: revision, adopted: z.number() }).optional(),
 })
 const prerequisite = z.strictObject({ mid: id, summary: z.string().trim().max(300) })
 export const projectsSchema = z.strictObject({
@@ -45,7 +47,28 @@ export const projectAction = z.discriminatedUnion('action', [
     project: id.optional(),
     after: prerequisite.array().max(8),
   }),
-  note.omit({ updated: true }).extend({ action: z.literal('note'), revision, id: id.optional() }),
+  z.strictObject({
+    action: z.literal('adopt'),
+    revision,
+    scope: note.shape.scope,
+    target: id,
+    mid: id,
+    version: revision,
+    text: note.shape.text,
+    days: z.union([z.literal(0), z.literal(7), z.literal(30), z.literal(90)]),
+  }),
+  z.strictObject({ action: z.literal('undoAdoption'), id, revision, adopted: z.number() }),
+  z.strictObject({
+    action: z.literal('recipe'),
+    revision,
+    mid: id,
+    version: revision,
+    name: title,
+    outcome: z.string().trim().min(1).max(240),
+  }),
+  note
+    .omit({ updated: true, expires: true, source: true })
+    .extend({ action: z.literal('note'), revision, id: id.optional() }),
   z.strictObject({ action: z.literal('forgetNote'), revision, id }),
   z.strictObject({ action: z.literal('starter'), revision, key: z.enum(['review', 'release', 'research']) }),
 ])
@@ -190,6 +213,7 @@ export function templateStatus(
   for (const sid of slots) {
     const row = available.find((r) => r.id === sid)
     if (!row) return '会话不可用，请重新选择'
+    if (row.unavailable) return row.unavailable
     if (
       row.running ||
       row.pending ||
@@ -199,4 +223,86 @@ export function templateStatus(
       return '会话忙碌或已暂缓，请重新选择'
   }
   return ''
+}
+
+type Request = NonNullable<Team['missions']>[number]
+export function isEligibleSource(
+  t: Team,
+  m: Request,
+  scope: ProjectNote['scope'],
+  target: string,
+  version: number,
+) {
+  if (
+    !m.accepted ||
+    !m.code ||
+    m.external ||
+    m.dismissed ||
+    m.pending ||
+    m.planning ||
+    m.cancelRequested ||
+    m.followup ||
+    version !== (m.deliveryVersion ?? 0) ||
+    (m.acceptedVersion !== undefined && m.acceptedVersion !== version)
+  )
+    return false
+  return scope === 'mission' ? m.id === target : scope === 'project' ? m.project === target : t.id === target
+}
+
+// Suggestions never inspect a transcript or generated file. Only the owner can
+// promote an accepted brief, after editing the exact text and choosing a scope.
+export function suggestedDecisions(s: State, scope: ProjectNote['scope'], target: string) {
+  return s.teams
+    .flatMap((t) =>
+      (t.missions ?? []).flatMap((m) => {
+        const version = m.deliveryVersion ?? 0
+        if (!isEligibleSource(t, m, scope, target, version)) return []
+        if (s.projects?.notes.some((n) => n.scope === scope && n.target === target && n.source?.mid === m.id))
+          return []
+        const rule = m.request
+          .split(/[。\n]/)
+          .map((v) => v.trim())
+          .find((v) => /^(?:约定|规范|保留|统一|必须|始终|以后|禁止|优先|验收)/.test(v))
+        const text = rule || t.tasks.find((a) => a.mission === m.id && a.phase === 'done' && a.expect)?.expect
+        if (!text || text.length > 800 || looksSensitive(text)) return []
+        return [{ mid: m.id, at: m.acceptedAt ?? m.created, version, code: m.code!, text }]
+      }),
+    )
+    .sort((a, b) => b.at - a.at)
+}
+
+export const looksSensitive = (v: string) =>
+  /(?:sk-[\w-]{10,}|bearer\s+\S+|(?:password|api[_-]?key|secret|token|密码|密钥)\s*[=:：]\s*\S+|BEGIN .{0,32}PRIVATE KEY)/i.test(
+    v,
+  )
+
+export function usageBreakdown(s: State, tid?: string, mid?: string, since = 0) {
+  let plans = 0,
+    planTokens = 0,
+    first = 0,
+    rework = 0,
+    reworked = 0,
+    unknown = 0
+  for (const t of s.teams) {
+    if (tid && tid !== t.id) continue
+    const ids = new Set<string>()
+    for (const m of t.missions ?? []) {
+      if ((mid && m.id !== mid) || m.created < since) continue
+      ids.add(m.id)
+      plans += m.planningCount ?? 0
+      planTokens += m.planningTokens ?? 0
+      if (m.planningCount && !m.planningTokens) unknown += m.planningCount
+    }
+    for (const a of t.tasks)
+      if (a.mission && ids.has(a.mission)) {
+        for (const h of a.history ?? []) {
+          if (!h.tokens) unknown++
+          if (h.number > 1) {
+            rework += h.tokens
+            reworked++
+          } else first += h.tokens
+        }
+      }
+  }
+  return { plans, planTokens, first, rework, reworked, unknown }
 }

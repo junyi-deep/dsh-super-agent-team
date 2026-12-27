@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { ModelDirectoryState } from '@deepseek-ai/dsh-client-ui-model-selection/client'
-import { chineseEffortName, effortLabels } from '../src/client/effort-labels.ts'
+import { chineseEffortName, effortLabels, managedCaption } from '../src/client/effort-labels.ts'
 import { acpWarningRows } from '../src/client/model-warnings.ts'
 
 test('the native model menu hides only matching ACP failures, even with identical provider captions', () => {
@@ -91,4 +91,21 @@ test('Pi labels, mixed spelling and custom captions remain distinct', () => {
   assert.equal(chineseEffortName('none', 'No trace'), 'No trace')
   assert.equal(chineseEffortName('company/high', 'High'), 'High')
   assert.equal(chineseEffortName('default', 'Default'), '默认')
+})
+
+test('only a connected managed model can replace the native choose-model prompt', () => {
+  const ready = { ...state, current: { provider: 'acp-codex', model: 'dsh-acp:current-config' } }
+  assert.equal(managedCaption(ready), '跟随内核')
+  assert.equal(
+    managedCaption({ ...ready, current: { ...ready.current, model: 'dsh-acp:agent-managed' } }),
+    '内核管理',
+  )
+  assert.equal(managedCaption({ ...ready, groups: [] }), undefined)
+  assert.equal(managedCaption({ ...ready, status: 'loading' }), undefined)
+  assert.equal(
+    managedCaption({ ...ready, failures: [{ id: 'acp-codex', name: 'Codex', message: 'offline' }] }),
+    undefined,
+  )
+  assert.equal(managedCaption({ ...ready, current: { ...ready.current, provider: 'native' } }), undefined)
+  assert.equal(managedCaption(state), undefined)
 })

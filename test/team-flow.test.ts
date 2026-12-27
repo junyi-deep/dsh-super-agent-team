@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { activeTeam, directory, sessionSuffixes, teamDraft } from '../src/client/team-flow.ts'
+import {
+  activeTeam,
+  defaultTeamFill,
+  directory,
+  sessionSuffixes,
+  teamDraft,
+} from '../src/client/team-flow.ts'
 import { defaults, type Member, type Row, type Team } from '../src/shared/schema.ts'
 
 function row(id: string, title: string, wid = 'front', provider = 'acp-claude'): Row {
@@ -64,6 +70,10 @@ test('an overview jump selects the intended team and the latest led team beats i
   assert.equal(activeTeam(visible, 'me', 'removed')?.id, 'new')
 })
 test('draft intent and opt-ins are independent, including when supplementing a mission', () => {
+  assert.equal(defaultTeamFill(), true)
+  assert.equal(defaultTeamFill({ mode: 'auto' }), true)
+  assert.equal(defaultTeamFill({ mode: 'plan' }), false)
+  assert.equal(defaultTeamFill({ mode: 'manual' }), false)
   assert.equal(teamDraft(), '编队并执行：')
   assert.equal(
     teamDraft(undefined, { history: 'claude', reuse: true, fill: true }),
@@ -72,6 +82,11 @@ test('draft intent and opt-ins are independent, including when supplementing a m
   assert.equal(teamDraft(undefined, { history: 'claude' }), '编队并执行：')
   assert.equal(teamDraft('联调', { only: true }), '只编队：【联调】')
   assert.equal(teamDraft('校验', { fill: true }), '编队并执行：【校验】缺员自动补齐，')
+  assert.equal(teamDraft('校验', { fill: false }), '编队并执行：【校验】不新建会话，')
+  assert.equal(
+    teamDraft(undefined, { only: true, reuse: true, fill: false }),
+    '只编队：复用历史会话，不新建会话，',
+  )
   assert.equal(teamDraft(undefined, { only: true, reuse: true }), '只编队：复用历史会话，')
   assert.equal(
     teamDraft('校验', { reuse: true, fill: true }, '123456789'),

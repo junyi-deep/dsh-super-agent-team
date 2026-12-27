@@ -1,6 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { verifyPermissions, type Output } from '../src/host/runtime.ts'
+import { auditTurn } from '../src/host/bridge-capabilities.ts'
+import { checkedOutput, type Output } from '../src/host/runtime.ts'
+
+async function verifyPermissions(
+  journal: Parameters<typeof auditTurn>[0],
+  sid: string,
+  events: Parameters<typeof auditTurn>[2],
+  messageId: string,
+  output: Output,
+) {
+  return checkedOutput(output, await auditTurn(journal, sid, events, messageId))
+}
 
 const events = [
   { type: 'user/message', time: 20, data: { id: 'm' } },

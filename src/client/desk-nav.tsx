@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { Desk } from '../shared/desk.ts'
 import { SessionTitleEditor, type RenameSession } from './member.tsx'
 import { Action } from './action.tsx'
@@ -6,9 +6,13 @@ import { Glyph, IconAction } from './glyph.tsx'
 import { BotAvatar } from './bot-avatar.tsx'
 import { botGroups, presence, type scopeDesk } from './desk-view.ts'
 import type { Sheet } from './desk.tsx'
+import type { DeskStorage } from './desk-storage.ts'
+import { useDeskScroll } from './desk-scroll.ts'
 
 type View = ReturnType<typeof scopeDesk>
 type NavProps = {
+  active: boolean
+  storage: DeskStorage
   view: View
   current: string
   session: boolean
@@ -37,6 +41,8 @@ export function remember(key: string, value: string) {
 }
 
 export function BotRail({
+  active,
+  storage,
   view,
   current,
   session,
@@ -49,13 +55,24 @@ export function BotRail({
   rename,
 }: NavProps) {
   const ref = useRef<HTMLElement>(null)
+  const directory = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const [small, resize] = useState(false)
   const [folded, fold] = useState(() => readPreference('folded') === 'true')
   const [drawer, reveal] = useState(false)
   const [editing, edit] = useState('')
-  const [query, search] = useState('')
-  const [hidden, hide] = useState<Set<string>>(() => new Set())
+  const [query, search] = useState(() => {
+    const saved = storage.get<string>(['rail', 'query'])
+    return typeof saved === 'string' ? saved : ''
+  })
+  const [hidden, hide] = useState<Set<string>>(() => {
+    const saved = storage.get<string[]>(['rail', 'hidden'])
+    return new Set(Array.isArray(saved) ? saved.filter((s) => typeof s === 'string') : [])
+  })
+  useEffect(() => {
+    storage.set(['rail', 'query'], query || undefined)
+    storage.set(['rail', 'hidden'], [...hidden])
+  }, [query, hidden, storage])
   useLayoutEffect(() => {
     const node = ref.current?.parentElement
     if (!node) return
@@ -69,6 +86,7 @@ export function BotRail({
     return () => observer.disconnect()
   }, [])
   const slim = small ? !drawer : folded
+  useDeskScroll(directory, storage, slim ? 'rail-icons' : 'rail', active)
   const groups = botGroups(view, slim ? '' : query)
   const review = new Map<string, string[]>()
   for (const item of issues) {
@@ -127,20 +145,11 @@ export function BotRail({
           if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return
           const list = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-bot]'))
           const at = list.indexOf(e.target as HTMLButtonElement)
-          if (
-            at === -1 &&
-            !((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target === input.current)
-          )
+          if (at === -1 && !((e.key === 'ArrowDown' || e.key === 'ArrowUp') && e.target === input.current))
             return
           e.preventDefault()
           const next =
-            e.key === 'Home'
-              ? 0
-              : e.key === 'End'
-                ? list.length - 1
-                : e.key === 'ArrowDown'
-                  ? at + 1
-                  : at - 1
+            e.key === 'Home' ? 0 : e.key === 'End' ? list.length - 1 : e.key === 'ArrowDown' ? at + 1 : at - 1
           list[next < 0 ? list.length - 1 : next % list.length]?.focus()
         }}
       >
@@ -190,7 +199,7 @@ export function BotRail({
             )}
           </div>
         )}
-        <div className="sat-rail-scroll">
+        <div className="sat-rail-scroll" ref={directory}>
           <Action
             className="sat-rail-all"
             data-bot=""
@@ -232,13 +241,14 @@ export function BotRail({
                     const pending = review.get(t.id)
                     const status = presence(t, bot, view.byId.get(t.leader)?.running, pending?.[0])
                     const count = pending?.length || 0
-                    const note =
-                      status.state === 'ready' ? bot?.bio || '@' + bot?.handle : status.label
+                    const unread = view.newResults.get(t.id) ?? 0
+                    const note = status.state === 'ready' ? bot?.bio || '@' + bot?.handle : status.label
                     const label = [
                       t.name,
                       '@' + bot?.handle,
                       status.label,
                       count ? count + ' 项待处理' : '',
+                      unread ? unread + ' 项新成果' : '',
                       name,
                       bot?.bio,
                     ]
@@ -261,6 +271,7 @@ export function BotRail({
                           className="sat-rail-contact"
                           data-bot={t.id}
                           data-state={status.state}
+                          data-unread={unread > 0}
                           aria-pressed={t.id === current && !session && !admin}
                           title={'查看主控 · ' + label}
                           aria-label={label}
@@ -312,7 +323,7 @@ export function BotRail({
         </div>
         <div className="sat-rail-foot">
           <Action
-            title="浏览工作区会话，导入历史、对比并行方案或管理工作流"
+            title="浏览工作区会话、对比并行方案或管理工作流"
             aria-label="工作区会话"
             aria-pressed={session && !sheet}
             onClick={() => {

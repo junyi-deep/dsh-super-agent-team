@@ -2,6 +2,7 @@ import { useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { Overview } from '../shared/overview.ts'
 import type { Sheet } from './desk.tsx'
 import { lanes, type scopeDesk } from './desk-view.ts'
+import { Elapsed } from './desk-time.tsx'
 import { Action } from './action.tsx'
 import { Glyph } from './glyph.tsx'
 import { stamp } from './workflow-common.tsx'
@@ -79,13 +80,21 @@ export function BotTasks({ view, tid, show, schedules, timers }: Props) {
         return (
           <MiniCard key={group} group={group} count={items.length}>
             {items.map((c) => {
-              const label = ['查看需求', c.code, c.title, c.reason || c.status, c.activity]
+              const label = [
+                '查看需求',
+                c.code,
+                c.title,
+                view.isUnread(c) && '有新成果',
+                c.reason || c.status,
+                c.activity,
+              ]
                 .filter(Boolean)
                 .join(' · ')
               return (
                 <Action
                   type="button"
                   className="sat-mini-item"
+                  data-unread={view.isUnread(c)}
                   key={c.mid}
                   title={label}
                   aria-label={label}
@@ -93,7 +102,14 @@ export function BotTasks({ view, tid, show, schedules, timers }: Props) {
                 >
                   <span>{c.title}</span>
                   <small>
-                    {c.reason || (group === 'running' && c.total ? c.done + '/' + c.total : c.code)}
+                    {c.reason ||
+                      (group === 'running' && c.startedAt ? (
+                        <Elapsed start={c.startedAt} />
+                      ) : group === 'running' && c.total ? (
+                        c.done + '/' + c.total
+                      ) : (
+                        c.code
+                      ))}
                   </small>
                 </Action>
               )

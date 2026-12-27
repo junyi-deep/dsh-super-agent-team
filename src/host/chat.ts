@@ -1,10 +1,13 @@
 import { projectContext } from './projects.ts'
+import { openRoles } from '../shared/seats.ts'
+import { logEvent } from './desk.ts'
 import { addMission, rootOf } from './missions.ts'
 import { randomUUID } from 'node:crypto'
 import { applyCommand, findTeam, guardPlanApproval, live, need, planApprovalVersion } from './board.ts'
 import {
   allowedProviders,
   formationGoal,
+  formationInput,
   formationPolicy,
   nativeProvider,
   sessionAccess,
@@ -50,9 +53,9 @@ export function prepareChat(
 ) {
   const r = live(c, sid)
   const led = s.teams.filter((t) => t.leader === sid && t.wid === r.wid)
-  const policy = formationPolicy(goal)
-  const { target, request, setupOnly } = policy
-  need(!target || request, '请在团队名称后输入要求')
+  const intent = formationInput(goal)
+  const { target } = intent
+  need(!target || intent.raw, '请在团队名称后输入要求')
   const matches = target ? led.filter((t) => t.name === target) : led
   const team =
     matches.length === 1
@@ -62,6 +65,10 @@ export function prepareChat(
         : undefined
   if ((target || led.length > 1) && !team) throw Error('未找到唯一的目标团队')
   if (team) need(!team.paused && team.mode !== 'manual', '请先恢复团队并启用自动或协作模式')
+  // openChat creates first-time teams in autonomous mode. Plan approval and
+  // access to historical sessions are independent of this one-round default.
+  const policy = formationPolicy(intent, team?.mode ?? 'auto')
+  const { request, setupOnly, defaultFill } = policy
   need(request && request.length <= 6000, '要求为空或超过 6000 字')
   need(!sessionPaused(s, sid), '请先恢复当前会话的队列')
   const { selected, allowed } = sessionAccess(s, c, team, r, policy)
@@ -88,6 +95,7 @@ export function prepareChat(
         sid: m.sid,
         wid: m.wid,
         provider: row.provider,
+        engine: row.engine ?? engine(row.provider),
         model: row.model,
         invite: m.sid !== sid && !team?.members.some((x) => x.sid === m.sid),
         role: m.role,
@@ -139,8 +147,13 @@ export function prepareChat(
     ...(policy.reuse && policy.historyEngines.length
       ? ['历史会话复用范围限于 ' + policy.historyEngines.join('、') + '。优先选用合适的历史候选。']
       : []),
-    '未匹配的人员用 +内核名:角色，内核名仅限 dsh、claude、codex、opencode、pi。同一人用相同角色，不同人请区分角色名称。',
+    '未匹配的人员用 +内核名:角色，内核名仅限 dsh、claude、codex、opencode、pi' +
+      (authorized.includes('external') ? '、external（当前指定的自定义配置）' : '') +
+      '。同一人用相同角色，不同人请区分角色名称。',
     ...(policy.singleNative ? ['只安排一名 DSH 内核成员，不能用主控或其他内核代替。'] : []),
+    ...(defaultFill
+      ? ['仅补齐用户本轮指定的成员和人数，不额外扩充团队。已有同角色同内核成员时直接写其候选编号。']
+      : []),
     authorized.length
       ? '本次授权自动补齐的内核为 ' +
         authorized.join('、') +
@@ -252,22 +265,27 @@ export function parseRows(p: ChatPlan, reply: string) {
     const key = target.match(/^W([1-9]\d*)(?:\s*·\s*(.+))?$/i)
     let worker = key ? p.candidates[Number(key[1]) - 1] : undefined
     if (key?.[2]) need(worker && key[2] === worker.title, '会话名称与编号不符，请重试')
-    const parsed = target.match(/^\+(dsh|claude|codex|opencode|pi)\s*[:：]\s*(.+)$/i)
+    const parsed = target.match(/^\+(dsh|claude|codex|opencode|pi|external)\s*[:：]\s*(.+)$/i)
     let slot: Slot | undefined = parsed
       ? { role: parsed[2]!.trim(), engine: parsed[1]!.toLowerCase() as Engine }
       : undefined
+    need(
+      !slot || slot.engine !== 'external' || p.routes.some((r) => r.engine === 'external'),
+      '请先指定自定义内核',
+    )
     need(!slot || !p.policy.forbidden.includes(slot.engine), '计划使用了本轮已排除的内核')
-    if (slot && (p.policy.reuse || p.retryRoster)) {
+    if (slot && (p.policy.defaultFill || p.policy.reuse || p.retryRoster)) {
       // A partial roster retry must preserve seats already filled in this
       // team, even if another historical session now has the same title.
       const { engine: kind, role } = slot
       const pool = p.candidates.filter(
-        (m) => m.sid !== p.sid && (kind === 'dsh' ? nativeProvider(m.provider) : engine(m.provider) === kind),
+        (m) => m.sid !== p.sid && (kind === 'dsh' ? nativeProvider(m.provider) : m.engine === kind),
       )
       const prior = kind === 'dsh' ? p.retrySeat : undefined
-      const bound = p.retryRoster
-        ? pool.filter((m) => !m.invite && (prior ? m.sid === prior : m.wid === p.wid && m.role === role))
-        : []
+      const bound =
+        p.retryRoster || p.policy.defaultFill
+          ? pool.filter((m) => !m.invite && (prior ? m.sid === prior : m.wid === p.wid && m.role === role))
+          : []
       need(!prior || bound.length, '上次绑定的 DSH 会话不可用，请核对成员后再试')
       need(bound.length <= 1, '已有同名成员，请指定执行会话')
       const matches =
@@ -366,10 +384,28 @@ export function commitChat(
   if (!p.setupOnly && !t.goal && (!p.tid || t.chatAt)) t.goal = p.request
   const { selected, allowed } = sessionAccess(s, c, t, lead, p.policy)
   const mission = p.setupOnly ? undefined : (p.mission ?? addMission(t, p.request))
-  if (p.mission) rootOf(t, mission).request += '\n' + p.request
+  if (mission && !p.mission) rootOf(t, mission).source = { sid: p.sid, wid: p.wid, key: 'chat:' + mission }
+  if (p.mission) {
+    // An owner may have submitted a different supplement from the workbench
+    // while the native conversation was still generating this proposal.
+    const root = rootOf(t, p.mission)
+    need(
+      !root.accepted &&
+        !root.archived &&
+        !root.external &&
+        !root.dismissed &&
+        !root.pending &&
+        !root.planning &&
+        !root.cancelRequested,
+      '请从任务列表重新核对要补充的主任务',
+    )
+    root.request += '\n' + p.request
+    logEvent(root, 'append', p.request)
+  }
   const ids: string[] = []
   const started = Date.now()
-  const unfilled = new Set<string>()
+  const unfilled = new Map<string, Slot>()
+  const priorRoles = openRoles(t)
   let unavailable = false
   let missingNative = false
   let nativeSeat: string | undefined
@@ -416,8 +452,9 @@ export function commitChat(
         role: slot?.role ?? (p.setupOnly ? line.title : worker?.title.slice(0, 160)),
       })
     if (!sid && slot) {
-      unfilled.add(slotKey(slot))
-      if (p.routes.some((x) => x.engine === slot.engine)) unavailable = true
+      unfilled.set(slotKey(slot), slot)
+      if (p.routes.some((x) => x.engine === slot.engine) || (p.policy.create && slot.engine !== 'dsh'))
+        unavailable = true
       else if (slot.engine === 'dsh' && p.policy.create && p.policy.engines.includes('dsh'))
         missingNative = true
     }
@@ -446,6 +483,10 @@ export function commitChat(
     ids.push(task)
   }
   guardPlanApproval(t, start, p.planApprovalVersion)
+  // Keep non-dispatched roles independent of the chat log. Task vacancies
+  // already have a lifecycle and must disappear on cancellation or archive.
+  t.openRoles = p.setupOnly ? [...unfilled.values()] : priorRoles
+  t.openRoles = openRoles(t)
   t.chatAt = started
   t.messages.push({
     id: randomUUID(),
@@ -462,14 +503,16 @@ export function commitChat(
       p.setupOnly ? '现有 ' + t.members.length + ' 名成员，本轮未派发任务。' : '',
       unfilled.size
         ? '待补齐 ' +
-          [...unfilled].join('、') +
+          [...unfilled.keys()].join('、') +
           '。' +
           (missingNative ? '无法确定 DSH 提供商，请在团队设置中指定或在成员列表选择 DSH 模型。' : '') +
-          (unavailable ? '未能自动创建会话，请检查内核连接及模型。' : '') +
+          (unavailable
+            ? '未能自动创建会话，请检查 Agent Bridge 与内核配置。存在多个账号时，请指定默认内核。'
+            : '') +
           (p.setupOnly
             ? p.policy.create
               ? ''
-              : '请在成员列表添加，或重发指令并注明「缺员自动补齐」。'
+              : '可点击「一键补齐」或选择已有会话。'
             : '请在任务中确认分配。')
         : '',
     ].join('')

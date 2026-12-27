@@ -1,3 +1,5 @@
+import { SeatBar, onSeatsChanged, seatsChanged } from './seat-bar.tsx'
+import { vacancies } from '../shared/seats.ts'
 import { TaskOutline } from './outline.tsx'
 import { missionsOf } from '../shared/missions.ts'
 import { MissionItem, StepRecords } from './missions.tsx'
@@ -7,11 +9,8 @@ import { Action, Disclosure } from './action.tsx'
 import { Post } from './post.tsx'
 import { roundTasks } from './layout.ts'
 import { Canvas } from './canvas.tsx'
-import type {
-  ModelCatalogSelection,
-  ModelProviderGroup,
-} from '@deepseek-ai/dsh-api-settings-controller/types'
-import { providerOption, type HealthAdapter } from './kernels.ts'
+import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
+import { providerOption } from './kernels.ts'
 import { Choice } from './choice.tsx'
 import type { TeamRemote } from '../shared/remote.ts'
 import { useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore } from 'react'
@@ -34,11 +33,12 @@ import { activeTeam, teamDraft, type Formation } from './team-flow.ts'
 import { FormationActions, TeamStart } from './team-start.tsx'
 import { SessionDirectory } from './session-directory.tsx'
 
-type Reply<T> = { ok: true; value: T } | { ok: false; error?: { message: string } }
-export type Adapter = HealthAdapter & {
-  selectBlankSessionModel: (id: string, target: ModelCatalogSelection) => Promise<Reply<void>>
+export type DeskFocus = {
+  mission?: string
+  task?: string
+  member?: string
+  page?: 'tasks' | 'approvals' | 'members' | 'settings'
 }
-export type DeskFocus = { mission?: string; task?: string; member?: string; page?: 'tasks' | 'approvals' | 'members' }
 export type Props = {
   initialFocus?: DeskFocus
   catalog: () => Promise<readonly ModelProviderGroup[]>
@@ -321,11 +321,13 @@ export function Panel({
   }
   useEffect(() => {
     void refresh()
+    const unsubscribe = onSeatsChanged(() => void refresh())
     const timer = setInterval(() => {
       if (!document.hidden) void refresh()
     }, 2400)
     return () => {
       seq.current++
+      unsubscribe()
       clearInterval(timer)
     }
   }, [])
@@ -372,6 +374,13 @@ export function Panel({
         if (v.note.includes('未投递') || v.note.includes('待确认')) warn(v.note)
         else notify(v.note === '已更新' ? (messages[q.action] ?? v.note) : v.note)
       }
+      if (
+        v &&
+        ['member', 'spawn', 'assign', 'remove', 'reject', 'archiveMission', 'deleteMission'].includes(
+          q.action,
+        )
+      )
+        seatsChanged()
       await refresh()
       return v
     } finally {
@@ -409,7 +418,8 @@ export function Panel({
     } else if (target.task && t.tasks.some((a) => a.id === target.task)) {
       expand(target.task)
       page('任务详情')
-    } else page(target.page === 'members' ? '成员' : target.page === 'approvals' ? '审批' : '任务')
+    } else if (target.page === 'settings') page('设置')
+    else page(target.page === 'members' ? '成员' : target.page === 'approvals' ? '审批' : '任务')
   }, [t?.id, initialTeam, initialFocus])
   if (!s)
     return (
@@ -484,7 +494,7 @@ export function Panel({
   const visible = scopeRoot?.steps ?? (all ? tasks : recent)
   function session(r: Row, suffix?: string) {
     const m = member(r.id),
-      e = engine(r.provider),
+      e = r.engine ?? engine(r.provider),
       paused = data.paused.includes(r.id),
       hold = data.workflows?.holds.find((h) => h.sid === r.id)
     const health = r.archived
@@ -609,7 +619,13 @@ export function Panel({
     )
   }
   function task(a: Task) {
-    const action = (action: Command['action']) => cmd({ action, task: a.id, revision: data.revision })
+    const action = (action: Command['action']) =>
+      cmd({
+        action,
+        task: a.id,
+        revision: data.revision,
+        deliveryVersion: a.phase === 'review' ? (a.deliveryVersion ?? 0) : undefined,
+      })
     const ready = ['ready', 'blocked'].includes(a.phase)
     const vacancy = ready && a.vacancy
     const state = taskState(a)
@@ -757,6 +773,7 @@ export function Panel({
   const current = tasks.find((a) => a.id === focus)
   const person = current ? row(current.sid) : focus.startsWith('session:') ? row(focus.slice(8)) : undefined
   const receipt = t?.messages.at(-1)
+  const slots = t ? vacancies(t) : []
   const leader = t && row(t.leader)
   function nextAction() {
     if (t && t.leader !== sid) {
@@ -990,14 +1007,25 @@ export function Panel({
           </div>
         )}
         {!wid && <p>请从工作区的主会话打开编排。</p>}
-        {!modal && t && !tasks.length && !!members.length && (
+        {!modal && t && !!slots.length && (
+          <SeatBar
+            key={t.id}
+            team={{ ...t, members: t.members.map((m) => m.sid), vacancies: slots }}
+            sessions={s.sessions}
+            workspaces={s.workspaces}
+            remote={remote}
+          />
+        )}
+        {!modal && t && !slots.length && !tasks.length && !!members.length && (
           <div className="sat-ready" role="status">
             <Glyph name={waitingPlan ? 'running' : '成员'} />
             <span>
               {waitingPlan
                 ? '主代理正在规划'
                 : receipt?.from === 'system' && receipt.to === 'user'
-                  ? receipt.text
+                  ? receipt.text.includes('待补齐') || receipt.text.startsWith('现有 ')
+                    ? '现有 ' + t.members.length + ' 名成员，尚未派发任务'
+                    : receipt.text
                   : t.goal || '尚未派发任务，可在主控对话中继续编排'}
             </span>
             {t.goal && !waitingPlan && !redirect && (
@@ -1026,6 +1054,7 @@ export function Panel({
           wid && (
             <TeamStart
               self={self}
+              waiting={s.planningSessions?.includes(self.id)}
               row={row}
               start={begin}
               redirect={redirect}
@@ -1525,7 +1554,7 @@ export function Panel({
                               label: modeNames[id],
                               detail:
                                 id === 'auto'
-                                  ? '默认自动放行新计划，允许主控创建成员'
+                                  ? '自动放行新计划，编队时默认补齐缺员'
                                   : id === 'plan'
                                     ? '默认先确认计划，可开启自动审批'
                                     : '由你派发和批准',

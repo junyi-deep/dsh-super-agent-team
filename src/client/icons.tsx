@@ -10,6 +10,21 @@ const codex =
 export function AgentIcon({ agent }: { agent: Agent }) {
   if (agent === 'dsh') return <FishLogo className="am-agent-icon am-agent-dsh" size={16} />
   const base = { width: 16, height: 16, className: 'am-agent-icon', 'aria-hidden': true } as const
+  if (agent === 'external')
+    return (
+      <svg
+        {...base}
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="2" y="4" width="20" height="16" rx="3" />
+        <path d="m6 9 3 3-3 3m6 0h5" />
+      </svg>
+    )
   if (agent === 'pi')
     return (
       <svg {...base} viewBox="120 120 560 560">

@@ -6,7 +6,7 @@ import type { ModelSelectInjected } from '@deepseek-ai/dsh-client-ui-model-selec
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { effortLabels } from './effort-labels.ts'
+import { effortLabels, managedCaption } from './effort-labels.ts'
 import { acpWarningRows } from './model-warnings.ts'
 
 // Shadowing conversation.input.model would unregister the ACP member picker
@@ -58,6 +58,23 @@ function observePicker(
       }
     }
     const buttons: HTMLElement[] = []
+    const managed = managedCaption(state)
+    if (managed && trigger && !route && /^zh(?:-|$)/i.test(locale.getLocale().active)) {
+      const t = locale.bind('model')
+      const label = Array.from(trigger.children).find(
+        (el) =>
+          el.tagName === 'SPAN' &&
+          el.childNodes.length === 1 &&
+          el.firstChild?.nodeValue === t('trigger.fallback'),
+      )
+      const aria = trigger.getAttributeNode('aria-label')
+      if (label && aria?.value === t('trigger.selectAria')) {
+        show(label.firstChild, t('trigger.fallback'), managed)
+        show(aria, aria.value, '选择模型，当前' + managed)
+        show(trigger.getAttributeNode('title'), trigger.title, '')
+        if (!id) buttons.push(trigger)
+      }
+    }
     if (
       /^zh(?:-|$)/i.test(locale.getLocale().active) &&
       trigger &&

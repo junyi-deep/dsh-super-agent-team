@@ -1,6 +1,7 @@
+import { SeatBar } from './seat-bar.tsx'
 import { BotTasks, type BotSchedules } from './bot-tasks.tsx'
 import { BotMap } from './bot-map.tsx'
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Overview } from '../shared/overview.ts'
 import type { Card, Desk } from '../shared/desk.ts'
 import type { TeamRemote } from '../shared/remote.ts'
@@ -10,7 +11,11 @@ import { Glyph, IconAction } from './glyph.tsx'
 import { BotAvatar } from './bot-avatar.tsx'
 import { BotRail, readPreference, remember } from './desk-nav.tsx'
 import { Choice } from './choice.tsx'
-import { age, lanes, scopeDesk, type Scope } from './desk-view.ts'
+import { age, cardBadge, firstTeam, lanes, scopeDesk, resultKey, type Scope } from './desk-view.ts'
+import { deskStorage, type DeskStorage } from './desk-storage.ts'
+import { useDeskScroll } from './desk-scroll.ts'
+import { Elapsed } from './desk-time.tsx'
+import { sessionSuffixes } from './team-flow.ts'
 import type { RenameSession } from './member.tsx'
 import { DeskSheet } from './desk-sheet.tsx'
 
@@ -18,12 +23,14 @@ export type OpenTeam = (
   sid: string,
   team?: string,
   launch?: boolean,
-  focus?: { mission?: string; task?: string; member?: string; page?: 'tasks' | 'approvals' | 'members' },
+  focus?: import('./panel.tsx').DeskFocus,
 ) => void
 export type Sheet = {
   kind: 'bot' | 'new' | 'request' | 'projects'
   tid?: string
   mid?: string
+  source?: { sid: string; wid: string }
+  templates?: boolean
 }
 export type DeskProps = {
   desk: Desk
@@ -34,6 +41,9 @@ export type DeskProps = {
   open: OpenTeam
   refresh: () => void
   setSheet: (sheet?: Sheet) => void
+  storage: DeskStorage
+  openFrom?: { sid: string; wid: string }
+  onRead: (tid: string, mid: string, version: number) => void
 }
 type View = ReturnType<typeof scopeDesk>
 type TeamRow = Overview['teams'][number]
@@ -59,15 +69,27 @@ function Lane({
   show,
   view,
   board,
+  active,
+  storage,
+  scope,
 }: {
   group: Card['group']
   cards: Card[]
   show: Browse
   view: View
   board: boolean
+  active: boolean
+  storage: DeskStorage
+  scope: string
 }) {
-  const [limit, more] = useState(20)
-  const [opened, toggle] = useState(true)
+  const items = useRef<HTMLDivElement>(null)
+  const key = ['lane', scope, group]
+  const [limit, more] = useState(() => {
+    const saved = storage.get<number>([...key, 'limit'])
+    return saved && Number.isSafeInteger(saved) && saved > 20 ? saved : 20
+  })
+  const [opened, toggle] = useState(() => storage.get([...key, 'open']) !== false)
+  useDeskScroll(items, storage, JSON.stringify(key), active && opened && board && !!cards.length)
   const title = lanes[group]
   if (!cards.length) {
     if (!board) return null
@@ -101,7 +123,10 @@ function Lane({
           className="sat-lane-header"
           aria-expanded={opened}
           title={(opened ? '收起' : '展开') + title}
-          onClick={() => toggle(!opened)}
+          onClick={() => {
+            storage.set([...key, 'open'], !opened)
+            toggle(!opened)
+          }}
         >
           <Glyph name={glyph[group]} solid />
           {title}
@@ -110,28 +135,33 @@ function Lane({
         </Action>
       </h3>
       {opened && (
-        <div className="sat-lane-items">
+        <div className="sat-lane-items" ref={items}>
           {cards.slice(0, limit).map((c) => {
             const b = view.bots.get(c.tid)
             const state = c.reason || c.status
+            const badge = cardBadge(c, board)
             const activity = c.activity === state ? '' : c.activity
+            const unread = view.isUnread(c)
+            const label = ['查看需求', c.code, c.title, unread && '有新成果', activity, state]
+              .filter(Boolean)
+              .join(' · ')
             return (
               <Action
-                key={JSON.stringify([c.tid, c.mid])}
+                key={resultKey(c)}
                 className="sat-desk-card"
-                aria-label={'查看需求 · ' + c.code + ' ' + c.title + ' · ' + state}
-                title={['查看需求', c.code, c.title, c.activity, state].filter(Boolean).join(' · ')}
+                aria-label={label}
+                data-unread={unread}
+                title={label}
                 onClick={() => show({ kind: 'request', tid: c.tid, mid: c.mid })}
               >
                 <span className="sat-desk-meta">
                   <small className="sat-desk-code">{c.code || c.source}</small>
-                  <span className="sat-desk-reason" key={state} data-failed={/失败|核对/.test(state)}>
-                    <Glyph name={glyph[group]} solid={group === 'done'} />
-                    <span>
-                      {state}
-                      {group === 'done' && c.total > 0 && board ? ' ' + c.done + '/' + c.total : ''}
+                  {badge && (
+                    <span className="sat-desk-reason" key={state} data-failed={/失败|核对/.test(state)}>
+                      <Glyph name={glyph[group]} solid={group === 'done'} />
+                      <span>{badge}</span>
                     </span>
-                  </span>
+                  )}
                 </span>
                 <span className="sat-desk-title">{c.title}</span>
                 {!!activity && activity !== c.title && (
@@ -150,13 +180,25 @@ function Lane({
                 <span className="sat-desk-bottom">
                   <BotAvatar id={c.tid} avatar={b?.avatar} size={19} />
                   <small className="sat-desk-bot">@{b?.handle}</small>
-                  <small className="sat-desk-time">{age(c.at)}</small>
+                  <small className="sat-desk-time">
+                    {group === 'running' && active && c.startedAt ? (
+                      <Elapsed start={c.startedAt} />
+                    ) : (
+                      age(c.at)
+                    )}
+                  </small>
                 </span>
               </Action>
             )
           })}
           {cards.length > limit && (
-            <Action className="sat-home-more" onClick={() => more(limit + 20)}>
+            <Action
+              className="sat-home-more"
+              onClick={() => {
+                storage.set([...key, 'limit'], limit + 20)
+                more(limit + 20)
+              }}
+            >
               更多{title}需求
             </Action>
           )}
@@ -174,14 +216,40 @@ function issueIcon(reason: string) {
   return 'bell'
 }
 
-function Inbox({ view, open, show, all }: { view: View; open: OpenTeam; show: Browse; all: boolean }) {
-  const issues = all ? view.issues : view.issues.filter((i) => !i.mid)
+function Inbox({
+  view,
+  open,
+  show,
+  all,
+  board,
+  remote,
+  tid,
+}: {
+  board: Overview
+  remote: TeamRemote
+  tid: string
+  view: View
+  open: OpenTeam
+  show: Browse
+  all: boolean
+}) {
+  const issues = view.issues.filter((i, index, rows) => {
+    if (i.reason !== '待补员') return all || !i.mid
+    return !tid && rows.findIndex((r) => r.tid === i.tid && r.reason === i.reason) === index
+  })
   const [limit, more] = useState(6)
-  if (!issues.length) return all ? <p>没有需要处理的事项</p> : null
+  if (!issues.length) return null
   return (
     <div className="sat-issues">
       {issues.slice(0, limit).map((i, index) => {
         const t = view.teams.find((row) => row.id === i.tid)
+        if (t && i.reason === '待补员' && t.vacancies?.length)
+          return (
+            <div className="sat-seat-inbox" key={t.id}>
+              <strong>{t.name}</strong>
+              <SeatBar team={t} sessions={board.sessions} workspaces={board.workspaces} remote={remote} />
+            </div>
+          )
         const sid = t && target(view, t)
         const r = view.byId.get(i.sid)
         const card = view.cards.find((c) => c.mid === i.mid && c.tid === i.tid)
@@ -231,11 +299,10 @@ export type BotViews = {
   chat: (sid: string) => ReactNode
   schedules: BotSchedules
 }
-type MainProps = DeskProps &
+type MainProps = Omit<DeskProps, 'setSheet' | 'storage' | 'openFrom' | 'onRead'> &
   BotViews & {
-    query: string
-    search: (query: string) => void
-    sheet?: Sheet
+    from?: { sid: string }
+    consumed: () => void
     workspace: ReactNode
     notice: ReactNode
     startSession: () => void
@@ -243,24 +310,162 @@ type MainProps = DeskProps &
     error: boolean
   }
 
+function FirstTeam({
+  board,
+  desk,
+  remote,
+  startSession,
+  refresh,
+  show,
+  created,
+  space,
+}: Pick<MainProps, 'board' | 'desk' | 'remote' | 'startSession' | 'refresh'> & {
+  show: Browse
+  created: (tid: string) => void
+  space: View['space']
+}) {
+  const rows = board.sessions.filter((s) => !s.child && !s.archived && !s.unavailable && s.wid)
+  const suffixes = sessionSuffixes(rows)
+  const [sid, pick] = useState(() => (rows.length === 1 ? rows[0]!.id : ''))
+  const [status, update] = useState<'idle' | 'saving' | 'saved'>('idle')
+  const [message, warn] = useState('')
+  const guard = useRef(false)
+  const command = firstTeam(board, sid, desk.revision)
+  const busy = status !== 'idle'
+  const create = async () => {
+    if (!command || guard.current) return
+    guard.current = true
+    update('saving')
+    warn('')
+    try {
+      const result = await remote.command(command)
+      if (!result.ok) throw Error()
+      if (result.value.ok) {
+        update('saved')
+        created(result.value.id || '')
+        return
+      }
+      warn(result.value.note)
+    } catch {
+      warn('无法确认创建结果，请刷新后核对。')
+    }
+    guard.current = false
+    update('idle')
+    refresh()
+  }
+  return (
+    <div className="sat-empty-teams">
+      <Glyph name="robot" />
+      <strong>建立第一个团队</strong>
+      {rows.length ? (
+        <>
+          <p>选择主控会话。仅建队，暂不派发任务。</p>
+          <Choice
+            label="选择主控会话"
+            placeholder={sid ? '此会话已不可用，请重新选择' : '选择主控会话'}
+            value={sid}
+            disabled={busy}
+            items={rows.map((r) => ({
+              id: r.id,
+              label: [space(r.wid), r.title, names[r.engine ?? engine(r.provider)], suffixes.get(r.id)]
+                .filter(Boolean)
+                .join(' · '),
+              provider: r.provider,
+              engine: r.engine,
+            }))}
+            onChange={(id) => {
+              pick(id)
+              warn('')
+            }}
+          />
+          <Action
+            className="main"
+            title="用所选会话建立协作团队，执行计划需确认"
+            aria-busy={status === 'saving'}
+            disabled={!command || busy}
+            onClick={create}
+          >
+            <Glyph name={status === 'saving' ? 'running' : status === 'saved' ? 'check' : 'plus'} />
+            {status === 'saving' ? '创建中' : status === 'saved' ? '已创建' : '创建团队'}
+          </Action>
+        </>
+      ) : (
+        <>
+          <p>先新建一个可用的工作区会话作为主控。</p>
+          <Action className="main" title="在 DSH 中新建会话" onClick={startSession}>
+            <Glyph name="chat" />
+            新建会话
+          </Action>
+        </>
+      )}
+      <Action
+        title="查看团队模板，按角色绑定会话"
+        disabled={busy}
+        onClick={() => show({ kind: 'projects', templates: true })}
+      >
+        <Glyph name="成员" />
+        团队模板
+      </Action>
+      {message && <p role="alert">{message}</p>}
+    </div>
+  )
+}
+
 export function RequestDesk(props: MainProps) {
-  const { desk, board, query, search, open, sheet, setSheet } = props
-  const [scope, filter] = useState(filters)
-  const [mode, choose] = useState<Scope['mode']>('all')
-  const [section, switchSection] = useState<'tasks' | 'chat' | 'graph'>('tasks')
+  const { desk, board, open, from, consumed } = props
+  const [storage] = useState(() => deskStorage(desk.ownerKey))
+  const [sheet, setSheet] = useState<Sheet>()
+  const [sourceError, setSourceError] = useState('')
+  const [last] = useState(() => storage.get<Scope & { section: string }>(['view']))
+  const [scope, filter] = useState(() => ({
+    tid: typeof last?.tid === 'string' ? last.tid : '',
+    source: typeof last?.source === 'string' ? last.source : '',
+    project: typeof last?.project === 'string' ? last.project : '',
+  }))
+  const [query, search] = useState(typeof last?.query === 'string' ? last.query : '')
+  const [mode, choose] = useState<Scope['mode']>(
+    last && ['issues', 'archive', 'results'].includes(last.mode) ? last.mode : 'all',
+  )
+  const [section, switchSection] = useState<'tasks' | 'chat' | 'graph'>(
+    last?.section === 'chat' || last?.section === 'graph' ? last.section : 'tasks',
+  )
   const [summary, reveal] = useState(false)
   const [sessions, switchSessions] = useState(false)
   const [refine, edit] = useState(false)
   const [kanbanView, switchView] = useState(() => readPreference('layout') !== 'list')
   const [updated, setUpdated] = useState(false)
   const manual = useRef(false)
-  const [drafts] = useState(() => new Map<string, { tid: string; text: string; draft: boolean }>())
+  const [readRevision, invalidate] = useState(0)
+  const workspaces = useMemo(() => new Map(board.teams.map((t) => [t.id, t.wid])), [board.teams])
+  const read = useMemo(() => {
+    const items = new Map<string, number>()
+    for (const c of desk.cards) {
+      const wid = workspaces.get(c.tid)
+      if (wid && c.deliveryVersion) items.set(resultKey(c), storage.readVersion(wid, c.tid, c.mid))
+    }
+    return items
+  }, [storage, desk.cards, workspaces, readRevision])
+  const onRead = useCallback(
+    (tid: string, mid: string, version: number) => {
+      const wid = workspaces.get(tid)
+      if (wid && storage.markRead(wid, tid, mid, version)) invalidate((v) => v + 1)
+    },
+    [storage, workspaces],
+  )
+  useEffect(() => {
+    const sync = (e: StorageEvent) => {
+      if (storage.watches(e.key)) invalidate((v) => v + 1)
+    }
+    window.addEventListener('storage', sync)
+    return () => window.removeEventListener('storage', sync)
+  }, [storage])
   const input = useRef<HTMLInputElement>(null)
   const panel = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
+  const columns = useRef<HTMLDivElement>(null)
   const prior = useRef<{ el: Element | null; top: number } | undefined>(undefined)
   const tid = desk.bots.some((b) => b.tid === scope.tid) ? scope.tid : ''
-  const view = scopeDesk(board, desk, { ...scope, tid, query, mode })
+  const view = scopeDesk(board, desk, { ...scope, tid, query, mode }, read)
   const current = view.teams.find((t) => t.id === tid)
   const bot = view.bots.get(tid)
   const leader = current && view.byId.get(current.leader)
@@ -268,9 +473,34 @@ export function RequestDesk(props: MainProps) {
   const selected = current && !sessions && !sheet ? section : 'tasks'
   const embedded = selected !== 'tasks'
   const unfiltered =
-    selected === 'chat' ? scopeDesk(board, desk, { ...filters, tid, query: '', mode: 'all' }) : view
+    selected === 'chat' ? scopeDesk(board, desk, { ...filters, tid, query: '', mode: 'all' }, read) : view
   const filtered = !!(scope.source || scope.project || query.trim())
   const isBoard = kanbanView && mode === 'all'
+  const scopeKey = JSON.stringify([current?.wid, tid, mode, isBoard])
+  const visible = props.active && !sheet && !sessions && !embedded
+  useDeskScroll(body, storage, scopeKey, visible)
+  useDeskScroll(columns, storage, 'columns' + scopeKey, visible && isBoard && view.cards.length > 0)
+  useEffect(() => {
+    storage.set(['view'], { ...scope, tid, mode, query, section })
+  }, [storage, scope, tid, mode, query, section])
+  useEffect(() => {
+    if (!from || !props.active) return
+    const source = board.sessions.find((s) => s.id === from.sid && !s.archived && !s.child && s.wid)
+    setSourceError(
+      !source
+        ? '来源会话不可用，请返回会话重试。'
+        : !desk.bots.length
+          ? '请先建立团队，再从来源会话提交需求。'
+          : '',
+    )
+    prior.current = undefined
+    switchSessions(false)
+    switchSection('tasks')
+    setSheet(
+      source && desk.bots.length ? { kind: 'new', source: { sid: source.id, wid: source.wid } } : undefined,
+    )
+    consumed()
+  }, [from, props.active, board.sessions, desk.bots, consumed])
   const groups: Card['group'][] = mode === 'archive' ? ['archived'] : isBoard ? kanban : list
   const show: Browse = (page) => {
     if (!sheet) prior.current = { el: document.activeElement, top: body.current?.scrollTop || 0 }
@@ -300,13 +530,13 @@ export function RequestDesk(props: MainProps) {
   }, [updated])
   function navigate(id: string, work = false) {
     prior.current = undefined
+    setSourceError('')
     reveal(false)
     if (!id) switchSection('tasks')
-    setSheet()
+    setSheet(undefined)
     filter({ ...scope, tid: id })
     switchSessions(work)
     choose('all')
-    body.current?.scrollTo(0, 0)
   }
   const layout = (board: boolean) => {
     switchView(board)
@@ -341,11 +571,11 @@ export function RequestDesk(props: MainProps) {
   const quickProjects = byProject.size > 0 && mode === 'all' && !refine
   const heading = current?.name || '全部需求'
   const count = view.cards.length
-  const modeLabel = { archive: '已归档', issues: '待处理事项', all: '' }[mode]
+  const modeLabel = { archive: '已归档', issues: '待处理事项', results: '新成果', all: '' }[mode]
   const briefing = current
     ? [
         bot && '@' + bot.handle,
-        leader && names[engine(leader.provider)],
+        leader && names[leader.engine ?? engine(leader.provider)],
         view.space(current.wid),
         bot?.reason || bot?.bio,
       ]
@@ -359,6 +589,8 @@ export function RequestDesk(props: MainProps) {
   return (
     <div className="sat-desk-shell">
       <BotRail
+        storage={storage}
+        active={props.active}
         view={view}
         current={tid}
         session={sessions}
@@ -378,6 +610,12 @@ export function RequestDesk(props: MainProps) {
         data-summary={summary}
       >
         {props.notice}
+        {sourceError && (
+          <div className="sat-home-error" role="alert">
+            {sourceError}
+            <IconAction name="close" label="关闭提示" onClick={() => setSourceError('')} />
+          </div>
+        )}
         <div
           ref={panel}
           tabIndex={-1}
@@ -414,7 +652,6 @@ export function RequestDesk(props: MainProps) {
                       onClick={() => {
                         reveal(false)
                         switchSection(key)
-                        body.current?.scrollTo(0, 0)
                       }}
                     >
                       <Glyph name={icon} />
@@ -474,20 +711,27 @@ export function RequestDesk(props: MainProps) {
               )}
             </div>
           </header>
+          {current && !!current.vacancies?.length && selected !== 'graph' && (
+            <SeatBar
+              key={tid}
+              team={current}
+              sessions={board.sessions}
+              workspaces={board.workspaces}
+              remote={props.remote}
+            />
+          )}
           {embedded ? null : !view.teams.length ? (
-            <div className="sat-empty-teams">
-              <Glyph name="robot" />
-              <strong>建立第一个团队</strong>
-              <p>选择一个工作区会话作为主控，或从团队模板开始。</p>
-              <Action title="从已有会话进入编排" onClick={() => navigate('', true)}>
-                <Glyph name="chat" />
-                选择会话
-              </Action>
-              <Action title="查看项目与团队模板" onClick={() => show({ kind: 'projects' })}>
-                <Glyph name="成员" />
-                团队模板
-              </Action>
-            </div>
+            <FirstTeam
+              {...props}
+              space={view.space}
+              show={show}
+              created={(id) => {
+                clear()
+                navigate(id)
+                filter({ ...filters, tid: id })
+                props.refresh()
+              }}
+            />
           ) : (
             <>
               {quickProjects && (
@@ -538,12 +782,24 @@ export function RequestDesk(props: MainProps) {
                   aria-label={'待处理 ' + view.issues.length}
                   aria-pressed={mode === 'issues'}
                   data-count={view.issues.length}
-                  title="查看待办、问答和审批"
+                  title={mode === 'issues' ? '返回全部需求' : '查看待决定事项、问答和审批'}
                   onClick={() => select('issues')}
                 >
                   <Glyph name="bell" />
                   <span>待处理</span>
                   <small key={view.issues.length}>{view.issues.length}</small>
+                </Action>
+                <Action
+                  className="sat-inbox-switch sat-unread-switch"
+                  aria-label={'新成果 ' + view.unread}
+                  aria-pressed={mode === 'results'}
+                  data-count={view.unread}
+                  title={mode === 'results' ? '返回全部需求' : '只看有未读成果的需求'}
+                  onClick={() => select('results')}
+                >
+                  <Glyph name="preview" />
+                  <span>新成果</span>
+                  <small key={view.unread}>{view.unread}</small>
                 </Action>
                 <IconAction
                   name="bookmark"
@@ -600,11 +856,13 @@ export function RequestDesk(props: MainProps) {
                   </Action>
                 </div>
               )}
-              {(modeLabel ||
-                (scope.project && (!quickProjects || !byProject.has(scope.project))) ||
-                scope.source) && (
-                <Action className="sat-desk-filter-note" title="清除当前视图筛选" onClick={clear}>
-                  {[modeLabel, scope.project, scope.source].filter(Boolean).join(' · ')}
+              {((scope.project && (!quickProjects || !byProject.has(scope.project))) || scope.source) && (
+                <Action
+                  className="sat-desk-filter-note"
+                  title="清除项目和来源筛选"
+                  onClick={() => filter({ ...filters, tid })}
+                >
+                  {[scope.project, scope.source].filter(Boolean).join(' · ')}
                   <Glyph name="close" />
                 </Action>
               )}
@@ -618,17 +876,28 @@ export function RequestDesk(props: MainProps) {
                     (mode === 'issues' ? view.issues.length : count) +
                     ' 项'}
               </div>
-              <div className="sat-desk-content" key={[tid, mode, kanbanView].join(':')}>
+              <div className="sat-desk-content" key={scopeKey}>
                 {(mode === 'issues' || mode === 'all') && (
-                  <Inbox view={view} show={show} open={open} all={mode === 'issues'} />
+                  <Inbox
+                    tid={tid}
+                    board={board}
+                    remote={props.remote}
+                    view={view}
+                    show={show}
+                    open={open}
+                    all={mode === 'issues'}
+                  />
                 )}
-                {mode !== 'issues' &&
-                  (!!count ? (
-                    <div className={isBoard ? 'sat-desk-board' : 'sat-desk-list'}>
+                {(mode !== 'issues' || !view.issues.length) &&
+                  (mode !== 'issues' && count ? (
+                    <div className={isBoard ? 'sat-desk-board' : 'sat-desk-list'} ref={columns}>
                       {groups.map((group) => (
                         <Lane
                           key={group}
                           group={group}
+                          storage={storage}
+                          scope={scopeKey}
+                          active={visible}
                           cards={view.cards.filter((c) => c.group === group)}
                           view={view}
                           show={show}
@@ -638,7 +907,19 @@ export function RequestDesk(props: MainProps) {
                     </div>
                   ) : (
                     <div className="sat-no-cards">
-                      <Glyph name={mode === 'archive' ? 'bookmark' : filtered ? 'search' : 'board'} />
+                      <Glyph
+                        name={
+                          filtered
+                            ? 'search'
+                            : mode === 'archive'
+                              ? 'bookmark'
+                              : mode === 'results'
+                                ? 'preview'
+                                : mode === 'issues'
+                                  ? 'bell'
+                                  : 'board'
+                        }
+                      />
                       <strong>
                         {filtered ? '没有匹配的需求' : modeLabel ? '暂无' + modeLabel : '还没有需求'}
                       </strong>
@@ -698,7 +979,16 @@ export function RequestDesk(props: MainProps) {
           ))}
         {sessions && !sheet && props.workspace}
         {sheet && (
-          <DeskSheet drafts={drafts} {...props} key={JSON.stringify(sheet)} sheet={sheet} view={view} />
+          <DeskSheet
+            {...props}
+            openFrom={sheet.source}
+            onRead={onRead}
+            storage={storage}
+            setSheet={setSheet}
+            key={JSON.stringify(sheet)}
+            sheet={sheet}
+            view={view}
+          />
         )}
       </div>
     </div>

@@ -19,6 +19,10 @@ export const retiredInbox = Object.freeze<BotInbox>({
   ack: retired,
 })
 
+export function targetIdentity(team:Team, leader:{provider:string;model:string}) {
+  return createHash('sha256').update(JSON.stringify([team.id, team.wid, team.leader, leader.provider, leader.model])).digest('hex')
+}
+
 // Previously accepted external drafts still require explicit review and an
 // unchanged destination. Never migrate their content into a private session.
 export function assertExternal(s: State, c: Catalog, team: Team, m: Mission) {
@@ -31,10 +35,7 @@ export function assertExternal(s: State, c: Catalog, team: Team, m: Mission) {
   if (
     !route ||
     !leader ||
-    route.target !==
-      createHash('sha256')
-        .update(JSON.stringify([team.id, team.wid, team.leader, leader.provider, leader.model]))
-        .digest('hex')
+    route.target !== targetIdentity(team,leader)
   )
     throw Error('历史工单来源或目标不可用，请核对原会话')
 }

@@ -24,6 +24,14 @@ const maxFiles = 2000
 // results, model metadata, thinking blocks, image descriptions or attachments.
 export function visibleText(text: string) {
   const value = text.trim().replace(/^## Referenced chats with Codex:[\s\S]*?\n## My request:\s*/, '')
+  // DSH serializes its host context in separate user-role blocks. Showing
+  // those as user text would expose MCP connection details in history.
+  if (
+    /^(?:Current DSH tools connection:|Replace prior DSH runtime-context |Current host instructions \(replace earlier|<dsh[-_])/i.test(
+      value,
+    )
+  )
+    return ''
   if (
     /^(?:# AGENTS\.md\b|## Referenced chats with Codex:|<(?:(?:environment|developer|app|guardian)[_-]|system[-_]|ide_|command-|local-command-|task-notification|subagent_notification|user-prompt-submit-hook|attachment|file\b|image\b|skill\b|send_user_message)|This session is being continued from a previous conversation)/i.test(
       value,

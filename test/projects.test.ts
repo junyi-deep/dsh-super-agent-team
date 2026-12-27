@@ -6,6 +6,8 @@ import {
   projectPrefix,
   templateStatus,
   usageOf,
+  suggestedDecisions,
+  usageBreakdown,
   type ProjectAction,
 } from '../src/shared/projects.ts'
 import { applyProject, assignProject, projectContext, validateProjectGraph } from '../src/host/projects.ts'
@@ -245,4 +247,103 @@ test('starter templates do not create sessions, enforce readiness and create a p
   assert.equal(created.members[1]?.level, 'work')
   assert.equal(created.tasks.length, 0)
   assert.equal(s.jobs.length, 0)
+})
+
+test('only current, accepted local decisions can become scoped memory; expiry, undo and edits respect provenance', () => {
+  const { web, api, add, s, send } = fixture()
+  const m = add(web, '约定：接口返回空数组。')
+  m.deliveryVersion = 2
+  normalizeDesk(s)
+  assert.deepEqual(suggestedDecisions(s, 'team', web.id), [])
+  m.accepted = true
+  m.acceptedVersion = 2
+  const suggestions = suggestedDecisions(s, 'team', web.id)
+  assert.equal(suggestions[0]?.text, '约定：接口返回空数组')
+  const q = {
+    action: 'adopt',
+    scope: 'team',
+    target: web.id,
+    text: suggestions[0]!.text,
+    version: 2,
+    revision: 0,
+    days: 7,
+    mid: m.id,
+  } as const
+  assert.throws(() => send({ ...q, target: api.id }), /来源/)
+  assert.throws(() => send({ ...q, version: 1 }), /版本/)
+  assert.throws(() => send({ ...q, text: 'API_KEY=example' }), /敏感/)
+  send(q)
+  const n = s.projects!.notes[0]!
+  assert.equal(n.source?.code, m.code)
+  assert.equal(n.expires! - n.updated, 7 * 86400000)
+  assert.equal(suggestedDecisions(s, 'team', web.id).length, 0)
+  assert.match(projectContext(s, web, m.id), /返回空数组/)
+  assert.doesNotMatch(projectContext(s, api), /返回空数组/)
+  n.expires = 1
+  assert.doesNotMatch(projectContext(s, web, m.id), /返回空数组/)
+  send({ action: 'undoAdoption', id: n.id, adopted: n.updated, revision: 0 })
+  assert.equal(s.projects!.notes.length, 0)
+  send(q)
+  const n2 = s.projects!.notes[0]!
+  const adopted = n2.updated
+  send({ action: 'note', id: n2.id, text: '另行修改', scope: 'team', target: web.id, revision: 0 })
+  assert.throws(() => send({ action: 'undoAdoption', id: n2.id, revision: 0, adopted }), /编辑/)
+  assert.equal(state.parse(s).projects?.notes[0]?.text, '另行修改')
+  assert.equal(n2.source, undefined)
+  assert.equal(n2.expires, adopted + 7 * 86400000)
+  m.accepted = false
+  validateProjectGraph(s)
+  assert.equal(s.projects!.notes[0]?.text, '另行修改')
+  m.external = 'private'
+  assert.equal(suggestedDecisions(s, 'bot', web.id).length, 0)
+})
+
+test('a recipe reuses approved roles and the explicit acceptance goal only', () => {
+  const { web, add, s, send, step } = fixture()
+  const m = add(web, 'example')
+  const a = step(web, m.id)
+  a.phase = 'done'
+  web.members[0]!.instructions = 'private-member-data'
+  a.proof = 'private-proof'
+  normalizeDesk(s)
+  const recipe = {
+    action: 'recipe',
+    revision: 0,
+    mid: m.id,
+    version: m.deliveryVersion ?? 0,
+    name: '我的新模板',
+    outcome: '类型检查通过',
+  } as const
+  assert.throws(() => send(recipe), /终验/)
+  m.accepted = true
+  send(recipe)
+  const t = state.parse(s).templates[0]!
+  assert.equal(t.recipe?.code, m.code)
+  assert.equal(t.roles[t.leader]!.provider, '')
+  assert.match(t.roles[0]!.instructions, /类型检查通过/)
+  assert.doesNotMatch(JSON.stringify(t), /private-member-data|private-proof|acp-claude/)
+  assert.throws(() => send(recipe), /模板名称/)
+})
+
+test('usage separates charged planning, first execution and rework; does not invent missing tokens', () => {
+  const { web, add, s, step } = fixture()
+  const m = add(web, 'rework')
+  const a = step(web, m.id)
+  m.planningTokens = 14
+  m.planningCount = 1
+  a.attempt = 1
+  record(a, 15)
+  a.attempt = 2
+  record(a, 9)
+  record(a, 10)
+  a.attempt = 3
+  record(a)
+  assert.deepEqual(usageBreakdown(s, web.id, m.id), {
+    plans: 1,
+    planTokens: 14,
+    first: 15,
+    rework: 10,
+    reworked: 2,
+    unknown: 1,
+  })
 })

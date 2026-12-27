@@ -1,7 +1,7 @@
 import { botTitle, type Card, type Desk } from '../shared/desk.ts'
 import type { Group } from '../shared/missions.ts'
 import { filterOverview, type Overview } from '../shared/overview.ts'
-import type { Team } from '../shared/schema.ts'
+import type { Command, Team } from '../shared/schema.ts'
 import { participant } from './presentation.ts'
 
 export type Scope = {
@@ -9,10 +9,38 @@ export type Scope = {
   project: string
   source: string
   query: string
-  mode: 'all' | 'archive' | 'issues'
+  mode: 'all' | 'archive' | 'issues' | 'results'
 }
 
-export function scopeDesk(board: Overview, desk: Desk, scope: Scope) {
+export type ReadVersions = Map<string, number>
+
+// An explicit session choice is never substituted if it vanishes on refresh.
+export function firstTeam(board: Overview, sid: string, revision: number): Command | undefined {
+  const row = board.sessions.find((s) => s.id === sid && !s.archived && !s.child && !s.unavailable)
+  const space = row && board.workspaces.find((w) => w.id === row.wid)
+  if (!row || !space || board.teams.length) return
+  const team = !space.title || space.title === 'default-workspace' ? '我的团队' : space.title + '团队'
+  const title = row.blank || !row.title.trim() ? team : row.title
+  return {
+    action: 'team',
+    mode: 'plan',
+    workspace: row.wid,
+    sid: row.id,
+    title: [...title].slice(0, 80).join(''),
+    revision,
+  }
+}
+export function resultKey(c: Pick<Card, 'tid' | 'mid'>) {
+  return JSON.stringify([c.tid, c.mid])
+}
+export function elapsed(start: number, now = Date.now()) {
+  const seconds = Math.max(0, Math.floor((now - start) / 1000))
+  const mins = Math.floor(seconds / 60)
+  if (mins >= 60) return Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分'
+  if (mins) return mins + ' 分 ' + (seconds % 60) + ' 秒'
+  return seconds + ' 秒'
+}
+export function scopeDesk(board: Overview, desk: Desk, scope: Scope, read: ReadVersions = new Map()) {
   const { byId, teams: all, space } = filterOverview(board, '')
   // A team's goal can outlive a session rename. Read the live title on each
   // overview, including renames made from DSH or another connected client.
@@ -62,15 +90,20 @@ export function scopeDesk(board: Overview, desk: Desk, scope: Scope) {
           )),
     )
     .sort((a, b) => b.at - a.at)
-  const selected = new Set(cards.map((c) => JSON.stringify([c.tid, c.mid])))
+  const isUnread = (c: Card) =>
+    c.group !== 'archived' && (c.deliveryVersion ?? 0) > (read.get(resultKey(c)) ?? 0)
+  const newResults = new Map<string, number>()
+  for (const c of desk.cards) {
+    if (isUnread(c)) newResults.set(c.tid, (newResults.get(c.tid) ?? 0) + 1)
+  }
+  const selected = new Set(cards.map(resultKey))
   const issues = desk.issues.filter((i) =>
     i.mid
-      ? selected.has(JSON.stringify([i.tid, i.mid]))
+      ? selected.has(resultKey(i))
       : !scope.project &&
         !scope.source &&
         accepts(i.tid) &&
-        (visibleTeam(i.tid) ||
-          match(index.get(i.tid) || '', i.reason, byId.get(i.sid)?.title || '')),
+        (visibleTeam(i.tid) || match(index.get(i.tid) || '', i.reason, byId.get(i.sid)?.title || '')),
   )
   const count = new Map<string, number>()
   for (const card of desk.cards) {
@@ -84,10 +117,17 @@ export function scopeDesk(board: Overview, desk: Desk, scope: Scope) {
     space,
     count,
     issues,
+    isUnread,
+    newResults,
+    unread: cards.filter(isUnread).length,
     directory: teams.filter((t) => visibleTeam(t.id)),
     archived: cards.filter((c) => c.group === 'archived').length,
     cards: cards.filter((c) =>
-      scope.mode === 'archive' ? c.group === 'archived' : c.group !== 'archived',
+      scope.mode === 'results'
+        ? isUnread(c)
+        : scope.mode === 'archive'
+          ? c.group === 'archived'
+          : c.group !== 'archived',
     ),
   }
 }
@@ -110,6 +150,13 @@ export const lanes: Record<Card['group'], string> = {
   todo: '待办',
   done: '已完成',
   archived: '已归档',
+}
+
+export function cardBadge(c: Card, board: boolean) {
+  const status = c.reason || c.status
+  const repeated = status === lanes[c.group] || (c.group === 'running' && status === '执行中')
+  const progress = board && c.group === 'done' && c.total > 0 ? c.done + '/' + c.total : ''
+  return [repeated ? '' : status, progress].filter(Boolean).join(' ')
 }
 
 export function timeline(

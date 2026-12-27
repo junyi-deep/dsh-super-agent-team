@@ -24,7 +24,7 @@ import {
 export const roleNames = { read: '引用 · 只读', chat: '通信', work: '协作', manage: '管理' }
 export const modeNames = { manual: '手动', plan: '协作', auto: '自主' }
 export const reviewNames = { self: '执行者交付', human: '人工验收', agent: '成员评审', check: '工具输出匹配' }
-export const listLabel = (r: Row) => names[engine(r.provider)] + ' · ' + r.title
+export const listLabel = (r: Row) => names[r.engine ?? engine(r.provider)] + ' · ' + r.title
 export type Modal = {
   type:
     | 'team'
@@ -51,8 +51,8 @@ export function LimitsForm({ limits, run, team }: { limits: Limits; run: Run; te
     depth: '委派深度',
     retries: '重试次数',
     hops: '消息跳数',
-    minutes: '单次分钟',
-    tokens: '累计 token',
+    minutes: '单次时限（分钟）',
+    tokens: '累计 Token',
     members: '成员上限',
   }
   return (
@@ -75,6 +75,17 @@ export function LimitsForm({ limits, run, team }: { limits: Limits; run: Run; te
               required
               type="number"
               min={k === 'tokens' || k === 'retries' ? 0 : 1}
+              max={
+                {
+                  parallel: 32,
+                  depth: 16,
+                  retries: 5,
+                  hops: 100,
+                  minutes: 1440,
+                  tokens: 100000000,
+                  members: 100,
+                }[k]
+              }
               name={k}
               defaultValue={limits[k]}
             />
@@ -115,6 +126,9 @@ export function Editor({
   const { type, id } = modal
   const old = type === 'handoff' ? t?.members.find((m) => m.sid === id) : undefined
   const task = t?.tasks.find((a) => a.id === id)
+  const [reviewVersion] = useState(task?.deliveryVersion ?? 0)
+  const staleReview =
+    type === 'reject' && (task?.phase !== 'review' || (task.deliveryVersion ?? 0) !== reviewVersion)
   const roles = t?.members ?? [],
     workers = roles.filter((m) => ['work', 'manage'].includes(m.level))
   const rows = s.sessions.filter((r) => !r.archived && !r.child && r.wid)
@@ -124,11 +138,15 @@ export function Editor({
   const initial = vacancy && t ? t.wid : (reference?.wid ?? old?.wid ?? wid)
   const [workspace, dir] = useState(initial)
   const [provider, choose] = useState(
-    (type === 'spawn' && t?.memberProvider) ||
-      (vacancy && s.providers.find((p) => engine(p.id) === vacancy.engine)?.id) ||
-      s.sessions.find((r) => r.id === sid)?.provider ||
-      s.providers[0]?.id ||
-      '',
+    vacancy
+      ? (s.providers
+          .filter((p) => !p.unavailable && (p.engine ?? engine(p.id)) === vacancy.engine)
+          .sort((a, b) => Number(b.id === t?.memberProvider) - Number(a.id === t?.memberProvider))[0]?.id ??
+          '')
+      : (type === 'spawn' && t?.memberProvider) ||
+          s.sessions.find((r) => r.id === sid)?.provider ||
+          s.providers[0]?.id ||
+          '',
   )
   const [models, setModels] = useState<string[]>([])
   const [review, setReview] = useState<string>('self')
@@ -366,9 +384,12 @@ export function Editor({
       case 'forget':
         q = { action: type, template: id }
         break
+      case 'reject':
+        if (staleReview) return
+        q = { ...base, action: type, text: body, deliveryVersion: reviewVersion }
+        break
       case 'rename':
       case 'template':
-      case 'reject':
       case 'disband':
       case 'stop':
       case 'retry':
@@ -628,7 +649,13 @@ export function Editor({
         </label>
       </>
     )
-  else if (type === 'reject') body = text('修改意见', 'text', '', true)
+  else if (type === 'reject')
+    body = (
+      <>
+        {staleReview && <p role="alert">交付已变化，请关闭此处并重新查看结果。</p>}
+        {text(reviewVersion ? '修改意见 · v' + reviewVersion : '修改意见', 'text', '', true)}
+      </>
+    )
   else body = <p>{confirm[type]}</p>
   return (
     <form
@@ -678,6 +705,7 @@ export function Editor({
         <button
           disabled={
             busy ||
+            staleReview ||
             (!!vacancy && (type === 'member' || type === 'spawn') && level !== 'work') ||
             (create && (loading || !models.length))
           }

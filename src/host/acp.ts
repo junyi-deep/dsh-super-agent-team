@@ -4,8 +4,9 @@
 import type {} from '@deepseek-ai/dsh-config-editor'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { probeQueue } from '../shared/probes.ts'
-import { scanAgents } from './local-agents.ts'
-import { launchAgent, seedAgents } from './acp-defaults.ts'
+import { checkBridgeMigration } from './bridge-migration.ts'
+import { scanAgents, profileEngine } from './local-agents.ts'
+import { commandScope, launchAgent, seedAgents } from './acp-defaults.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import * as adapter from '#sat-acp'
@@ -14,13 +15,46 @@ import { TYPERT } from '#sat-acp-typert'
 export { Config } from '#sat-acp'
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    satLocalAgents: { scan: () => ReturnType<typeof scanAgents> }
+    satLocalAgents: {
+      scan: () => ReturnType<typeof scanAgents>
+      kind(id: string): ReturnType<typeof profileEngine> | undefined
+      commandScope(id: string): ReturnType<typeof commandScope>
+    }
   }
 }
 export const name = 'sat-acp'
 export const inject = [...adapter.inject, 'typert']
 export async function apply(ctx: Context, config: Parameters<typeof adapter.apply>[1]) {
-  ctx.provide('satLocalAgents', { scan: () => scanAgents(config.agents.get()) })
+  const entry = ctx.fiber.entry
+  const configured = Object.hasOwn(entry?.options.config ?? {}, 'agents')
+  const profile = ctx.get('profileContext' as never, false) as
+    { patchPath?: string; home?: string } | undefined
+  const home = ctx.get('dshHomePath' as never, false) as ((dir: string) => string) | undefined
+  if (ctx.get('dshAcp' as never, false)) throw Error('检测到运行中的 ACP 适配器，已停止重复注册。')
+  checkBridgeMigration(profile, home?.('dsh-acp'), configured)
+  const initial = config.agents.get()
+  if (configured) {
+    const raw = entry?.options.config?.agents
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      Array.isArray(raw) ||
+      Object.keys(raw).length !== Object.keys(initial).length ||
+      Object.keys(raw).some((id) => !Object.hasOwn(initial, id))
+    )
+      throw Error('Agent Bridge 未能完整读取已有配置，请核对 sat-acp 的 agents。')
+  }
+  ctx.provide('satLocalAgents', {
+    scan: () => scanAgents(config.agents.get()),
+    commandScope: (id) => {
+      const profiles = config.agents.get()
+      return Object.hasOwn(profiles, id) ? commandScope(id, profiles[id]!) : undefined
+    },
+    kind: (id) => {
+      const profiles = config.agents.get()
+      return Object.hasOwn(profiles, id) ? profileEngine(id, profiles[id]!) : undefined
+    },
+  })
   ctx.effect(() => ctx.typert.register(TYPERT as Parameters<typeof ctx.typert.register>[0]))
   await adapter.apply(ctx, {
     ...config,
@@ -32,7 +66,6 @@ export async function apply(ctx: Context, config: Parameters<typeof adapter.appl
     },
   })
 
-  const entry = ctx.fiber.entry
   let active = true
   ctx.effect(() => () => {
     active = false
@@ -53,7 +86,7 @@ export async function apply(ctx: Context, config: Parameters<typeof adapter.appl
     )
   }
   const ready = ctx[Context.root].loader.await()
-  if (entry && !Object.hasOwn(entry.options.config ?? {}, 'agents')) {
+  if (entry && !configured) {
     ctx.inject(['configEditor'], (scope) => {
       let editing = true
       scope.effect(() => () => {

@@ -4,6 +4,7 @@ import { chatGoal, continuationNotice, failedPlanNotice, prepareChat } from '../
 import { readTurn } from '../src/host/runtime.ts'
 import { applyCommand, findTeam, next } from '../src/host/board.ts'
 import { Engine } from '../src/host/engine.ts'
+import { managedSelection } from '../src/host/bridge-capabilities.ts'
 import { fresh, state, type Row, type Catalog, type Command } from '../src/shared/schema.ts'
 import { teamDraft } from '../src/client/team-flow.ts'
 
@@ -30,6 +31,7 @@ function setup(native?: { provider: string; model: string }) {
     providers: [
       { id: 'acp-claude', name: 'Claude Code' },
       { id: 'acp-pi', name: 'Pi' },
+      { id: 'acp-opencode', name: 'OpenCode' },
     ],
     workspaces: [{ id: 'web', title: 'Web', path: '/web' }],
   }
@@ -45,6 +47,7 @@ function setup(native?: { provider: string; model: string }) {
     {
       catalog: async () => c,
       ...(native ? { defaultModel: () => native } : {}),
+      resolveSelection: (_provider, models, preference) => managedSelection(models, preference),
       models: async (provider) => {
         const models = catalogs[provider]
         if (models instanceof Error) throw models
@@ -115,10 +118,13 @@ test('Claude auth failure offers only an editable draft, never grants a continua
       assert.equal(followup.retryDraft, request)
     }
     assert.equal((await e.snapshot()).data.teams.length, 0)
+    assert.equal(created.length + sent.length, 0)
     const retry = await prepare(notice.retryDraft!)
     const id = await e.complete(retry, roster)
-    assert.match(e.planResult(id, retry).note, /现有 1 名成员.*待补齐.*缺员自动补齐/)
-    assert.equal(created.length + sent.length, 0)
+    // Resending the edited draft is a fresh, deliberate autonomous formation.
+    assert.match(e.planResult(id, retry).note, /现有 4 名成员.*待补齐.*DSH/)
+    assert.equal(created.length, 3)
+    assert.equal(sent.length, 0)
   }
 })
 
@@ -154,7 +160,9 @@ test('a Claude default can fill a native tester from the sole DSH provider, incl
   assert.equal(created[3]?.model, 'k3')
   assert.equal(findTeam((await e.snapshot()).data, id).members.length, 5)
   assert.equal(sent.length, 0)
-  assert.equal((await prepare('只编队：DSH 测试')).routes.length, 0)
+  const sameSeat = await prepare('只编队：DSH 测试')
+  await e.complete(sameSeat, out('1. 测试 | +dsh:测试 | - | 测试'))
+  assert.equal(created.length, 4)
   c.providers.push({ id: 'other', name: 'Other' })
   catalogs.other = ['other-model']
   assert.equal((await prepare('只编队：缺员自动补齐，DSH 测试')).routes.length, 0)
@@ -165,6 +173,117 @@ const nativeProviders = [
   { id: 'deepseek-account', name: 'Account' },
   { id: 'kimi-coding', name: 'Kimi' },
 ]
+
+test('autonomous rosters fill only missing seats on first launch and subsequent formation', async () => {
+  const { e, prepare, created, sent, saved } = setup({ provider: 'account', model: 'native' })
+  const initial = await prepare(request)
+  assert.match(initial.prompt, /本次授权自动补齐的内核为 claude、dsh/)
+  const id = await e.complete(initial, roster)
+  assert.equal(findTeam(saved(), id).mode, 'auto')
+  assert.deepEqual(
+    created.map((q) => q.provider),
+    ['acp-claude', 'acp-claude', 'acp-claude', 'account'],
+  )
+  await e.complete(await prepare(request), roster)
+  const more = await prepare('只编队：前端和后端各一人，都使用 DSH 内核')
+  await e.complete(more, out('1. 前端 | +dsh:前端 | - | 前端\n2. 后端 | +dsh:后端 | - | 后端'))
+  assert.deepEqual(
+    created.slice(4).map((q) => [q.provider, q.title]),
+    [
+      ['account', '前端'],
+      ['account', '后端'],
+    ],
+  )
+  assert.equal(findTeam(saved(), id).members.length, 7)
+  assert.equal(sent.length, 0)
+})
+
+test('default fill reuses a unique team role before adding a member, without inviting old sessions', async () => {
+  const { e, prepare, created, saved } = setup()
+  const id = await e.complete(await prepare('只编队：前端一人'), out('1. 前端 | +claude:前端 | - | 页面'))
+  assert.equal(created.length, 1)
+  const nextPlan = await prepare('编队并执行：前端和后端各一人，完成联调')
+  assert.equal(nextPlan.policy.reuse, false)
+  await e.complete(nextPlan, out('1. 页面 | +claude:前端 | - | 页面\n2. 接口 | +claude:后端 | - | 接口'))
+  assert.deepEqual(
+    created.map((q) => q.title),
+    ['前端', '后端'],
+  )
+  assert.deepEqual(
+    findTeam(saved(), id).tasks.map((a) => a.sid),
+    ['new-1', 'new-2'],
+  )
+})
+
+test('automatic formation remains distinct from approval, historical access and one-round opt-outs', async () => {
+  for (const mode of ['plan', 'auto', 'manual'] as const) {
+    const { s, c, prepare, e, created } = setup()
+    const tid = applyCommand(s, c, { action: 'team', title: '联调', sid: 'lead', workspace: 'web', mode })
+    findTeam(s, tid).autoApprovePlans = mode !== 'auto'
+    const input = teamDraft('联调', { only: true }) + '前端、后端各一人'
+    if (mode === 'manual') {
+      await assert.rejects(prepare(input), /协作模式/)
+      continue
+    }
+    assert.equal((await prepare(input)).policy.create, mode === 'auto')
+    const off = await prepare(teamDraft('联调', { only: true, fill: false }) + '前端、后端各一人')
+    assert.equal(off.policy.create, false)
+    assert.equal(off.request, '前端、后端各一人')
+    await e.complete(off, out('1. 前端 | +claude:前端 | - | 前端'))
+    assert.equal(created.length, 0)
+    assert.equal((await prepare(input)).policy.create, mode === 'auto')
+    const optIn = await prepare(teamDraft('联调', { only: true, fill: true }) + '前端、后端各一人')
+    assert.equal(optIn.policy.create, true)
+    assert.equal(optIn.candidates.length, 1)
+  }
+})
+
+test('mixed autonomous rosters only include requested workers, not the leader', async () => {
+  const { prepare, created, e } = setup({ provider: 'account', model: 'native' })
+  const mixed = await prepare('只编队：Claude 主控，Pi 后端，增加 1 名 DSH 内核测试')
+  assert.deepEqual(
+    mixed.routes.map((x) => x.engine),
+    ['dsh', 'pi'],
+  )
+  await e.complete(mixed, out('1. 后端 | +pi:后端 | - | 接口\n2. 测试 | +dsh:测试 | - | 验收'))
+  assert.deepEqual(
+    created.map((q) => q.provider),
+    ['acp-pi', 'account'],
+  )
+  const narrow = await prepare('只编队：Claude 主控，Pi 后端，只增加 1 名 DSH 内核测试')
+  assert.deepEqual(
+    narrow.routes.map((x) => x.engine),
+    ['dsh'],
+  )
+})
+
+test('autonomous defaults never let a planner invent a creation grant for a generic request', async () => {
+  for (const input of [
+    '编排：实现登录',
+    '编排：支持 100 人视频会议',
+    '编排：前端和后端接口不一致，修复',
+    '编队并执行：修复前端样式',
+    '编队并执行：计划一下如何接入 Claude Code',
+    '只编队：仅讨论前端和后端各一人的示例',
+    '只编队：只使用现有成员，前端和后端各一人',
+    '只编队：仅限当前成员，前后端各一人',
+    '只编队：不新建会话，增加一名 DSH 内核测试',
+    '编队并执行：缺员自动补齐，只讨论示例，前端后端各一人',
+    '只编队：检查「前端和后端各一人」的文案',
+    '只编队：核查记录“前端和后端各一人”',
+    '只编队：让 @前端 负责页面',
+    '只编队：只让主控做，不要增加成员',
+    '编队并执行：前端和后端各一人，缺人先问我',
+  ]) {
+    const { prepare, created, e } = setup()
+    const plan = await prepare(input)
+    assert.equal(plan.policy.create, false, input)
+    await e.complete(plan, out('1. 新角色 | +claude:新角色 | - | 新建'))
+    assert.equal(created.length, 0, input)
+  }
+  const { prepare } = setup()
+  await assert.rejects(prepare(teamDraft(undefined, { only: true, fill: false })), /补充/)
+})
 
 test('Claude setup uses the sole nonempty native catalog and preserves bindings on a roster retry', async () => {
   const { c, e, created, sent, prepare, saved } = setup({ provider: 'acp-claude', model: 'claude-m' })
@@ -686,4 +805,25 @@ test('native Markdown plans show the session title and still commit by validated
   await e.complete(next, out(header + '| 1. 验收 | W2 · 前端 | - | 验收 |'))
   assert.equal(findTeam((await e.snapshot()).data, id).tasks[0]?.sid, '前端')
   assert.match(e.planResult(id, next).note, /1 步/)
+})
+
+test('formation resolves the discovered profile, blocks ambiguous accounts and preserves an unavailable seat', async () => {
+  const { c, e, prepare, created, catalogs } = setup()
+  const ask = '只编队：缺员自动补齐，Codex 测试'
+  const response = out('1. 测试 | +codex:测试 | - | 测试')
+  assert.deepEqual((await prepare(ask)).routes, [])
+  c.providers.push(
+    { id: 'acp-work', name: 'Private', engine: 'codex' },
+    { id: 'acp-code', name: 'Code', engine: 'codex' },
+  )
+  assert.deepEqual((await prepare(ask)).routes, [])
+  c.providers.pop()
+  catalogs['acp-work'] = ['a', 'b']
+  await e.complete(await prepare(ask), response)
+  assert.deepEqual(
+    created.map((x) => [x.provider, x.model]),
+    [['acp-work', 'dsh-acp:current-config']],
+  )
+  c.providers.at(-1)!.unavailable = 'unloaded'
+  assert.deepEqual((await prepare(ask)).routes, [])
 })

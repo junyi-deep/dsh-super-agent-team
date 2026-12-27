@@ -162,3 +162,44 @@ test('built-in cold hints are translated, can be shadowed, and never survive a l
   assert.equal(directoryFor('s', 'acp-pi', undefined, [])[0]?.name, 'session')
   assert.equal(directoryFor('s', 'acp-codex', undefined, [])[0]?.name, 'skills')
 })
+
+test('custom Codex profile preserves a live dollar skill throughout selection and dispatch', () => {
+  const provider = 'acp-work'
+  const directory = { connectionId: 'work-connection', commands: [{ name: '$review', description: 'Audit' }] }
+  const live = { ...session, profileId: 'work', nativeCommands: directory }
+  const entry = directoryFor('s', provider, live, preview)[0]!
+  assert.equal(entry.kind, 'skill')
+  assert.equal(entry.connection, 'work-connection')
+  const token = commandToken(provider, entry.name)
+  assert.equal(token, '/acp-work:$review')
+  assert.equal(unwrapCommand('acp-codex', token), false)
+  const text = unwrapCommand(provider, token + ' stage')
+  assert.equal(text, '$review stage')
+  const content = [{ type: 'text', text }]
+  assert.deepEqual(commandBlocks(text, content, directory), content)
+  assert.throws(() => commandBlocks(text, content, { commands: [] }))
+  assert.deepEqual(directoryFor('s', 'acp-codex', live, preview), [])
+  assert.equal(unwrapCommand(provider, '/acp-work:review stage'), '/review stage')
+})
+
+test('Codex only shows account and plan controls when announced, retaining custom captions', () => {
+  const codex = 'acp-codex'
+  const items = [
+    {
+      name: 'mcp',
+      description: 'Show the status of the MCP servers, or reconnect them.',
+      inputHint: '[reconnect]',
+    },
+    { name: 'plan', description: 'Turn plan mode on.' },
+    { name: 'logout', description: 'Project-specific exit' },
+  ]
+  const live = { ...session, profileId: 'codex', nativeCommands: { connectionId: 'c', commands: items } }
+  const preview = directoryFor('s', codex, undefined, [])
+  assert.ok(!preview.some((x) => x.name === 'logout' || x.name === 'plan'))
+  const rows = directoryFor('s', codex, live, [])
+  assert.deepEqual(
+    rows.map((x) => x.description),
+    ['查看 MCP 服务状态，或重新连接', '开启计划模式', 'Project-specific exit'],
+  )
+  assert.equal(rows[0]?.inputHint, '可选 reconnect')
+})

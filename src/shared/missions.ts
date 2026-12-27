@@ -109,7 +109,12 @@ function statusOf(tasks: Task[]) {
     )
   )
     return '待确认'
-  if (tasks.some((a) => a.phase === 'running')) return '执行中'
+  if (
+    tasks.some(
+      (a) => a.phase === 'running' || a.recovery?.state === 'assessing' || a.recovery?.state === 'fixing',
+    )
+  )
+    return '执行中'
   if (tasks.some((a) => a.phase === 'cancelled')) return '已中止'
   if (tasks.every((a) => a.phase === 'done')) return '已交付'
   return '排队中'

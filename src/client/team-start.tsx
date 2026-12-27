@@ -4,21 +4,27 @@ import { Action } from './action.tsx'
 import { AgentIcon } from './icons.tsx'
 import { Choice } from './choice.tsx'
 import { Glyph } from './glyph.tsx'
-import { teamDraft, type Formation } from './team-flow.ts'
+import { defaultTeamFill, teamDraft, type Formation } from './team-flow.ts'
 
 type Props = {
   team?: Team
   start: (options: Formation) => boolean
 }
 
-export function FormationActions({ team, start }: Props) {
+export function FormationActions(props: Props) {
+  const { team } = props
+  return <FormationOptions key={team ? team.id + ':' + team.mode : 'new'} {...props} />
+}
+
+function FormationOptions({ team, start }: Props) {
   const [reuse, setReuse] = useState(false)
-  const [fill, setFill] = useState(false)
+  const [override, setFill] = useState<boolean>()
+  const fill = override ?? defaultTeamFill(team)
   const [history, filter] = useState<Engine>()
   function prepare(only: boolean) {
-    if (start({ only, reuse, fill, history })) {
+    if (start({ only, reuse, fill: override, history })) {
       setReuse(false)
-      setFill(false)
+      setFill(undefined)
       filter(undefined)
     }
   }
@@ -56,7 +62,15 @@ export function FormationActions({ team, start }: Props) {
           <Glyph key={String(reuse)} name={reuse ? 'check' : 'history'} solid={reuse} />
           复用历史会话
         </Action>
-        <Action title="允许按需自动新建缺失的成员会话" aria-pressed={fill} onClick={() => setFill(!fill)}>
+        <Action
+          title={
+            fill
+              ? '优先复用团队成员，缺少指定角色时新建会话。点击关闭本次自动补齐'
+              : '本次不自动新建会话，点击允许自动补齐缺失成员'
+          }
+          aria-pressed={fill}
+          onClick={() => setFill(fill ? false : defaultTeamFill(team) ? undefined : true)}
+        >
           <Glyph key={String(fill)} name={fill ? 'check' : 'plus'} solid={fill} />
           缺员自动补齐
         </Action>
@@ -109,14 +123,17 @@ export function TeamStart({
       <div className="sat-roster">
         {owner && (
           <span title={owner.title}>
-            <AgentIcon agent={engine(owner.provider)} />
-            <strong>{names[engine(owner.provider)]}</strong> 主控
+            <AgentIcon agent={owner.engine ?? engine(owner.provider)} />
+            <strong>{names[owner.engine ?? engine(owner.provider)]}</strong> 主控
           </span>
         )}
         {team && (
           <Action className="link" title="查看成员、搜索历史会话或添加成员" onClick={manage}>
             {members.slice(0, 3).map((m) => (
-              <AgentIcon key={m.sid} agent={engine(row(m.sid)?.provider ?? m.provider)} />
+              <AgentIcon
+                key={m.sid}
+                agent={row(m.sid)?.engine ?? engine(row(m.sid)?.provider ?? m.provider)}
+              />
             ))}
             {members.length > 3 && '+' + (members.length - 3)}
             {members.length ? '查看成员' : '添加成员'}
@@ -125,20 +142,22 @@ export function TeamStart({
         )}
       </div>
       {receipt && <p role="status">{receipt}</p>}
-      {redirect ? (
+      {waiting ? (
+        <small role="status">
+          <Glyph name="running" /> 正在核对成员和分工，完成后自动更新
+        </small>
+      ) : redirect ? (
         <Action className="main" title={redirect.label} onClick={redirect.action}>
           <Glyph name="arrow" />
           {redirect.label}
         </Action>
       ) : (
-        !waiting && (
-          <>
-            <FormationActions team={team} start={start} />
-            <small>在下方对话中补充要求，发送后生效</small>
-          </>
-        )
+        <>
+          <FormationActions team={team} start={start} />
+          <small>在下方对话中补充要求，发送后生效</small>
+        </>
       )}
-      {!team && (
+      {!team && !waiting && (
         <Action className="link" title="手动设置团队、权限和主代理" onClick={manual}>
           <Glyph name="设置" /> 手动建队
         </Action>

@@ -6,6 +6,8 @@ const sid = { sid: id }
 export const threadsRequest = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('find'), ...sid, query: z.string().max(240) }),
   z.strictObject({ action: z.literal('timeline'), ...sid }),
+  z.strictObject({ action: z.literal('native'), ...sid }),
+  z.strictObject({ action: z.literal('fork'), ...sid, through: z.int().positive() }),
   z.strictObject({
     action: z.literal('preview'),
     ...sid,
@@ -39,6 +41,7 @@ export const link = z.object({
   created: z.number(),
   provider: id,
   model: id,
+  native: z.literal(true).optional(),
 })
 export const threadRow = session.extend({ workspace: z.string(), link: link.optional() })
 export const threadsResult = z.object({
@@ -49,6 +52,11 @@ export const threadsResult = z.object({
   rows: z.array(threadRow).optional(),
   lines: z.array(line).optional(),
   earlier: z.boolean().optional(),
+  turns: z
+    .array(
+      z.strictObject({ seq: z.int().positive(), text: z.string(), time: z.number(), latest: z.boolean() }),
+    )
+    .optional(),
 })
 export type Link = z.infer<typeof link>
 export type ThreadRow = z.infer<typeof threadRow>

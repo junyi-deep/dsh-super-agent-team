@@ -52,6 +52,40 @@ function kernels(text: string): Engine[] {
   return [...new Set(matches)]
 }
 
+// The autonomous default applies to a roster the owner asked for, not to
+// extra workers proposed by a planner while decomposing a general task.
+function requestsRoster(source: string, clauses: string[], setupOnly: boolean) {
+  if (joint.test(source)) return true
+  return clauses.some((v) => {
+    if (
+      !v ||
+      /^(?:复用|沿用|重用|搜索|查找|排除|禁止|无需|暂不|[不别勿]|(?:只|仅)(?:用|让|保留|编队|组队))/.test(
+        v,
+      ) ||
+      /按钮|功能|文案|入口|教程|示例/.test(v)
+    )
+      return false
+    // A setup request may name arbitrary roles. For an execution request
+    // require positive staffing language, not just a task about an agent.
+    if (/^(?:检查|阅读|核对|核查|介绍|讨论|解释|演示|说明|查看|分析)/.test(v)) return false
+    if (setupOnly && formation.test(source) && !/^(?:让|安排)?\s*(?:$|负责|参与|协助|配合)/.test(v))
+      return true
+    if (joint.test(v)) return true
+    if (/^(?:修复|实现|调研|设计一个|开发一个|支持|验证|优化)/.test(v)) return false
+    return (
+      /(?:\d+|[一二两三四五六七八九十]+)\s*(?:名|位|人(?=$|\s|[（(]|负责|协作|一起|并行)|个\s*(?:成员|执行者|角色|agent))/i.test(
+        v,
+      ) ||
+      /^(?:让|安排|需要|使用|用)?\s*(?:claude(?:\s*code)?|codex|open\s*code|pi|dsh)\s*(?:内核\s*)?(?:成员|负责|担任|作为|前端|后端|测试|复核|审核|开发|设计)/i.test(
+        v,
+      ) ||
+      /^(?:让|安排|需要)?(?:前后端|前端|后端|测试|设计|开发|运维|审核)(?:一起|协作|并行|负责|担任|(?:和|与|、)(?:前端|后端|测试|设计|开发|运维|审核)(?:$|一起|协作|并行|负责))/.test(
+        v,
+      )
+    )
+  })
+}
+
 export function formationGoal(raw: string) {
   const text = raw.replace(/^(?:请帮我|请|帮我|麻烦你?)\s*/, '')
   if (header.test(text)) return text
@@ -74,18 +108,25 @@ export function formationGoal(raw: string) {
   return text
 }
 
+export function formationInput(goal: string) {
+  const prefix = goal.match(header)?.[0] ?? ''
+  const body = goal.slice(prefix.length)
+  const targeted = body.match(/^【([^】]+)】\s*([\s\S]*)$/)
+  return { prefix, target: targeted?.[1], raw: (targeted?.[2] ?? body).trim() }
+}
+
 // Only the owner's direct request grants access to other sessions or creates
 // new sessions. Never infer a grant from model output, history, or team goals.
-export function formationPolicy(goal: string) {
-  const prefix = goal.match(header)
-  const body = goal.slice(prefix?.[0].length ?? 0)
-  const targeted = body.match(/^【([^】]+)】\s*([\s\S]*)$/)
-  const raw = (targeted?.[2] ?? body).trim()
+export function formationPolicy(
+  input: string | ReturnType<typeof formationInput>,
+  mode: Team['mode'] = 'plan',
+) {
+  const { prefix, target, raw } = typeof input === 'string' ? formationInput(input) : input
   // A draft with untouched option chips is not a task.
   const request = prefix
     ? raw
         .replace(
-          /^(?:复用历史(?: (?:Claude Code|OpenCode|Pi|Codex|DSH) )?会话[，,。]\s*)?(?:缺员自动补齐[，,。]\s*)?/,
+          /^(?:复用历史(?: (?:Claude Code|OpenCode|Pi|Codex|DSH) )?会话[，,。]\s*)?(?:(?:缺员自动补齐|不新建会话)[，,。]\s*)?/,
           '',
         )
         .trim()
@@ -97,7 +138,7 @@ export function formationPolicy(goal: string) {
     .replace(/`[^`\n]*`|“[^”]*”|「[^」]*」|^[ \t]*>.*$/gm, ' ')
     .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ')
   const text = commands.replace(/(^|[\s，。,:：、；;！!])@[^\s，。,:：、；;！!]+/g, '$1 ')
-  const source = (prefix?.[0] ?? '') + text
+  const source = prefix + text
   // Restrict grants to imperative clauses. A task about implementing a
   // "new session" button or quoting a prompt should not create any sessions.
   const clauses = text
@@ -136,28 +177,35 @@ export function formationPolicy(goal: string) {
   const forbidden = [...text.matchAll(named)].flatMap((m) =>
     excludedTarget(text.slice(0, m.index)) ? kernels(m[0]) : [],
   )
+  const discussion = /[?？]|如何|怎么|能否|是否|(?:只|仅|先)讨论|举例|讲解|教程|示例|例子/.test(text)
   const disallowCreate =
-    /(?:不(?!足|够|匹配)|别|无需|禁止|勿|暂缓|取消)[^，。；;,\n]{0,8}(?:新建|新开|创建|新增|增加|添加|补齐|补充|补全|补足)|(?:只|仅)(?:能|允许)?(?:使用|复用|重用|沿用|用)(?:现有|已有|历史|存量)|先确认|确认后|先问我/.test(
+    /(?:不(?!足|够|匹配)|别|无需|禁止|勿|暂缓|取消)[^，。；;,\n]{0,8}(?:新建|新开|创建|新增|增加|添加|补齐|补充|补全|补足|补员|加人|扩员|建会话)|(?:只|仅)(?:能|允许|限)?\s*(?:使用|复用|重用|沿用|用|从)?\s*(?:现有|已有|历史|存量|当前成员|本队)|先确认|确认后|先问我/.test(
       text,
     )
-  const canCreate = !disallowCreate && !(seats.length && forbidden.includes('dsh'))
+  const canCreate = !discussion && !disallowCreate && !(seats.length && forbidden.includes('dsh'))
   const singleNative = seats.length === 1 && canCreate
   // The default auto-fill chip and references to the leader do not authorize
   // a second hire. Keep explicitly requested mixed rosters working.
   const mixed = clauses.filter((v) => !/主控|主代理|负责人|本会话|leader|复用|沿用|搜索|查找/i.test(v))
+  const defaultFill =
+    mode === 'auto' &&
+    canCreate &&
+    !create &&
+    requestsRoster(source, singleNative ? mixed.filter((v) => !nativeSeat.test(v)) : clauses, setupOnly)
   const engines: Engine[] = singleNative
-    ? create && !/^(只|仅)/.test(seats[0]!)
+    ? (create || defaultFill) && !/^(只|仅)/.test(seats[0]!)
       ? [...new Set<Engine>(['dsh', ...kernels(mixed.join(' ')).filter((e) => !forbidden.includes(e))])]
       : ['dsh']
     : kernels(text).filter((e) => !forbidden.includes(e))
   return {
-    target: targeted?.[1],
+    target,
     commands,
     request,
     setupOnly,
-    reuse: !disallowReuse && reuse.length > 0,
+    reuse: !discussion && !disallowReuse && reuse.length > 0,
     historyEngines: kernels([...reuse, ...searches].join(' ')),
-    create: (create && canCreate) || singleNative,
+    create: (create && canCreate) || singleNative || defaultFill,
+    defaultFill,
     singleNative,
     engines,
     forbidden,
@@ -175,7 +223,8 @@ export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead
   )
   const roots = visible.filter((x) => x.wid === lead.wid)
   const denied = new Set<string>()
-  const allowed = (r: Row) => !denied.has(r.id) && !policy.forbidden.includes(engine(r.provider))
+  const allowed = (r: Row) =>
+    !r.unavailable && !denied.has(r.id) && !policy.forbidden.includes(r.engine ?? engine(r.provider))
   const eligible = (r: Row) =>
     r.id !== lead.id && !privateSessions.has(r.id) && !joined.has(r.id) && !sessionPaused(s, r.id)
   const selected = new Set<Row>()
@@ -201,7 +250,7 @@ export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead
         !x.blank &&
         x.provider &&
         allowed(x) &&
-        (!policy.historyEngines.length || policy.historyEngines.includes(engine(x.provider))),
+        (!policy.historyEngines.length || policy.historyEngines.includes(x.engine ?? engine(x.provider))),
     )
     const counts = new Map<string, number>()
     for (const r of pool) counts.set(r.title, (counts.get(r.title) ?? 0) + 1)
@@ -252,24 +301,22 @@ export async function soleNativeCatalog(
 export function allowedProviders(
   lead: Row,
   team: Team | undefined,
-  policy: Policy,
+  policy: Pick<Policy, 'engines' | 'forbidden'>,
   providers: Catalog['providers'],
   fallback?: { provider: string; model: string },
 ) {
   const preferred = team?.memberProvider || lead.provider || fallback?.provider
-  const enabled = policy.engines.length ? policy.engines : preferred ? [engine(preferred)] : []
-  // Unknown ACP profiles are not native DSH providers. Never choose between
-  // different accounts by registry order.
-  const native = providers.filter((p) => nativeProvider(p.id))
-  const soleNative = native.length === 1 && policy.engines.includes('dsh') ? native[0]?.id : undefined
+  const kind = (provider: string) =>
+    nativeProvider(provider) ? 'dsh' : (providers.find((p) => p.id === provider)?.engine ?? engine(provider))
+  const enabled = policy.engines.length ? policy.engines : preferred ? [kind(preferred)] : []
   return enabled
     .filter((e) => !policy.forbidden.includes(e))
     .flatMap((e) => {
-      const provider =
-        [preferred, lead.provider, fallback?.provider].find(
-          (v) => v && (e === 'dsh' ? nativeProvider(v) : engine(v) === e),
-        ) ?? (e === 'dsh' ? soleNative : 'acp-' + e)
-      if (!provider) return []
+      const candidates = providers.filter((p) => kind(p.id) === e && !p.unavailable)
+      // Never select a different account because the preferred one is missing.
+      const pinned = [preferred, lead.provider, fallback?.provider].find((id) => id && kind(id) === e)
+      const provider = pinned || (candidates.length === 1 ? candidates[0]?.id : undefined)
+      if (!provider || (e !== 'dsh' && !candidates.some((p) => p.id === provider))) return []
       const model =
         provider === lead.provider ? lead.model : provider === fallback?.provider ? fallback.model : undefined
       return [{ engine: e, provider, model }]
@@ -281,22 +328,12 @@ export function workerRequest(
   wid: string,
   route: ReturnType<typeof allowedProviders>[number],
   role: string,
+  resolve?: import('./runtime.ts').Host['resolveSelection'],
 ): Command {
   need(models.length, '没有可用模型')
-  // Match NativeHost.create's default for a native provider. ACP directories
-  // are not ordered by preference, so keep the agent's own current selection.
   const model =
-    route.model ||
-    (route.engine === 'dsh' || models.length === 1
-      ? models[0]
-      : route.provider.startsWith('acp-')
-        ? 'dsh-acp:current-config'
-        : undefined)
-  need(
-    model &&
-      (models.includes(model) || (route.provider.startsWith('acp-') && model === 'dsh-acp:current-config')),
-    '请确认模型',
-  )
+    route.engine === 'dsh' ? route.model || models[0] : resolve?.(route.provider, models, route.model)
+  need(model && (route.engine !== 'dsh' || models.includes(model)), '请确认模型')
   return {
     action: 'spawn',
     workspace: wid,

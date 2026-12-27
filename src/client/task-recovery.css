@@ -1,0 +1,32 @@
+.sat-request-task .sat-recovery {
+  display: flex;
+  align-items: center;
+  gap: 2px 5px;
+  flex-wrap: wrap;
+  color: var(--sub);
+  margin: 3px 0 5px 22px;
+  line-height: 1.5;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.sat-recovery > svg {
+  width: 14px;
+  height: 14px;
+  color: var(--active);
+}
+.sat-recovery[data-stage='escalated'] > svg {
+  color: var(--pending);
+}
+.sat-recovery[data-stage='resolved'] > svg {
+  color: var(--ok);
+}
+.sat-recovery > span {
+  min-width: 0;
+  color: var(--ink);
+}
+.sat-recovery > time {
+  font-variant-numeric: tabular-nums;
+}
+.sat-recovery > div {
+  flex-basis: 100%;
+}

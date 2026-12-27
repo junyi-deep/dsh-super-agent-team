@@ -5,8 +5,16 @@ import { z } from 'zod'
 import { workflows } from './workflow.ts'
 
 export const engines = ['dsh', 'claude', 'codex', 'opencode', 'pi'] as const
-export const names = { dsh: 'DSH', claude: 'Claude Code', codex: 'Codex', opencode: 'OpenCode', pi: 'Pi' }
-export type Engine = (typeof engines)[number]
+export const names = {
+  dsh: 'DSH',
+  claude: 'Claude Code',
+  codex: 'Codex',
+  opencode: 'OpenCode',
+  pi: 'Pi',
+  external: '外部内核',
+}
+const engineKinds = z.enum([...engines, 'external'])
+export type Engine = z.infer<typeof engineKinds>
 export const modes = ['manual', 'plan', 'auto'] as const
 export const levels = ['read', 'chat', 'work', 'manage'] as const
 export const reviews = ['self', 'human', 'agent', 'check'] as const
@@ -25,6 +33,9 @@ const id = z.string().trim().min(1).max(256)
 const text = z.string().trim().min(1).max(12000)
 const ids = z.array(id).max(128)
 const title = z.string().trim().min(1).max(160)
+export const seat = z.object({ role: title, engine: engineKinds })
+export const vacancyGroup = seat.extend({ tasks: z.array(id), roster: z.number().optional() })
+export type VacancyGroup = z.infer<typeof vacancyGroup>
 const limits = z.object({
   parallel: z.int().min(1).max(32),
   depth: z.int().min(1).max(16),
@@ -51,8 +62,9 @@ const role = z.object({
   provider: z.string(),
   model: z.string(),
 })
-const member = role.extend({ sid: id, wid: id, depth: z.int() })
+const member = role.extend({ sid: id, wid: id, depth: z.int(), engine: engineKinds.optional() })
 const attempt = z.object({
+  deliveryVersion: z.int().positive().optional(),
   run: z.string(),
   sid: z.string(),
   number: z.int(),
@@ -65,6 +77,24 @@ const attempt = z.object({
   note: z.string(),
 })
 const task = z.object({
+  // Only a matching native receipt can turn this provisional report into a failure.
+  failureReport: id.optional(),
+  failureHint: z.string().optional(),
+  recoveryGrant: z.string().optional(),
+  recovery: z
+    .object({
+      state: z.enum(['assessing', 'fixing', 'escalated', 'resolved']),
+      owner: id,
+      label: title,
+      job: id,
+      at: z.number(),
+      until: z.number(),
+      reason: z.string(),
+      feedback: z.string(),
+      handoff: z.string().optional(),
+    })
+    .optional(),
+  deliveryVersion: z.int().positive().optional(),
   routed: id.optional(),
   mission: id.optional(),
   unit: title.optional(),
@@ -72,7 +102,7 @@ const task = z.object({
   id,
   title,
   sid: z.union([id, z.literal('')]),
-  vacancy: z.object({ role: title, engine: z.enum(engines) }).optional(),
+  vacancy: seat.optional(),
   description: z.string(),
   deps: ids,
   priority: z.int(),
@@ -104,16 +134,37 @@ const team = z.object({
         code: id.optional(),
         project: id.optional(),
         acceptedAt: z.number().optional(),
+        planningTokens: z.number().nonnegative().optional(),
+        planningCount: z.int().nonnegative().optional(),
         waitingAt: z.number().optional(),
         waitedMs: z.number().optional(),
         planning: id.optional(),
         pending: z.string().optional(),
+        followup: z
+          .object({
+            text: z.string().min(1).max(12000),
+            leader: id,
+            approval: z.int().nonnegative().optional(),
+          })
+          .optional(),
+        deliveryVersion: z.int().positive().optional(),
+        acceptedVersion: z.int().positive().optional(),
         cancelRequested: z.boolean().optional(),
         external: id.optional(),
         draft: z.boolean().optional(),
         dismissed: z.boolean().optional(),
-        events: z.array(z.object({ at: z.number(), text: z.string(), kind: z.string() })).optional(),
-        source: z.object({ sid: id, key: id }).optional(),
+        events: z
+          .array(
+            z.object({
+              at: z.number(),
+              text: z.string(),
+              kind: z.string(),
+              task: id.optional(),
+              version: z.int().positive().optional(),
+            }),
+          )
+          .optional(),
+        source: z.object({ sid: id, key: id, wid: id.optional() }).optional(),
         hold: z.boolean().optional(),
         holdReason: z.literal('approval-timeout').optional(),
         accepted: z.boolean().optional(),
@@ -122,6 +173,7 @@ const team = z.object({
     )
     .optional(),
   memberProvider: id.optional(),
+  openRoles: z.array(seat).optional(),
   chatAt: z.number().optional(),
   id,
   wid: id,
@@ -151,6 +203,7 @@ const team = z.object({
   waits: z.array(z.object({ sid: id, ids, hop: z.int().optional(), any: z.boolean(), until: z.number() })),
 })
 const job = z.object({
+  recovery: z.literal(true).optional(),
   // A direct owner message is bound to a real source and the selected Bot.
   // The destination is always job.sid, never a planner or an isolated copy.
   botMessage: z.object({ sourceWorkspace: id, handle: id }).optional(),
@@ -174,6 +227,10 @@ const job = z.object({
   run: z.string(),
 })
 export const state = z.object({
+  ownerKey: id.optional(),
+  deskReceipts: z
+    .array(z.object({ key: id, fingerprint: id, tid: id, mid: id, note: z.string() }))
+    .optional(),
   intake: intakeSchema.optional(),
   projects: projectsSchema.optional(),
   counters: z.record(z.string(), z.int().nonnegative()).optional(),
@@ -185,7 +242,15 @@ export const state = z.object({
   teams: z.array(team),
   limits,
   jobs: z.array(job),
-  templates: z.array(z.object({ id, name: title, roles: z.array(role), leader: z.int() })),
+  templates: z.array(
+    z.object({
+      id,
+      name: title,
+      roles: z.array(role),
+      leader: z.int(),
+      recipe: z.object({ code: id, outcome: z.string().max(240) }).optional(),
+    }),
+  ),
   paused: z.array(id),
 })
 export type State = z.infer<typeof state>
@@ -215,6 +280,8 @@ export const session = z.object({
   model: z.string(),
   running: z.boolean(),
   blank: z.boolean().optional(),
+  engine: engineKinds.optional(),
+  unavailable: z.string().optional(),
   archived: z.boolean(),
   pending: z.number(),
   child: z.boolean(),
@@ -225,7 +292,9 @@ export type Workspace = z.infer<typeof workspace>
 export const catalog = z.object({
   sessions: z.array(session),
   workspaces: z.array(workspace),
-  providers: z.array(z.object({ id, name: z.string() })),
+  providers: z.array(
+    z.object({ id, name: z.string(), engine: engineKinds.optional(), unavailable: z.string().optional() }),
+  ),
 })
 export type Catalog = z.infer<typeof catalog>
 export const actions = [
@@ -248,6 +317,7 @@ export const actions = [
   'mode',
   'autoApprovePlans',
   'memberProvider',
+  'fillSeats',
   'limits',
   'pause',
   'stop',
@@ -272,6 +342,8 @@ export const actions = [
 ] as const
 export const command = z.strictObject({
   action: z.enum(actions),
+  seats: z.array(vacancyGroup).min(1).max(100).optional(),
+  deliveryVersion: z.int().nonnegative().optional(),
   mission: id.optional(),
   unit: title.optional(),
   revision: z.int().optional(),
@@ -309,6 +381,7 @@ const child = z.object({
 })
 export type Child = z.infer<typeof child>
 export const result = z.object({
+  vacancies: z.array(vacancyGroup).optional(),
   leader: id.optional(),
   ok: z.boolean(),
   note: z.string(),
@@ -318,9 +391,14 @@ export const result = z.object({
   children: z.array(child).optional(),
 })
 export type Result = z.infer<typeof result>
-export const snapshot = catalog.extend({ data: state, pluginVersion: z.string().optional() })
+export const snapshot = catalog.extend({
+  data: state,
+  pluginVersion: z.string().optional(),
+  planningSessions: z.array(id).optional(),
+})
 export type Snapshot = z.infer<typeof snapshot>
 export function engine(provider: string): Engine {
-  const code = provider.replace(/^acp-/, '')
-  return engines.find((k) => k === code) ?? 'dsh'
+  if (provider.startsWith('acp-'))
+    return engines.find((k) => k !== 'dsh' && k === provider.slice(4)) ?? 'external'
+  return engines.find((k) => k === provider) ?? 'dsh'
 }

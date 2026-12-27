@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { setImmediate as flush } from 'node:timers/promises'
+import { projectDesk } from '../src/host/desk.ts'
 import { Engine, recover } from '../src/host/engine.ts'
 import { applyCommand, findTeam, next, refresh } from '../src/host/board.ts'
 import {
@@ -695,9 +696,21 @@ test('storage failure prevents dispatch', async (t) => {
 test('templates retain roles without copying workspace identities or history', () => {
   const { act, t, s, c } = fixture()
   act({ action: 'remove', sid: 'c' })
+  t.members[1]!.instructions = 'api_key=fixture'
+  assert.throws(() => act({ action: 'template' }), /敏感/)
+  t.members[1]!.instructions = '核对输出'
+  t.members[1]!.level = 'manage'
   act({ action: 'template' })
   const template = s.templates[0]!
   assert.ok(!('sid' in template.roles[0]!))
+  assert.equal(template.roles[1]!.level, 'work')
+  assert.equal(template.roles[1]!.provider, '')
+  assert.equal(template.roles[1]!.instructions, '核对输出')
+  s.paused.push('b')
+  assert.throws(() => applyCommand(s, c, {
+    action: 'team', title: 'copy', workspace: 'front', template: template.id, deps: ['b','a'],
+  }), /暂缓/)
+  s.paused = []
   const id = applyCommand(s, c, {
     action: 'team',
     title: 'copy',
@@ -810,4 +823,325 @@ test('a preliminary report cannot leak into team delivery after a declined opera
   assert.equal(row.result, '未获批准')
   assert.equal(row.phase, 'failed')
   assert.doesNotMatch(JSON.stringify(disk().jobs), /preliminary/)
+})
+
+test('a missing bridge blocks only the external member and keeps queued messages without consuming a retry', async (test) => {
+  const { t, c, host, act, task, calls, e, disk, done } = fixture()
+  test.after(() => e.close())
+  const native = c.sessions.find((x) => x.id === 'c')!
+  native.provider = 'dsh'
+  t.members.find((m) => m.sid === 'c')!.provider = 'dsh'
+  let enabled = false
+  host.canDispatch = async (provider, sid) => provider === 'dsh' || (enabled && sid === 'b')
+  task('b')
+  task('c')
+  act({ action: 'message', sid: 'b', text: 'ping' })
+  await e.tick()
+  assert.deepEqual(
+    calls.map((x) => x.sid),
+    ['c'],
+  )
+  const check = () => {
+    const step = disk().teams[0]!.tasks[0]!
+    assert.equal(step.phase, 'ready')
+    assert.equal(step.attempt, 0)
+    assert.equal(disk().jobs[0]!.phase, 'queued')
+  }
+  check()
+  await done()
+  enabled = true
+  const row = c.sessions.find((x) => x.id === 'b')!
+  row.provider = 'dsh'
+  await e.tick()
+  check()
+  row.provider = 'acp-codex'
+  await e.tick()
+  assert.equal(calls[1]?.sid, 'b')
+  await done(1)
+  await e.tick()
+  assert.equal(calls[2]?.sid, 'b')
+  await done(2)
+  assert.equal(disk().teams[0]!.tasks[0]!.attempt, 1)
+})
+
+function repairFixture() {
+  const f = fixture()
+  f.act({ action: 'mode', mode: 'auto' })
+  const id = f.task('b', { review: 'check', proof: 'TEST_OK', text: 'ORIGINAL_WRITE', files: ['ui/'] })
+  const step = () => f.disk().teams[0]!.tasks[0]!
+  const reply = async (text = '修复：只核对测试条件') => {
+    f.calls[1]!.finish({ status: 'completed', tokens: 6, text, proof: '' })
+    await flush()
+  }
+  return { ...f, id, step, reply }
+}
+
+test('verified mismatch gets a bounded supervisor handoff, scoped fix and a new native proof', async (t) => {
+  const { e, team, done, step, calls, disk, reply, c } = repairFixture()
+  t.after(() => e.close())
+  await e.tick()
+  await done(0, 'TEST_FAILED')
+  assert.equal(step().recovery?.state, 'assessing')
+  assert.equal(step().recovery?.owner, 'a')
+  assert.equal(step().history?.[0]?.phase, 'failed')
+  assert.equal(step().history?.[0]?.proof, 'TEST_FAILED')
+  assert.equal(step().phase, 'blocked')
+  const card = projectDesk(await e.snapshot()).cards[0]!
+  assert.equal(card.group, 'running')
+  assert.match(card.activity, /核对/)
+  await e.tick()
+  assert.deepEqual(
+    calls.map((x) => x.sid),
+    ['b', 'a'],
+  )
+  await assert.rejects(e.command({ team, action: 'task', sid: 'c', title: 'extra' }, 'a'), /只接收消息/)
+  c.sessions[0]!.pending = 1
+  await e.tick()
+  const desk = projectDesk(await e.snapshot())
+  assert.equal(desk.issues.length, 1)
+  assert.equal(desk.issues[0]?.sid, 'a')
+  assert.equal(desk.issues[0]?.mid, card.mid)
+  assert.equal(desk.issues[0]?.reason, '等待答复')
+  c.sessions[0]!.pending = 0
+  await reply()
+  assert.equal(step().recovery?.state, 'fixing')
+  await e.tick()
+  assert.deepEqual(
+    calls.map((x) => x.sid),
+    ['b', 'a', 'b'],
+  )
+  assert.match(calls[2]!.body, /只核对测试条件/)
+  assert.match(calls[2]!.body, /ui\//)
+  assert.doesNotMatch(calls[2]!.body, /ORIGINAL_WRITE/)
+  await done(2, 'TEST_OK')
+  assert.equal(step().recovery?.state, 'resolved')
+  assert.equal(step().phase, 'done')
+  assert.deepEqual(
+    step().history?.map((h) => [h.phase, h.tokens]),
+    [
+      ['failed', 17],
+      ['done', 17],
+    ],
+  )
+  assert.equal(disk().teams[0]?.used, 40)
+  assert.equal(disk().teams[0]?.missions?.[0]?.planningTokens, 6)
+  assert.equal(disk().teams[0]?.missions?.[0]?.planningCount, 1)
+  assert.equal(projectDesk(await e.snapshot()).cards[0]?.tokens, 40)
+  assert.doesNotMatch(calls[1]!.body, /TEST_FAILED/)
+  assert.equal(disk().jobs.filter((j) => j.recovery).length, 1)
+})
+
+test('late guidance, missing owners, revoked grants and interrupted repairs always return control', async (t) => {
+  for (const scenario of [
+    'expired',
+    'archived',
+    'offline',
+    'revoked',
+    'leader',
+    'uncertain',
+    'wrong',
+    'advice',
+    'repeated',
+    'restart',
+  ]) {
+    const { e, team, host, calls, done, step, reply, c, disk } = repairFixture()
+    t.after(() => e.close())
+    await e.tick()
+    await done(0, 'TEST_FAILED')
+    if (scenario === 'archived') c.sessions[0]!.archived = true
+    if (scenario === 'offline') c.sessions[0]!.unavailable = 'Bridge 未安装'
+    await e.tick()
+    if (scenario === 'archived' || scenario === 'offline') assert.equal(calls.length, 1)
+    else if (scenario === 'restart') {
+      await e.close()
+      const restarted = new Engine(host, state.parse(disk()), async () => {})
+      t.after(() => restarted.close())
+      await restarted.start()
+      await restarted.tick()
+      const step = (await restarted.snapshot()).data.teams[0]!.tasks[0]!
+      assert.equal(step.recovery?.state, 'escalated')
+      assert.equal(calls.length, 2)
+      continue
+    } else if (scenario === 'repeated') {
+      await reply()
+      await e.tick()
+      await done(2, 'FAILED_AGAIN')
+      assert.equal(step().phase, 'review')
+      assert.equal(step().attempt, 2)
+    } else if (scenario === 'uncertain') {
+      calls[1]!.finish({ status: 'unknown', tokens: 0, text: '修复：迟到的意见', proof: '' })
+      await flush()
+    } else {
+      if (scenario === 'expired')
+        await e.workflowWrite((s) => {
+          s.teams[0]!.tasks[0]!.recovery!.until = 1
+        })
+      if (scenario === 'revoked') {
+        await e.command({ team, action: 'autoApprovePlans', flag: false, revision: disk().revision })
+        await e.command({ team, action: 'autoApprovePlans', flag: true, revision: disk().revision })
+      }
+      if (scenario === 'leader') await e.command({ team, action: 'leader', sid: 'c' })
+      await reply(
+        scenario === 'advice' ? '人工：需要确认' : scenario === 'wrong' ? '修复：foo\n派发：bar' : undefined,
+      )
+    }
+    assert.equal(step().recovery?.state, 'escalated', scenario)
+    const old = calls.length
+    await e.tick()
+    assert.equal(calls.length, old, scenario)
+    assert.equal(projectDesk(await e.snapshot()).cards[0]!.group, 'attention')
+  }
+})
+
+test('a worker failure report stays provisional until the matching native end, with no denied or uncertain retry', async (t) => {
+  for (const status of ['completed', 'failed', 'unknown', 'cancelled'] as const) {
+    const { e, team, id, step, disk, calls } = repairFixture()
+    t.after(() => e.close())
+    await e.tick()
+    await e.command({ team, task: id, action: 'report', flag: true, text: 'bad assertion' }, 'b')
+    assert.equal(step().phase, 'running')
+    assert.equal(disk().jobs.length, 0)
+    calls[0]!.finish({ status, tokens: 9, proof: '', text: 'end' })
+    await flush()
+    if (status === 'completed') assert.equal(step().recovery?.state, 'assessing')
+    else {
+      assert.equal(step().phase, status)
+      assert.equal(step().result, 'end')
+      assert.equal(step().recovery, undefined)
+      assert.equal(
+        disk().jobs.some((j) => j.recovery),
+        false,
+      )
+    }
+  }
+})
+
+test('missing proof, zero retries and disabled automation cannot authorize repair', async (t) => {
+  for (const scenario of ['empty', 'none', 'revoked', 'manual']) {
+    const { e, act, t: team, done, step } = repairFixture()
+    t.after(() => e.close())
+    if (scenario === 'none') team.limits.retries = 0
+    if (scenario === 'manual') act({ action: 'mode', mode: 'manual' })
+    if (scenario === 'revoked') act({ action: 'autoApprovePlans', flag: false, revision: 0 })
+    await e.tick()
+    await done(0, scenario === 'empty' ? '' : 'TEST_FAILED')
+    assert.equal(step().phase, 'review', scenario)
+    assert.equal(step().recovery, undefined)
+  }
+})
+
+test('only identical known blockers in one mission share one item, native questions stay distinct', async (t) => {
+  const { e, c, t: team, task } = fixture()
+  t.after(() => e.close())
+  task('b')
+  task('c', { mission: team.tasks[0]!.mission })
+  task('b')
+  for (const r of c.sessions.slice(1)) r.unavailable = '内核离线'
+  const grouped = projectDesk(await e.snapshot())
+  assert.equal(grouped.issues.length, 2)
+  assert.ok(grouped.issues.some((i) => i.taskTitle === '同一问题影响 2 个步骤'))
+  c.sessions[2]!.provider = 'acp-other'
+  assert.equal(projectDesk(await e.snapshot()).issues.length, 3)
+  for (const r of c.sessions.slice(1)) r.pending = 1
+  assert.equal(projectDesk(await e.snapshot()).issues.filter((i) => i.reason === '会话等待答复').length, 2)
+})
+
+test('revocation while the native session is loading cancels a correction before followup', async (t) => {
+  const { e, team, host, done, step, reply, calls, disk } = repairFixture()
+  t.after(() => e.close())
+  await e.tick()
+  await done(0, 'FAILED')
+  await e.tick()
+  await reply()
+  const send = host.send
+  host.send = async (...args) => {
+    await e.command({ team, action: 'autoApprovePlans', flag: false, revision: disk().revision })
+    return send(...args)
+  }
+  await e.tick()
+  assert.equal(calls.length, 2)
+  assert.equal(step().attempt, 1)
+  assert.equal(step().recovery?.state, 'escalated')
+})
+
+test('a lost Bridge binding hands the problem back instead of waiting on a disconnected owner', async (t) => {
+  const { e, host, done, step, calls } = repairFixture()
+  t.after(() => e.close())
+  await e.tick()
+  await done(0, 'FAILED')
+  host.canDispatch = async (_provider, sid) => sid !== 'a'
+  await e.tick()
+  assert.equal(step().recovery?.handoff, '负责人不可用')
+  assert.equal(calls.length, 1)
+  assert.equal(projectDesk(await e.snapshot()).cards[0]?.group, 'attention')
+})
+
+test('a recovered diagnosis receipt is consumed once and does not resend either original turn', async (t) => {
+  const { e, host, done, calls, disk } = repairFixture()
+  await e.tick()
+  await done(0, 'FAILED')
+  await e.tick()
+  await e.close()
+  const sent = disk().jobs.find((j) => j.recovery)!
+  host.receipt = async (sid, run) => {
+    assert.equal(sid, 'a')
+    assert.equal(run, sent.run)
+    return { status: 'completed', text: '修复：只修正测试', proof: '', tokens: 3 }
+  }
+  let store = disk()
+  const restarted = new Engine(host, state.parse(store), async (s) => {
+    store = s
+  })
+  t.after(() => restarted.close())
+  await restarted.start()
+  await restarted.start()
+  assert.equal(store.teams[0]!.missions![0]?.planningCount, 1)
+  assert.equal(store.teams[0]!.missions![0]?.planningTokens, 3)
+  await restarted.tick()
+  assert.deepEqual(
+    calls.map((c) => c.sid),
+    ['b', 'a', 'b'],
+  )
+  assert.match(calls[2]!.body, /只修正测试/)
+  assert.doesNotMatch(calls[2]!.body, /ORIGINAL_WRITE/)
+})
+
+test('a cancelled or unverifiable native correction cannot silently close a handoff or run again', async (t) => {
+  for (const status of ['cancelled', 'failed', 'unknown'] as const) {
+    const { e, done, calls, reply, step } = repairFixture()
+    t.after(() => e.close())
+    await e.tick()
+    await done(0, 'FAILED')
+    await e.tick()
+    await reply()
+    await e.tick()
+    calls[2]!.finish({ status, tokens: 9, text: 'unverified', proof: '' })
+    await flush()
+    assert.equal(step().phase, status)
+    assert.equal(step().recovery?.state, 'escalated')
+    assert.equal(projectDesk(await e.snapshot()).cards[0]!.group, 'attention')
+    await e.tick()
+    assert.equal(calls.length, 3)
+  }
+})
+
+test('one sign-in problem stays grouped after DSH clears blank rows and opens the whole request', async (t) => {
+  const { e, task, c, t: team } = fixture()
+  t.after(() => e.close())
+  task('b')
+  task('c', { mission: team.tasks[0]!.mission })
+  const failureHint = '请先完成登录。如有「恢复选项」，请重新连接原会话并核对上次结果。'
+  for (const a of team.tasks) Object.assign(a, { phase: 'failed', failureHint, result: failureHint })
+  c.sessions.splice(1)
+  const desk = projectDesk(await e.snapshot())
+  assert.equal(desk.issues.length, 1)
+  const item = desk.issues[0]!
+  assert.equal(item.taskTitle, '同一问题影响 2 个步骤')
+  assert.equal(item.reason, '请先完成登录')
+  assert.equal(item.mid, team.tasks[0]!.mission)
+  assert.equal(item.task, '')
+  assert.equal(item.sid, '')
+  assert.equal(team.tasks[0]?.result, failureHint)
+  team.members[2]!.provider = 'acp-second'
+  assert.equal(projectDesk(await e.snapshot()).issues.length, 2)
 })

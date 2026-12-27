@@ -55,6 +55,18 @@ const catalog: Record<string, Entry[]> = {
   ],
 }
 
+// These are available only in some Codex versions or account types. Never
+// advertise them before the live Agent has sent its command list.
+const codexLive: Entry[] = [
+  ['plan', 'Turn plan mode on.', '开启计划模式'],
+  ['plan', 'Turn plan mode off.', '关闭计划模式'],
+  ['mcp', 'Show the status of the MCP servers, or reconnect them.', '查看 MCP 服务状态，或重新连接'],
+  [
+    'logout',
+    'Sign out of Codex. This option is available when you are logged in via ChatGPT.',
+    '退出 Codex 的 ChatGPT 登录',
+  ],
+]
 const hints = new Map([
   ['optional arguments', '可选参数'],
   ['optional custom instructions', '可选指令'],
@@ -74,9 +86,19 @@ export function builtins(provider: string) {
 }
 
 export function commandCaption(provider: string, name: string, description: string, inputHint?: string) {
-  const match = builtins(provider).find(([key, original]) => key === name && description === original)
+  const matches = ([key, original]: Entry) => key === name && description === original
+  const match =
+    builtins(provider).find(matches) ?? (provider === 'acp-codex' ? codexLive.find(matches) : undefined)
+  const codexHint =
+    match &&
+    provider === 'acp-codex' &&
+    (name === 'goal' && inputHint === '[<objective>|clear|pause|resume]'
+      ? '目标或 clear / pause / resume'
+      : name === 'mcp' && inputHint === '[reconnect]'
+        ? '可选 reconnect'
+        : undefined)
   return {
     description: match?.[2] ?? description,
-    inputHint: inputHint ? (hints.get(inputHint) ?? inputHint) : undefined,
+    inputHint: inputHint ? codexHint || hints.get(inputHint) || inputHint : undefined,
   }
 }

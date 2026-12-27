@@ -1,8 +1,9 @@
+import { ui } from './client-state.ts'
 import { groupedModels } from './kernels.ts'
 import { Action } from './action.tsx'
 import { BotAvatar } from './bot-avatar.tsx'
 import { AgentIcon } from './icons.tsx'
-import { engine } from '../shared/schema.ts'
+import { engine, type Engine } from '../shared/schema.ts'
 import { createPortal } from 'react-dom'
 import { Menu } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useState, useLayoutEffect, useEffect, useRef } from 'react'
@@ -14,6 +15,7 @@ type Option = {
   disabled?: boolean
   botAvatar?: string
   provider?: string
+  engine?: Engine
   caption?: string
   detail?: string
   group?: { id: string; label: string }
@@ -76,7 +78,7 @@ export function Choice({
       </>
     ) : x.provider ? (
       <>
-        <AgentIcon agent={engine(x.provider)} />
+        <AgentIcon agent={x.engine ?? engine(x.provider)} />
         {(x.caption ?? x.label) && <span>{x.caption ?? x.label}</span>}
       </>
     ) : (
@@ -265,13 +267,13 @@ function MenuCaption({
     }
   }, [bounds])
   return (
-    <span ref={ref} className="sat-agent-choice" data-expanded={expanded} aria-label={label}>
+    <span ref={ref} className={ui + '-agent-choice'} data-expanded={expanded} aria-label={label}>
       {children}
       {bounds &&
         createPortal(
           <span
             role="tooltip"
-            className="sat-choice-hint"
+            className={ui + '-choice-hint'}
             style={{
               left: Math.max(8, Math.min(bounds.left, innerWidth - 308)),
               ...(bounds.top > innerHeight / 2

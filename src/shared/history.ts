@@ -18,6 +18,7 @@ export const historyRequest = z.discriminatedUnion('action', [
   }),
   z.strictObject({ action: z.literal('preview'), ...key }),
   z.strictObject({ action: z.literal('import'), ...key, revision: token, model: id }),
+  z.strictObject({ action: z.literal('resume'), ...key, revision: token, model: id }),
 ])
 
 const row = z.strictObject({
@@ -59,6 +60,7 @@ export const historyResult = z.discriminatedUnion('kind', [
     snapshot: historySnapshot,
     revision: token,
     models: z.array(z.string()),
+    native: z.literal(true).optional(),
   }),
   z.strictObject({ kind: z.literal('opened'), sid: id }),
   z.strictObject({ kind: z.literal('error'), note: z.string() }),

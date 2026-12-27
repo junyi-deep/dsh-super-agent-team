@@ -161,6 +161,8 @@ export class NativeChildren {
     const session = ctx.sessions.get(sid)
     const provider = session?.requestHeader()?.config.provider
     if (!session || !provider || !supported.has(provider) || session.header.origin === 'subagent') return
+    // Standard ACP owns Codex children, including reused and nested sessions.
+    if (provider === 'acp-codex' && ctx.get('agentBridgeChildren', false)) return
     const journal = ctx.get('dshAcp' as never, false) as Journal | undefined
     if (!journal?.activityPage || !journal.recoverySnapshot) return
     const binding = await journal.recoverySnapshot(sid)

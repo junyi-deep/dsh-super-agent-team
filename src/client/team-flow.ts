@@ -2,13 +2,18 @@ import { engine, names, type Engine, type Member, type Row, type Team } from '..
 
 export type Formation = { only?: boolean; reuse?: boolean; fill?: boolean; history?: Engine }
 
+export const defaultTeamFill = (team?: Pick<Team, 'mode'>) => (team?.mode ?? 'auto') === 'auto'
+
 export function teamDraft(team?: string, options: Formation = {}, mission?: string) {
   const prefix = mission ? '编排' : options.only ? '只编队' : '编队并执行'
   const target = team ? '【' + team + '】' : ''
   const scope = options.history ? ' ' + names[options.history] + ' ' : ''
+  // Omission preserves the mode's scoped default. Opting out must also be
+  // visible in the editable native draft and override any requested seats.
+  const fill = options.fill === undefined ? '' : options.fill ? '缺员自动补齐，' : '不新建会话，'
   const modifiers = mission
     ? '补充【' + mission.slice(0, 8) + '】：'
-    : (options.reuse ? '复用历史' + scope + '会话，' : '') + (options.fill ? '缺员自动补齐，' : '')
+    : (options.reuse ? '复用历史' + scope + '会话，' : '') + fill
   return prefix + '：' + target + modifiers
 }
 

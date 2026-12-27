@@ -1,11 +1,6 @@
 import { BotChat, installBotChat, type BotChatHost } from './bot-chat.tsx'
 import { createBotSchedules } from './bot-tasks.tsx'
 import { installBots } from './bot-mention.tsx'
-import { installThreads } from './threads.tsx'
-import { ClaudeUsagePanel } from './claude-usage.tsx'
-import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
-import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import type { MainPanelId, UsePanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import type {} from '@deepseek-ai/dsh-api-settings-controller/remote'
@@ -13,16 +8,8 @@ import { IconAction } from './glyph.tsx'
 import { BlankLaunch } from './team-start.tsx'
 import { PlanNotice } from './plan-notice.tsx'
 import { renameSession } from './member.tsx'
-import { Home, SidebarAgent, SidebarMark, boardView, homeId } from './home.tsx'
-import { KernelPicker } from './kernel-picker.tsx'
-import { installAcpLocale } from './acp-locale.tsx'
-import { installEffortLocale } from './effort-locale.tsx'
-import { installNativeCommands } from './native-commands.tsx'
-import type {
-  ISessions,
-  SessionListState,
-  SessionSnapshot,
-} from '@deepseek-ai/dsh-api-session-controller/client'
+import { Home, SidebarMark, boardView, homeId } from './home.tsx'
+import type { ISessions, SessionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Context } from '@deepseek-ai/cordis'
@@ -37,80 +24,23 @@ import type {
 } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { contribution } from '../shared/remote.ts'
-import { names, engine } from '../shared/schema.ts'
+import { clientValue, optionalClient } from './client-state.ts'
 import { ComposerFrame, SplitView, SessionTranscript } from './transcript.tsx'
 import type { PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
-import { Panel, type Adapter } from './panel.tsx'
-
-// Provided by the client build. The settings namespace belongs to the
-// embedded entry only. A standalone adapter mounts its own UI and RPC client.
-declare function bundledAcp(): { inject: string[]; apply(ctx: Context): Promise<() => Promise<void>> }
+import { Panel } from './panel.tsx'
+import { installWorkspaceSquads } from './workspace-squads.tsx'
 
 export const name = 'super-agent-team-client'
 export const inject = ['slots', 'remote', 'uiWorkspace', 'sessions', 'uiSession']
 export async function apply(ctx: Context) {
   await ctx.remote.$mount(contribution)
-  installAcpLocale(ctx)
-  installEffortLocale(ctx)
-  ctx.inject(['configForms'], (scope) => {
-    scope.effect(() =>
-      scope.configForms.whileServed(['sat-acp'], () => {
-        const fiber = scope.plugin(bundledAcp())
-        return () => {
-          void fiber.dispose()
-        }
-      }),
-    )
-  })
   ctx.inject(['remote.superAgentTeam'], (scope) => {
     const remote = scope.remote.superAgentTeam
-    installNativeCommands(scope, remote)
-    installThreads(scope, remote)
     installBots(scope, remote)
     installBotChat(scope)
     const schedules = createBotSchedules(scope)
-    scope.slots.inject('conversation.session.panel.section', () =>
-      scope.slots.register(
-        {
-          name: 'conversation.session.panel.section',
-          id: 'sat-claude-usage',
-          order: 30,
-          label: () => 'Token 用量 · Claude Code',
-        },
-        function Usage({
-          sessionId,
-          useSessions,
-          useSession,
-        }: PropsRuntime<'conversation.session.panel.section'>) {
-          const selection = useSessions(
-            (s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection,
-          )
-          const running = useSession((s: SessionSnapshot) => s.running)
-          if ((selection?.lastUsed?.provider ?? selection?.next?.provider) !== 'acp-claude') return null
-          return <ClaudeUsagePanel key={sessionId} remote={remote} sid={sessionId} running={running} />
-        },
-      ),
-    )
-    let acp: Adapter | undefined
-    const listeners = new Set<() => void>()
-    const subscribe = (listener: () => void) => {
-      listeners.add(listener)
-      return () => {
-        listeners.delete(listener)
-      }
-    }
-    const publish = (next?: Adapter) => {
-      acp = next
-      for (const listener of listeners) listener()
-    }
-    scope.inject(['remote.dshAcp'], (child) => {
-      const service = (child.remote as unknown as { dshAcp: Adapter }).dshAcp
-      publish(service)
-      child.effect(() => () => {
-        if (acp === service) publish()
-      })
-    })
-    const adapter = () => acp
+    const pendingFrom = clientValue<{ sid: string } | undefined>(undefined)
+    const bridge = optionalClient(scope, 'agentBridgeNavigation', (child) => child.agentBridgeNavigation)
     let catalog: import('./panel.tsx').Props['catalog'] = async () => []
     scope.inject(['remote.models'], (child) => {
       catalog = async () => {
@@ -166,6 +96,7 @@ export async function apply(ctx: Context) {
       open(sid)
       for (const notify of changes) notify()
     }
+    installWorkspaceSquads(scope, remote, navigate, showLaunch)
     scope.slots.inject('sidebar.panellist', () =>
       scope.slots.register(
         { name: 'sidebar.panellist', id: homeId, order: 1, label: () => 'Agent 团队' },
@@ -189,12 +120,35 @@ export async function apply(ctx: Context) {
                   <BotChat key={sid} sid={sid} sessions={scope.sessions as unknown as ISessions} {...host} />
                 )}
                 rename={(sid, title) => renameSession(scope.sessions as unknown as ISessions, sid, title)}
-                subscribe={subscribe}
-                adapter={adapter}
+                bridge={bridge.useValue()}
+                from={pendingFrom.useValue()}
+                consumed={() => pendingFrom.publish(undefined)}
                 remote={remote}
                 catalog={() => child.remote.models.catalog()}
                 open={navigate}
                 startSession={() => child.uiWorkspace.startSession()}
+              />
+            )
+          },
+        ),
+      ),
+    )
+    scope.inject(['layout', 'remote.models'], (child) =>
+      child.slots.inject('conversation.session.header.actions', () =>
+        child.slots.register(
+          { name: 'conversation.session.header.actions', id: 'sat-send-to-team', order: 26 },
+          function Assign({ sessionId, useSession }: PropsRuntime<'conversation.session.header.actions'>) {
+            const visible = useSession((s: SessionSnapshot) => !s.blank && !s.subagent && !s.removed)
+            if (!visible) return null
+            return (
+              <IconAction
+                className="sat-send-team"
+                name="handoff"
+                label="交给团队 · 从此会话新建或补充需求"
+                onClick={() => {
+                  pendingFrom.publish({ sid: sessionId })
+                  child.layout.selectPanel(homeId as MainPanelId)
+                }}
               />
             )
           },
@@ -253,54 +207,6 @@ export async function apply(ctx: Context) {
         },
       ),
     )
-    scope.inject(['modelDirectories'], (child) => {
-      for (const name of ['conversation.hero.options', 'conversation.input.left'] as const) {
-        const hero = name === 'conversation.hero.options'
-        child.slots.inject(name, () =>
-          child.slots.register(
-            { name, id: 'super-agent-kernel', order: hero ? -100 : 1 },
-            function Picker({ sessionId, useSession, useAccess }: PropsRuntime<typeof name>) {
-              const subagent = useSession((s: SessionSnapshot) => s.subagent)
-              const blank = useSession((s: SessionSnapshot) => s.blank)
-              const locked = useSession(
-                (s: SessionSnapshot) =>
-                  s.removed || s.running || s.awaitingFirstTurn || s.pendingSubmissions.length > 0,
-              )
-              const allowed = useAccess('session/selectModel')
-              if (subagent || !allowed || hero !== blank) return null
-              return (
-                <KernelPicker
-                  key={sessionId}
-                  sid={sessionId}
-                  blank={blank}
-                  locked={locked}
-                  actions={{
-                    remote,
-                    open,
-                    quote(text) {
-                      const local = (scope.sessions as unknown as ISessions).scope(sessionId)
-                      const input = local?.get('conversation')?.input.for(local)
-                      if (!input?.insertQuote(text)) return false
-                      input.focus()
-                      return true
-                    },
-                    insert(ref) {
-                      const local = (scope.sessions as unknown as ISessions).scope(sessionId)
-                      const input = local?.get('conversation')?.input.for(local)
-                      if (!input?.addReferences([ref])) return false
-                      input.focus()
-                      return true
-                    },
-                  }}
-                  adapter={adapter}
-                  directory={child.modelDirectories.directoryFor(sessionId)}
-                />
-              )
-            },
-          ),
-        )
-      }
-    })
     const open = (id: string) =>
       scope.uiWorkspace.openSession(id as Parameters<typeof scope.uiWorkspace.openSession>[0])
     scope.slots.inject('conversation.hero.frame', () =>
@@ -390,32 +296,6 @@ export async function apply(ctx: Context) {
                 open={navigate}
               />
             </SplitView>
-          )
-        },
-      ),
-    )
-    scope.slots.inject('sidebar.session.row.trailing', () =>
-      scope.slots.register(
-        { name: 'sidebar.session.row.trailing', id: 'super-agent-logo', order: 10 },
-        function Logo({ sessionId, useSessions }: PropsRuntime<'sidebar.session.row.trailing'>) {
-          const provider = useSessions(
-            (s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection?.next?.provider,
-          )
-          return <SidebarAgent sessionId={sessionId} agent={engine(provider ?? '')} />
-        },
-      ),
-    )
-    scope.slots.inject('sidebar.session.row.hover', () =>
-      scope.slots.register(
-        { name: 'sidebar.session.row.hover', id: 'super-agent-label', order: 10 },
-        function Label({ sessionId, useSessions }: PropsRuntime<'sidebar.session.row.hover'>) {
-          const m = useSessions(
-            (s: SessionListState) => s.byId[sessionId]?.projectionValues?.modelSelection?.next,
-          )
-          return (
-            <span>
-              {names[engine(m?.provider ?? '')]} · {m?.model ?? '默认模型'}
-            </span>
           )
         },
       ),

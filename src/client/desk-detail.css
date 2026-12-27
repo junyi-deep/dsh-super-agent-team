@@ -310,3 +310,179 @@
     }
   }
 }
+
+.sat-desk-form .sat-request-editor {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.sat-home .sat-request-origin,
+.sat-step-review > div,
+.sat-latest-result > small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--sub);
+  font-size: 12px;
+}
+.sat-home .sat-request-origin {
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  min-height: 22px;
+  text-align: start;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.sat-home button.sat-request-origin {
+  max-width: min(42%, 260px);
+  color: var(--active);
+}
+.sat-request-origin > span,
+.sat-latest-result > small > span {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sat-latest-result {
+  background: color-mix(in srgb, var(--ok) 5%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--ok) 18%, var(--edge));
+  border-radius: 10px;
+  padding: 9px 12px;
+  margin: 10px 0 6px;
+}
+.sat-latest-result > small > svg {
+  color: var(--ok);
+  flex: none;
+}
+.sat-latest-result > small > span {
+  color: var(--ink);
+  font-weight: 560;
+  margin-inline-start: 4px;
+}
+.sat-desk-detail .sat-latest-result p {
+  font-size: 13px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: min(165px, 27vh);
+  overflow: auto;
+  scrollbar-width: thin;
+  user-select: text;
+  margin: 5px 0 0;
+}
+.sat-step-review {
+  margin-inline-start: 22px;
+}
+.sat-step-review > div {
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.sat-home .sat-step-review > div button,
+.sat-home .sat-latest-open {
+  min-height: 26px;
+  border: 0;
+  font-size: 12px;
+  color: var(--sub);
+  background: transparent;
+  padding: 3px 6px;
+  gap: 5px;
+}
+.sat-home .sat-step-review > div button[aria-expanded='true'],
+.sat-home .sat-latest-open {
+  background: var(--soft);
+  color: var(--ink);
+}
+.sat-step-review > div svg {
+  width: 14px;
+  height: 14px;
+}
+.sat-desk-form.sat-step-editor {
+  scroll-margin-block: 54px 12px;
+  max-width: none;
+  margin: 5px 0 12px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  gap: 5px;
+}
+.sat-step-editor .sat-desk-inline {
+  justify-content: flex-end;
+  padding: 0;
+}
+.sat-step-editor small[role='alert'] {
+  color: var(--danger);
+}
+.sat-step-editor blockquote {
+  margin: 0 0 4px;
+  padding: 0 7px;
+  border-inline-start: 2px solid var(--edge);
+}
+.sat-step-editor blockquote p {
+  margin: 3px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sat-request-task details > small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.sat-request-task details > p,
+.sat-desk-detail .sat-desk-brief {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@container desk-main (max-width: 610px) {
+  .sat-desk-detail .sat-request-tools button.sat-request-short {
+    width: 30px;
+    padding: 0;
+  }
+  .sat-desk-detail .sat-request-tools .sat-request-short > span {
+    display: none;
+  }
+  .sat-home .sat-desk-detail .sat-request-tools {
+    gap: 4px;
+  }
+}
+@container desk-main (max-width: 500px) {
+  .sat-step-review,
+  .sat-request-task details {
+    margin-inline-start: 8px;
+  }
+  .sat-home .sat-request-task .sat-desk-step button:nth-child(2) {
+    max-width: 35%;
+  }
+}
+@container desk-main (max-width: 440px) {
+  .sat-desk-detail
+    .sat-request-tools
+    > button:is(.sat-remove-request, [aria-disabled]:has(+ .sat-remove-request)) {
+    width: 30px;
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container desk-main (max-width: 370px) {
+  .sat-home .sat-desk-detail .sat-request-tools {
+    gap: 3px;
+  }
+  .sat-home .sat-desk-detail .sat-request-tools > button:is(.main, .danger) {
+    padding-inline: 5px;
+    gap: 3px;
+  }
+}
+@container desk-main (max-width: 330px) {
+  .sat-request-tools:has(> .danger) > :is(.main, .danger) {
+    flex: 1 1 45%;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .sat-step-editor,
+  .sat-latest-open,
+  .sat-latest-result {
+    animation: sat-show var(--base);
+  }
+}

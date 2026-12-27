@@ -1,5 +1,13 @@
+import {
+  concludeStep,
+  finishAssessment,
+  needsReconciliation,
+  reconcileRepairs,
+  recoveryGrant,
+  authorizedCorrection,
+} from './task-recovery.ts'
 import { assertExternal } from './intake.ts'
-import { normalizeDesk, logEvent } from './desk.ts'
+import { consumeSupplements, normalizeDesk, logEvent } from './desk.ts'
 import { projectContext } from './projects.ts'
 import { blockedBy } from '../shared/projects.ts'
 import type { Job, Team } from '../shared/schema.ts'
@@ -16,6 +24,8 @@ import {
   type Filled,
 } from './chat.ts'
 import { workerRequest, slotKey, soleNativeCatalog } from './formation.ts'
+import { bindSeat, creation, currentSeat, existingWorker } from './fill-seats.ts'
+import { openRoles, seatKey, vacancies } from '../shared/seats.ts'
 import { planningPrompt, importPlan } from './planning.ts'
 import { randomUUID } from 'node:crypto'
 import {
@@ -48,7 +58,20 @@ import {
   type Snapshot,
 } from '../shared/schema.ts'
 
+function countPlanning(team: Team, mid: string | undefined, tokens: number) {
+  const m = mid && team.missions?.find((x) => x.id === mid)
+  if (!m) return
+  m.planningCount = (m.planningCount ?? 0) + 1
+  m.planningTokens = (m.planningTokens ?? 0) + Math.max(0, tokens)
+}
+
+function countLeaderJob(t: Team, j: Job, tokens: number) {
+  if (j.plan) countPlanning(t, j.mid, tokens)
+  else if (j.recovery) countPlanning(t, t.tasks.find((a) => a.id === j.task)?.mission, tokens)
+}
+
 function ingest(s: State, t: Team, j: Job, out: Output) {
+  if (j.recovery) return finishAssessment(s, t, j, out)
   if (j.mid) j.phase = 'received'
   else acceptReply(s, t, j, out.text)
   if (!j.plan) return
@@ -67,6 +90,7 @@ function ingest(s: State, t: Team, j: Job, out: Output) {
       delete m.planning
       delete m.pending
       logEvent(m, 'plan', '已导入 ' + (t.tasks.length - start) + ' 个步骤')
+      consumeSupplements(s, t, m)
     }
   } catch {
     t.messages.push({
@@ -94,11 +118,13 @@ export function recover(s: State) {
     for (const a of t.tasks)
       if (active(a)) {
         a.phase = 'unknown'
+        delete a.failureReport
         a.note = '宿主重新启动，执行结果需确认'
         record(a)
       }
   }
   for (const j of s.jobs) if (j.phase === 'sent') j.phase = 'unknown'
+  reconcileRepairs(s)
   refresh(s)
 }
 const errorText = (e: unknown) => (e instanceof Error ? e.message : '操作失败')
@@ -132,6 +158,10 @@ export class Engine {
       need(!this.stopped, '插件已关闭')
       const draft = structuredClone(this.current)
       const v = fn(draft)
+      for (const team of draft.teams) {
+        if (team.chatAt || team.openRoles) team.openRoles = openRoles(team)
+      }
+      if (reconcileRepairs(draft)) refresh(draft)
       normalizeDesk(draft, this.current)
       draft.revision++
       const checked = state.parse(draft)
@@ -173,31 +203,17 @@ export class Engine {
           if (!out) continue
           pauseQuota(s, a.sid, out.quotaUntil)
           t.used += out.tokens
-          a.result = out.status === 'completed' ? a.result || out.text : out.text
-          a.proof = out.proof
-          record(a, out.tokens)
-          settle(
-            s,
-            t,
-            a,
-            out.status !== 'completed'
-              ? out.status
-              : !a.result
-                ? 'unknown'
-                : a.review === 'self' || (a.review === 'check' && !!a.expect && out.proof.includes(a.expect))
-                  ? 'done'
-                  : 'review',
-            '已核对原生回合',
-          )
+          concludeStep(s, t, a, out, true)
         }
       for (const j of s.jobs) {
         if (j.phase !== 'sent') continue
         const out = receipts.get(j.run)
         const t = s.teams.find((t) => t.id === j.tid)
         if (t) pauseQuota(s, j.sid, out?.quotaUntil)
-        if (!t || out?.status !== 'completed') continue
+        if (!t || !out) continue
         t.used += out.tokens
-        ingest(s, t, j, out)
+        countLeaderJob(t, j, out.tokens)
+        if (out.status === 'completed') ingest(s, t, j, out)
       }
       recover(s)
     })
@@ -260,7 +276,9 @@ export class Engine {
           catalog.set(route.provider, models)
           if (this.stopped || checked !== this.current.revision) checked = validate()
           try {
-            const sid = await this.host.create(workerRequest(models, p.wid, route, slot.role))
+            const sid = await this.host.create(
+              workerRequest(models, p.wid, route, slot.role, this.host.resolveSelection?.bind(this.host)),
+            )
             filled.set(key, { sid, provider: route.provider })
           } catch {
             // Keep the role visibly unassigned; never fall back to another engine.
@@ -268,7 +286,13 @@ export class Engine {
         }
         c = await this.catalog(true)
       }
-      return await this.write((s) => commitChat(s, c, p, rows, filled))
+      const tokens = out.tokens
+      return await this.write((s) => {
+        const id = commitChat(s, c, p, rows, filled)
+        const team = findTeam(s, id)
+        if (!p.setupOnly) countPlanning(team, p.mission ?? team.missions?.at(-1)?.id, tokens)
+        return id
+      })
     } catch (e) {
       const reason = errorText(e) + (filled.size ? '。已创建的会话保留在工作区，可复用重试。' : '')
       if (p.tid && this.current.teams.some((t) => t.id === p.tid)) {
@@ -290,7 +314,15 @@ export class Engine {
     const team = findTeam(this.current, id)
     const latest = team.messages.at(-1)
     if (latest?.from === 'system' && latest.to === 'user' && latest.at === team.chatAt) {
-      return { id, ok: !latest.text.includes('待补齐'), note: latest.text }
+      const missing = vacancies(team)
+      if (!missing.length && latest.text.includes('待补齐'))
+        return { id, ok: true, note: '已补齐 · 现有 ' + team.members.length + ' 名成员' }
+      const note = missing.length
+        ? latest.text
+            .replace(/^现有 \d+ 名成员/, '现有 ' + team.members.length + ' 名成员')
+            .replace(/待补齐 [^。]+。/, () => '待补齐 ' + missing.map(seatKey).join('、') + '。')
+        : latest.text
+      return { id, ok: !missing.length, note, ...(missing.length && { vacancies: missing }) }
     }
     const ids = team.waits.findLast((w) => w.sid === plan.sid)?.ids
     const steps = team.tasks.filter((a) => ids?.includes(a.id))
@@ -339,8 +371,58 @@ export class Engine {
       }),
     }
   }
+  private async fillSeats(q: Command): Promise<Result> {
+    const tid = need(q.team)
+    const slots = need(q.seats)
+    const team = findTeam(this.current, tid)
+    const leader = need(team.leader, '请先指定主控会话')
+    need(!q.sid || (slots.length === 1 && q.workspace), '请选择一个角色与目标会话')
+    need(new Set(slots.map(seatKey)).size === slots.length, '不能重复补齐同一角色')
+    const tasks = slots.flatMap((s) => s.tasks)
+    need(!this.forming.has(leader) && tasks.every((id) => !this.filling.has(id)), '正在处理编队，请稍候')
+    for (const slot of slots) currentSeat(this.current, tid, slot)
+    this.forming.add(leader)
+    for (const id of tasks) this.filling.add(id)
+    let count = 0
+    const failures: string[] = []
+    try {
+      for (const slot of slots) {
+        let created = false
+        try {
+          let c = await this.catalog(true)
+          const t = currentSeat(this.current, tid, slot)
+          const worker = !q.sid && existingWorker(t, c, slot)
+          let sid = q.sid || worker
+          if (!sid) {
+            const revision = this.current.revision
+            const req = await creation(this.host, this.current, t, c, slot)
+            need(!this.stopped && revision === this.current.revision, '团队状态已改变，请重试')
+            sid = await this.host.create(req)
+            created = true
+            c = await this.catalog(true)
+            need(live(c, sid).provider === req.provider, '新会话的内核已变更')
+          }
+          const target = sid
+          const wid = q.sid ? need(q.workspace) : worker ? live(c, worker).wid : t.wid
+          await this.write((s) => bindSeat(s, c, tid, slot, target, wid, !!worker))
+          count++
+        } catch (e) {
+          failures.push(slot.role + ' · ' + (created ? '会话已保留在工作区，请选择已有会话' : errorText(e)))
+        }
+      }
+    } finally {
+      this.forming.delete(leader)
+      for (const id of tasks) this.filling.delete(id)
+    }
+    const note = [count ? '已补齐 ' + count + ' 名成员' : '', ...failures].filter(Boolean).join('。')
+    return { id: tid, ok: !failures.length, note }
+  }
   async command(q: Command, actor = 'user', scope?: AssignmentScope): Promise<Result> {
     const user = actor === 'user'
+    if (q.action === 'fillSeats') {
+      need(user, '仅用户可以补齐成员')
+      return this.fillSeats(q)
+    }
     const c = await this.catalog(true)
     const lease = this.leases.get(actor)
     const job = lease && this.current.jobs.find((j) => j.run === lease.run)
@@ -642,6 +724,17 @@ export class Engine {
         }
         if (a) {
           const x = need(fresh.tasks.find((v) => v.id === a.id && v.phase === 'ready' && v.approved))
+          if (x.recovery?.state === 'fixing') {
+            need(
+              x.recoveryGrant && x.recoveryGrant === recoveryGrant(fresh, x) && x.recovery.until > Date.now(),
+              '自动修复授权已变化',
+            )
+          } else {
+            delete x.recovery
+            x.recoveryGrant = recoveryGrant(fresh, x)
+          }
+          delete x.failureHint
+          delete x.failureReport
           x.phase = 'running'
           x.attempt++
           x.started = Date.now()
@@ -671,7 +764,9 @@ export class Engine {
           !sessionPaused(this.current, sid) &&
           (a
             ? team.members.some((v) => v.sid === sid && v.level !== 'read') &&
-              team.tasks.some((v) => v.run === run && active(v))
+              team.tasks.some(
+                (v) => v.run === run && active(v) && authorizedCorrection(this.current, team, v),
+              )
             : this.current.jobs.some((v) => v.run === run && v.phase === 'sent' && deliveryAllowed(team, v)))
         )
       }
@@ -702,7 +797,15 @@ export class Engine {
             !textOnly &&
               !root?.external &&
               '如需报告失败，可用 super_team 的 report 提交 task、team 和 flag=true。',
-            a.description,
+            a.recovery?.state === 'fixing'
+              ? [
+                  '仅修复上次交付中已确认的问题，遵守原需求的限制，不得重复已经完成的写入或扩大范围。若范围或写入结果不确定，请报告失败。',
+                  '负责人意见：' + a.recovery.feedback,
+                  a.expect && '验收条件：' + a.expect,
+                ]
+                  .filter(Boolean)
+                  .join('\n')
+              : a.description,
           ]
             .filter(Boolean)
             .join('\n')
@@ -713,7 +816,7 @@ export class Engine {
           : memberDirectory(this.current, catalog, sid, [t], 'dispatch')
       const handle = await this.host.send(
         destination,
-        j?.botMessage ? j.body : [prefix, directory, input].filter(Boolean).join('\n'),
+        j?.botMessage || j?.recovery ? j.body : [prefix, directory, input].filter(Boolean).join('\n'),
         j?.from || (t.leader && t.leader !== sid ? t.leader : 'system'),
         m.provider,
         valid,
@@ -791,6 +894,7 @@ export class Engine {
         pauseQuota(s, sid, out.quotaUntil)
         t.used += out.tokens
         if (j) {
+          countLeaderJob(t, j, out.tokens)
           if (out.status === 'completed') ingest(s, t, j, out)
           else j.phase = 'unknown'
           if (!j.mid && !j.botMessage && out.status !== 'completed' && out.text)
@@ -805,15 +909,7 @@ export class Engine {
             })
         }
         if (a && active(a)) {
-          a.result = out.status === 'completed' ? a.result || out.text : out.text
-          a.proof = out.status === 'completed' ? out.proof || a.proof : ''
-          record(a, out.tokens)
-          if (out.status !== 'completed') settle(s, t, a, out.status, out.text || '原生回合未完成')
-          else if (!a.result) settle(s, t, a, 'unknown', '没有可验证的最终回复')
-          else if (a.review === 'self') settle(s, t, a, 'done', '已交付结果')
-          else if (a.review === 'check' && a.expect && out.proof.includes(a.expect))
-            settle(s, t, a, 'done', '宿主工具输出匹配')
-          else settle(s, t, a, 'review', a.review === 'check' ? '缺少匹配的工具输出，需复核' : '等待验收')
+          concludeStep(s, t, a, out)
         } else if (a) record(a, out.tokens)
         refresh(s)
       })
@@ -834,8 +930,16 @@ export class Engine {
           .filter((x) => x[1] > Date.now())
           .map((x) => x[0]),
       ])
-      if (!this.leases.size && !next(this.current, occupied)) return
+      const takeover = this.current.teams.some((t) =>
+        t.tasks.some((a) => a.recovery?.state === 'assessing' || a.recovery?.state === 'fixing'),
+      )
+      if (!takeover && !this.leases.size && !next(this.current, occupied)) return
       const c = await this.catalog(true)
+      if (takeover && needsReconciliation(this.current, c))
+        await this.write((s) => {
+          reconcileRepairs(s, c)
+          refresh(s)
+        })
       for (const r of c.sessions) if (r.running || r.pending) occupied.add(r.id)
       const pending = new Set(c.sessions.filter((r) => r.pending).map((r) => r.id))
       if (
@@ -880,6 +984,27 @@ export class Engine {
               )
             else need(s.jobs.find((x) => x.id === d.job?.id)).phase = 'unknown'
           })
+          continue
+        }
+        const row = c.sessions.find((r) => r.id === sid)
+        const provider = d.member.provider || row?.provider || ''
+        // Unloading Bridge revokes dispatch, not the user's queued work. Check
+        // before creating an isolated session, reserving tokens or counting a run.
+        if (
+          row?.unavailable ||
+          (row &&
+            provider !== row.provider &&
+            (provider.startsWith('acp-') || row.provider.startsWith('acp-'))) ||
+          (this.host.canDispatch && !(await this.host.canDispatch(provider, sid)))
+        ) {
+          if (d.job?.recovery || d.task?.recovery?.state === 'fixing') {
+            // The catalog may still list the provider while its exact session
+            // binding needs recovery. Do not hide that behind a busy owner.
+            const blocked = { ...c, sessions: c.sessions.filter((r) => r.id !== sid) }
+            await this.write((s) => {
+              if (reconcileRepairs(s, blocked)) refresh(s)
+            })
+          }
           continue
         }
         await this.deliver(d, c)

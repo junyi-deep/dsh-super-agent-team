@@ -37,18 +37,39 @@ export const botDirectory = z.array(
 export type BotDirectory = z.infer<typeof botDirectory>
 const text = z.string().trim().min(1).max(5000)
 const change = z.object({ tid: id, revision: z.int() })
+const submission = change.extend({
+  key: id.optional(),
+  source: z.strictObject({ sid: id, wid: id }).optional(),
+})
 export const deskAction = z.union([
-  z.strictObject({ action: z.literal('botMessage'), sid: id, key: id, handle: id, tid: id, leader: id, text }),
+  z.strictObject({
+    action: z.literal('botMessage'),
+    sid: id,
+    key: id,
+    handle: id,
+    tid: id,
+    leader: id,
+    text,
+  }),
   change.extend({ action: z.literal('resolveCancel'), mid: id, cancel: z.boolean() }),
   change.extend({ action: z.literal('bot'), bot: botProfile }),
-  change.extend({ action: z.literal('create'), text, draft: z.boolean().optional() }),
-  change.extend({ action: z.literal('append'), mid: id, text }),
+  submission.extend({ action: z.literal('create'), text, draft: z.boolean().optional() }),
+  submission.extend({ action: z.literal('append'), mid: id, text }),
+  change.extend({
+    action: z.literal('comment'),
+    key: id,
+    mid: id,
+    task: id,
+    deliveryVersion: z.int().positive(),
+    text,
+  }),
   change.extend({ action: z.enum(['start', 'dismiss']), mid: id }),
   z.object({ action: z.literal('project'), value: projectAction, revision: z.int() }),
 ])
 export type DeskAction = z.infer<typeof deskAction>
 export const desk = z.object({
   revision: z.int(),
+  ownerKey: id.optional(),
   bots: z.array(
     botProfile.extend({
       tid: id,
@@ -74,6 +95,8 @@ export const desk = z.object({
       reason: z.string(),
       activity: z.string(),
       pending: z.boolean(),
+      startedAt: z.number().optional(),
+      deliveryVersion: z.int().positive().optional(),
       tokens: z.number(),
     }),
   ),

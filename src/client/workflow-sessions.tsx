@@ -74,7 +74,7 @@ export function Sessions({ view, run, open, inspect }: Data & { inspect: (id: st
         return (
           <div className="sat-wf-entry" key={r.id}>
             <div className="sat-wf-row">
-              <AgentIcon agent={engine(r.provider)} />
+              <AgentIcon agent={r.engine ?? engine(r.provider)} />
               <div className="sat-wf-fill">
                 <Action className="sat-wf-name" title={'打开会话 · ' + r.title} onClick={() => open(r.id)}>
                   {r.title}
