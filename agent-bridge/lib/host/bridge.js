@@ -3757,7 +3757,7 @@ function claudeLive() {
 import { createHash as createHash5, randomUUID as randomUUID5 } from "node:crypto";
 import { lstat as lstat5, readlink, realpath as realpath5 } from "node:fs/promises";
 import { homedir as homedir6 } from "node:os";
-import { isAbsolute as isAbsolute5, join as join7 } from "node:path";
+import { basename as basename4, isAbsolute as isAbsolute5, join as join7 } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { Agent, WebSocket } from "undici";
 import { z as z16 } from "zod";
@@ -3796,6 +3796,23 @@ async function endpoint2() {
 }
 var Unsupported = class extends Error {
 };
+var NoTurns = class extends Error {
+  constructor(threadId) {
+    super();
+    this.threadId = threadId;
+  }
+  threadId;
+};
+function rpcError(error2) {
+  if (error2.code === -32601) return new Unsupported();
+  if (error2.code === -32600 && typeof error2.message === "string") {
+    const match = /^thread ([0-9a-f-]{36}) is not materialized yet; thread\/turns\/list is unavailable before first user message$/.exec(
+      error2.message
+    );
+    if (match) return new NoTurns(match[1]);
+  }
+  return unavailable();
+}
 async function connected(signal, run2) {
   signal.throwIfAborted();
   const { path, identity } = await endpoint2();
@@ -3822,7 +3839,7 @@ async function connected(signal, run2) {
       const packet = JSON.parse(data);
       if (!packet || packet.method) return;
       const task2 = pending2.get(packet.id);
-      if (packet.error) task2?.reject(packet.error.code === -32601 ? new Unsupported() : unavailable());
+      if (packet.error) task2?.reject(rpcError(packet.error));
       else task2?.resolve(packet.result);
     } catch {
       fail2();
@@ -3881,6 +3898,10 @@ var meta = z16.object({
     id: z16.uuid(),
     cwd: z16.string(),
     createdAt: z16.number(),
+    updatedAt: z16.number().optional(),
+    sessionId: z16.string().nullish(),
+    path: z16.string().nullish(),
+    preview: z16.string().nullish(),
     name: z16.string().nullish(),
     parentThreadId: z16.null().optional(),
     attachedToThreadId: z16.null().optional(),
@@ -3898,13 +3919,15 @@ async function readPeer(rpc, identity, id8) {
   if (!parsed.success) return;
   const t = parsed.data.thread;
   if (t.id !== id8 || !isAbsolute5(t.cwd)) return;
+  const fresh3 = t.status.type === "idle" && t.preview === "" && t.createdAt === t.updatedAt && t.sessionId === id8 && t.path && isAbsolute5(t.path) && basename4(t.path).endsWith("-" + id8 + ".jsonl");
+  const instance = fresh3 ? "fresh:" + hash([identity, id8, t.path, t.cwd, t.source].join(":")) : hash([identity, id8, t.createdAt].join(":"));
   const waiting = t.status.activeFlags?.some(
     (flag) => flag === "waitingOnApproval" || flag === "waitingOnUserInput"
   );
   return {
     id: id8,
     cwd: t.cwd,
-    instance: hash([identity, id8, t.createdAt].join(":")),
+    instance,
     name: t.name?.trim().slice(0, 120) || "Codex",
     status: t.status.type === "idle" ? "idle" : waiting ? "waiting" : "busy"
   };
@@ -3934,11 +3957,16 @@ var rejected2 = {
   phase: "rejected",
   text: "Codex \u539F\u4F1A\u8BDD\u5DF2\u4E0D\u53EF\u7528\uFF0C\u6D88\u606F\u672A\u53D1\u51FA\u3002\u8BF7\u91CD\u65B0\u9009\u62E9\u6D3B\u8DC3\u4F1A\u8BDD\u3002"
 };
-async function headers(rpc, threadId, limit) {
-  return turns.parse(await rpc("thread/turns/list", { threadId, itemsView: "notLoaded", limit })).data;
+async function headers(rpc, threadId, limit, fresh3) {
+  try {
+    return turns.parse(await rpc("thread/turns/list", { threadId, itemsView: "notLoaded", limit })).data;
+  } catch (err) {
+    if (fresh3 && err instanceof NoTurns && err.threadId === threadId) return [];
+    throw err;
+  }
 }
-async function reply(rpc, threadId, anchor2, clientId, question) {
-  const list = await headers(rpc, threadId, 16);
+async function reply(rpc, threadId, anchor2, clientId, question, fresh3) {
+  const list = await headers(rpc, threadId, 16, fresh3);
   const count = anchor2 ? list.findIndex((t) => t.id === anchor2) : list.length;
   if (count < 0) return unknown3;
   const completed = new Set(
@@ -3988,7 +4016,9 @@ function codexLive() {
         return await connected(signal, async (rpc, identity) => {
           const threadId = peer.id;
           if (!(await loaded(rpc)).has(threadId)) return rejected2;
-          const anchor2 = (await headers(rpc, threadId, 1))[0]?.id;
+          const fresh3 = peer.instance.startsWith("fresh:");
+          const anchor2 = (await headers(rpc, threadId, 1, fresh3))[0]?.id;
+          if (fresh3 && anchor2 !== void 0) return rejected2;
           const current = await readPeer(rpc, identity, threadId);
           if (!current || current.instance !== peer.instance || current.cwd !== peer.cwd) return rejected2;
           const clientUserMessageId = randomUUID5();
@@ -4008,7 +4038,7 @@ function codexLive() {
           progress(current.status === "idle" ? "sent" : current.status === "waiting" ? "waiting" : "queued");
           for (let i = 0; ; i++) {
             await delay(Math.min(250 + i * 200, 1500), void 0, { signal });
-            const result2 = await reply(rpc, threadId, anchor2, clientUserMessageId, text6);
+            const result2 = await reply(rpc, threadId, anchor2, clientUserMessageId, text6, fresh3);
             if (result2) return result2;
           }
         });
