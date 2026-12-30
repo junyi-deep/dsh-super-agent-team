@@ -5,11 +5,11 @@ import type {
   TypertRemoteInfo,
   TypertRemoteMethod,
 } from '@deepseek-ai/dsh-typert-protocol'
-import type { AcpAccountUsageView, AcpActivityFilterView, AcpActivityJournalFrame, AcpActivityPageView, AcpActivitySnapshotView, AcpActivityView, AcpActivityWindowPageView, AcpActivityWindowRequest, AcpActivityWindowsRequest, AcpActivityWindowsView, AcpAgentSessionFrame, AcpAgentSessionOptionWrite, AcpAgentSessionSnapshotView, AcpApprovalChildView, AcpAuditTimelinePage, AcpAuditTimelineRequest, AcpBackendState, AcpBoundSessionsView, AcpCreatedAgentSession, AcpHandoffCommand, AcpHandoffTarget, AcpHandoffView, AcpHealthRequest, AcpHealthView, AcpOwnedRoutesView, AcpProjectedSubagentsView, AcpRecoveryFrame, AcpRecoveryView, AcpReviewHistoryResponse, AcpSessionControlsTarget, AcpStorageView, AcpTeamInteractionView, AcpTeamMemberModelsView, AcpTeamMemberView, DelegationInteraction } from '@zaimokuza/dsh-acp-adapter/client'
+import type { AcpAccountUsageView, AcpActivityFilterView, AcpActivityJournalFrame, AcpActivityPageView, AcpActivitySnapshotView, AcpActivityView, AcpActivityWindowPageView, AcpActivityWindowRequest, AcpActivityWindowsRequest, AcpActivityWindowsView, AcpAgentConfig, AcpAgentSessionFrame, AcpAgentSessionOptionWrite, AcpAgentSessionSnapshotView, AcpApprovalChildView, AcpAuditTimelinePage, AcpAuditTimelineRequest, AcpBackendState, AcpBoundSessionsView, AcpCreatedAgentSession, AcpHandoffCommand, AcpHandoffTarget, AcpHandoffView, AcpHealthRequest, AcpHealthView, AcpOwnedRoutesView, AcpProjectedSubagentsView, AcpRecoveryFrame, AcpRecoveryView, AcpReviewHistoryResponse, AcpSessionControlsTarget, AcpStorageView, AcpTeamInteractionView, AcpTeamMemberModelsView, AcpTeamMemberView, DelegationInteraction } from '@zaimokuza/dsh-acp-adapter/client'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertRemoteNamespace$647368416370 {
-    accountUsage: (agentId: string, refresh?: boolean, peek?: boolean, automatic?: boolean) => Promise<RemoteResult<AcpAccountUsageView>>
+    accountUsage: (agentId: string, refresh?: boolean, peek?: boolean, automatic?: boolean, expected?: number) => Promise<RemoteResult<AcpAccountUsageView>>
     activityCurrentPage: (sessionId: string, request: AcpActivityWindowRequest, signal?: AbortSignal) => Promise<RemoteResult<AcpActivityWindowPageView>>
     activityCurrentWindows: (sessionId: string, request: AcpActivityWindowsRequest, signal?: AbortSignal) => Promise<RemoteResult<AcpActivityWindowsView>>
     activityDetail: (sessionId: string, request: { readonly activityId: string; readonly revisionSeq: number; readonly ownerDshSessionId: string; }, signal?: AbortSignal) => Promise<RemoteResult<AcpActivityView>>
@@ -23,6 +23,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     backendOf: (sessionId: string) => Promise<RemoteResult<AcpBackendState>>
     boundSessions: (agentId: string) => Promise<RemoteResult<AcpBoundSessionsView>>
     clearAgentPreselection: (target: AcpSessionControlsTarget, signal?: AbortSignal) => Promise<RemoteResult<void>>
+    confirmUnsentModel: (sessionId: string, failureSeq: number, signal?: AbortSignal) => Promise<RemoteResult<void>>
     createdAgentSessions: (source: string) => Promise<RemoteResult<readonly AcpCreatedAgentSession[]>>
     handoff: (sessionId: string, command: AcpHandoffCommand) => Promise<RemoteResult<AcpHandoffView | null>>
     health: (request?: AcpHealthRequest) => Promise<RemoteResult<AcpHealthView>>
@@ -35,8 +36,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     recoveryFollow: (sessionId: string, signal?: AbortSignal) => RemoteStreamHandle<AcpRecoveryFrame, never>
     recoverySnapshot: (sessionId: string, includeWaitStage?: boolean) => Promise<RemoteResult<AcpRecoveryView>>
     registerNativeFork: (sessionId: string, sourceSessionId: string, atSeq: number) => Promise<RemoteResult<void>>
+    renameAgent: (sourceId: string, targetId: string, expectedRevision: number, profile: AcpAgentConfig, remove: readonly string[]) => Promise<RemoteResult<void>>
     restoreHandoffSource: (id: string, source: AcpHandoffTarget, target: AcpHandoffTarget) => Promise<RemoteResult<void>>
-    retryModelSwitchInput: (sessionId: string, failureSeq: number, signal?: AbortSignal) => Promise<RemoteResult<void>>
+    retryModelSwitchInput: (sessionId: string, failureSeq: number | { failureSeq: number; provider: string; model: string; }, signal?: AbortSignal) => Promise<RemoteResult<void>>
     retryOriginal: (sessionId: string) => Promise<RemoteResult<AcpRecoveryView>>
     scheduleStorageCompaction: (enabled: boolean) => Promise<RemoteResult<AcpStorageView>>
     selectBlankSessionModel: (id: string, target: AcpHandoffTarget) => Promise<RemoteResult<void>>
@@ -50,7 +52,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     teamMembers: (lead: string) => Promise<RemoteResult<readonly AcpTeamMemberView[]>>
   }
   interface TypertRemoteMap {
-    'dshAcp/accountUsage': (agentId: string, refresh?: boolean, peek?: boolean, automatic?: boolean) => Promise<RemoteResult<AcpAccountUsageView>>
+    'dshAcp/accountUsage': (agentId: string, refresh?: boolean, peek?: boolean, automatic?: boolean, expected?: number) => Promise<RemoteResult<AcpAccountUsageView>>
     'dshAcp/activityCurrentPage': (sessionId: string, request: AcpActivityWindowRequest, signal?: AbortSignal) => Promise<RemoteResult<AcpActivityWindowPageView>>
     'dshAcp/activityCurrentWindows': (sessionId: string, request: AcpActivityWindowsRequest, signal?: AbortSignal) => Promise<RemoteResult<AcpActivityWindowsView>>
     'dshAcp/activityDetail': (sessionId: string, request: { readonly activityId: string; readonly revisionSeq: number; readonly ownerDshSessionId: string; }, signal?: AbortSignal) => Promise<RemoteResult<AcpActivityView>>
@@ -64,6 +66,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'dshAcp/backendOf': (sessionId: string) => Promise<RemoteResult<AcpBackendState>>
     'dshAcp/boundSessions': (agentId: string) => Promise<RemoteResult<AcpBoundSessionsView>>
     'dshAcp/clearAgentPreselection': (target: AcpSessionControlsTarget, signal?: AbortSignal) => Promise<RemoteResult<void>>
+    'dshAcp/confirmUnsentModel': (sessionId: string, failureSeq: number, signal?: AbortSignal) => Promise<RemoteResult<void>>
     'dshAcp/createdAgentSessions': (source: string) => Promise<RemoteResult<readonly AcpCreatedAgentSession[]>>
     'dshAcp/handoff': (sessionId: string, command: AcpHandoffCommand) => Promise<RemoteResult<AcpHandoffView | null>>
     'dshAcp/health': (request?: AcpHealthRequest) => Promise<RemoteResult<AcpHealthView>>
@@ -76,8 +79,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
     'dshAcp/recoveryFollow': (sessionId: string, signal?: AbortSignal) => RemoteStreamHandle<AcpRecoveryFrame, never>
     'dshAcp/recoverySnapshot': (sessionId: string, includeWaitStage?: boolean) => Promise<RemoteResult<AcpRecoveryView>>
     'dshAcp/registerNativeFork': (sessionId: string, sourceSessionId: string, atSeq: number) => Promise<RemoteResult<void>>
+    'dshAcp/renameAgent': (sourceId: string, targetId: string, expectedRevision: number, profile: AcpAgentConfig, remove: readonly string[]) => Promise<RemoteResult<void>>
     'dshAcp/restoreHandoffSource': (id: string, source: AcpHandoffTarget, target: AcpHandoffTarget) => Promise<RemoteResult<void>>
-    'dshAcp/retryModelSwitchInput': (sessionId: string, failureSeq: number, signal?: AbortSignal) => Promise<RemoteResult<void>>
+    'dshAcp/retryModelSwitchInput': (sessionId: string, failureSeq: number | { failureSeq: number; provider: string; model: string; }, signal?: AbortSignal) => Promise<RemoteResult<void>>
     'dshAcp/retryOriginal': (sessionId: string) => Promise<RemoteResult<AcpRecoveryView>>
     'dshAcp/scheduleStorageCompaction': (enabled: boolean) => Promise<RemoteResult<AcpStorageView>>
     'dshAcp/selectBlankSessionModel': (id: string, target: AcpHandoffTarget) => Promise<RemoteResult<void>>
@@ -96,7 +100,7 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
 }
 
 export declare const TYPERT_REMOTE: TypertRemoteInfo<{
-  readonly 'dshAcp/accountUsage': TypertRemoteMethod<{ readonly 'agentId': string; readonly 'refresh'?: boolean; readonly 'peek'?: boolean; readonly 'automatic'?: boolean }, AcpAccountUsageView>
+  readonly 'dshAcp/accountUsage': TypertRemoteMethod<{ readonly 'agentId': string; readonly 'refresh'?: boolean; readonly 'peek'?: boolean; readonly 'automatic'?: boolean; readonly 'expected'?: number }, AcpAccountUsageView>
   readonly 'dshAcp/activityCurrentPage': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'request': AcpActivityWindowRequest }, AcpActivityWindowPageView>
   readonly 'dshAcp/activityCurrentWindows': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'request': AcpActivityWindowsRequest }, AcpActivityWindowsView>
   readonly 'dshAcp/activityDetail': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'request': { readonly activityId: string; readonly revisionSeq: number; readonly ownerDshSessionId: string; } }, AcpActivityView>
@@ -110,6 +114,7 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'dshAcp/backendOf': TypertRemoteMethod<{ readonly 'sessionId': string }, AcpBackendState>
   readonly 'dshAcp/boundSessions': TypertRemoteMethod<{ readonly 'agentId': string }, AcpBoundSessionsView>
   readonly 'dshAcp/clearAgentPreselection': TypertRemoteMethod<{ readonly 'target': AcpSessionControlsTarget }, void>
+  readonly 'dshAcp/confirmUnsentModel': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'failureSeq': number }, void>
   readonly 'dshAcp/createdAgentSessions': TypertRemoteMethod<{ readonly 'source': string }, readonly AcpCreatedAgentSession[]>
   readonly 'dshAcp/handoff': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'command': AcpHandoffCommand }, AcpHandoffView | null>
   readonly 'dshAcp/health': TypertRemoteMethod<{ readonly 'request'?: AcpHealthRequest }, AcpHealthView>
@@ -122,8 +127,9 @@ export declare const TYPERT_REMOTE: TypertRemoteInfo<{
   readonly 'dshAcp/recoveryFollow': TypertRemoteMethod<{ readonly 'sessionId': string }, AcpRecoveryFrame, 'stream'>
   readonly 'dshAcp/recoverySnapshot': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'includeWaitStage'?: boolean }, AcpRecoveryView>
   readonly 'dshAcp/registerNativeFork': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'sourceSessionId': string; readonly 'atSeq': number }, void>
+  readonly 'dshAcp/renameAgent': TypertRemoteMethod<{ readonly 'sourceId': string; readonly 'targetId': string; readonly 'expectedRevision': number; readonly 'profile': AcpAgentConfig; readonly 'remove': readonly string[] }, void>
   readonly 'dshAcp/restoreHandoffSource': TypertRemoteMethod<{ readonly 'id': string; readonly 'source': AcpHandoffTarget; readonly 'target': AcpHandoffTarget }, void>
-  readonly 'dshAcp/retryModelSwitchInput': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'failureSeq': number }, void>
+  readonly 'dshAcp/retryModelSwitchInput': TypertRemoteMethod<{ readonly 'sessionId': string; readonly 'failureSeq': number | { failureSeq: number; provider: string; model: string; } }, void>
   readonly 'dshAcp/retryOriginal': TypertRemoteMethod<{ readonly 'sessionId': string }, AcpRecoveryView>
   readonly 'dshAcp/scheduleStorageCompaction': TypertRemoteMethod<{ readonly 'enabled': boolean }, AcpStorageView>
   readonly 'dshAcp/selectBlankSessionModel': TypertRemoteMethod<{ readonly 'id': string; readonly 'target': AcpHandoffTarget }, void>

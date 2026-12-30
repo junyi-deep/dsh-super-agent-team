@@ -50,7 +50,9 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { observedLength, readObservedEvents } from "../composition/observation-events.js";
 import { selectSessionModel } from "../composition/session-model-selection.js";
+import { createHash } from 'node:crypto';
 import { LlmError, ReasoningEffortId } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol';
@@ -58,16 +60,71 @@ import { sameTransferLocation } from "../../contract/handoff.js";
 export function handoffWorkspaces(ctx) {
     return ctx.get('workspaceRegistry', false);
 }
-/** The active project defines placement for a new chat; execution follows its current directory. */
-export function transferLocation(ctx, session, mode) {
+/** Sessions follow their recorded environment across regroupings. A new chat would
+ * follow the destination workspace instead. Never silently cross that boundary. */
+export function transferPlacement(ctx, id, execution, followedEnvironmentId) {
     const registry = handoffWorkspaces(ctx);
-    if (!registry || registry.archivedSessionIds.includes(session.id))
+    if (!registry || registry.archivedSessionIds.includes(id))
         return undefined;
-    const workspace = registry.list().find((row) => row.sessionIds.includes(session.id));
-    const cwd = (mode === 'placement' ? workspace?.path : undefined) ??
-        ctx.get('workingDirectory', false)?.get(session) ??
-        session.header.cwd;
-    return cwd ? { workspaceId: workspace?.id ?? null, cwd } : undefined;
+    const workspace = registry.resolveBySession(id);
+    // Deleting a workspace leaves its ID in the log but removes the environment.
+    // A detached chat that still follows a live environment is not ungrouped.
+    if (followedEnvironmentId !== undefined &&
+        followedEnvironmentId !== workspace?.defaultEnvironmentId &&
+        (workspace || registry.environments.get(followedEnvironmentId)))
+        return undefined;
+    if (!workspace)
+        return execution ? { workspaceId: null, cwd: execution } : undefined;
+    const environment = registry.environments.get(workspace.defaultEnvironmentId);
+    if (!environment)
+        return undefined;
+    const cwd = registry.environments.mainDirectory(workspace.defaultEnvironmentId);
+    // Old single-root records already bind the workspace and its main directory.
+    // Bind extra roots by value, without publishing directory lists in messages.
+    const environmentKey = environment.resources.length > 1
+        ? createHash('sha256')
+            .update(JSON.stringify([environment.id, ...environment.resources.map((r) => r.path)]))
+            .digest('hex')
+        : undefined;
+    return { workspaceId: workspace.id, cwd, ...(environmentKey && { environmentKey }) };
+}
+export function handoffPlacement(record) {
+    return {
+        workspaceId: record.workspaceId ?? null,
+        cwd: record.sourceCwd,
+        ...(record.environmentKey && { environmentKey: record.environmentKey }),
+    };
+}
+export function executionLocation(placement, cwd = placement.cwd) {
+    return cwd === placement.cwd ? placement : { ...placement, mainDirectory: placement.cwd, cwd };
+}
+/** The active project defines placement for a new chat. Execution follows its current directory. */
+export function transferLocation(ctx, session, mode) {
+    const execution = ctx.get('workingDirectory', false)?.get(session) ?? session.header.cwd;
+    const followed = ctx.get('acpSessionFacts', false)?.read(session).followedEnvironmentId;
+    const placement = transferPlacement(ctx, session.id, execution, followed);
+    if (!placement || mode === 'placement')
+        return placement;
+    return execution ? executionLocation(placement, execution) : undefined;
+}
+/** Recheck ownership before admitting a queued transfer and on every history
+ * page. A cold source need not be resumed to check its registry membership. */
+export function matchesTransferSource(ctx, sourceId, placement, execution, observed) {
+    const id = SessionId(sourceId);
+    const live = ctx.get('sessions', false)?.get(id);
+    if (live) {
+        if (live.header.origin === 'subagent')
+            return false;
+        return execution === undefined
+            ? sameTransferLocation(transferLocation(ctx, live, 'placement'), placement)
+            : sameTransferLocation(transferLocation(ctx, live, 'execution'), executionLocation(placement, execution));
+    }
+    if (observed && observed.cwd !== execution)
+        return false;
+    return sameTransferLocation(transferPlacement(ctx, id, execution ?? placement.cwd, observed?.environmentId), placement);
+}
+export function observedEnvironment(events) {
+    return events.findLast((event) => event.type === 'environment/change')?.data.id;
 }
 /** A cold session's immutable header can predate a durable change of directory. */
 export function observedWorkingDirectory(header, events) {
@@ -91,6 +148,13 @@ export function handoffSessions(ctx) {
     if (!sessions)
         throw new Error('Session storage is unavailable.');
     return sessions;
+}
+/** Storage reads can yield to a session replacement or another writer. Only
+ * mutate the same live owner and, until our own writes, the same log cut. */
+export function currentHandoffAgent(ctx, agent, cut) {
+    return (ctx.get('agents', false)?.get(agent.id) === agent &&
+        handoffSessions(ctx).get(agent.id) === agent.session &&
+        (!cut || (cut.header.id === agent.id && Number(agent.session.seq) === observedLength(cut))));
 }
 export async function mainAgent(ctx, sessionId) {
     const controller = ctx.get('sessionController', false);
@@ -155,16 +219,18 @@ export async function createHandoffDestination(ctx, sourceSessionId, target, req
     if (!controller || !workspaces || !ctx.get('sessionPersistence', false))
         throw new Error('Session storage is unavailable.');
     const source = await mainAgent(ctx, sourceSessionId);
-    const workspace = workspaces.list().find((row) => row.sessionIds.includes(source.id));
-    const cwd = workspace?.path ?? ctx.get('workingDirectory', false)?.get(source.session) ?? source.session.header.cwd;
+    const workspace = workspaces.resolveBySession(source.id);
+    const placement = transferLocation(ctx, source.session, 'placement');
     const preset = ctx.get('agentPresets', false)?.presetForSession(source.session);
-    if (!cwd || requestedId === sourceSessionId)
+    if (!placement || requestedId === sourceSessionId)
         throw changedSession();
+    const { cwd } = placement;
     const selected = await checkHandoffModel(ctx, target);
     const requested = SessionId(requestedId);
     const sessions = handoffSessions(ctx);
     const exists = sessions.get(requested) ?? (await ctx.get('sessionPersistence', false).stat(requested));
-    if (!exists && options.existingOnly)
+    if ((!exists && options.existingOnly) ||
+        !sameTransferLocation(transferLocation(ctx, source.session, 'placement'), placement))
         throw changedSession();
     authorize();
     if (!exists)
@@ -182,47 +248,47 @@ export async function createHandoffDestination(ctx, sourceSessionId, target, req
         const env_1 = { stack: [], error: void 0, hasError: false };
         try {
             const observed = __addDisposableResource(env_1, await observeHandoffSession(ctx, id, signal), false);
-            const currentWorkspace = workspaces.list().find((row) => row.sessionIds.includes(source.id));
-            const targetWorkspace = workspaces.list().find((row) => row.sessionIds.includes(id));
-            if (currentWorkspace?.id !== workspace?.id ||
-                (targetWorkspace !== undefined && targetWorkspace.id !== workspace?.id) ||
+            const events = await readObservedEvents(observed);
+            if (!currentHandoffAgent(ctx, agent, observed) ||
+                !sameTransferLocation(transferLocation(ctx, source.session, 'placement'), placement) ||
+                !sameTransferLocation(transferLocation(ctx, agent.session, 'placement'), placement) ||
                 agent.session.header.cwd !== cwd ||
                 agent.session.header.isSeeded ||
                 agent.session.header.origin === 'subagent' ||
                 (preset && ctx.get('agentPresets', false)?.presetForSession(agent.session) !== preset) ||
                 !handoffInboxReady(agent, options.destinationWorktree !== undefined) ||
                 agent.session.requestHeader() ||
-                observed.events.some((event) => event.type === 'turn/start'))
+                events.some((event) => event.type === 'turn/start'))
                 throw changedSession();
             signal.throwIfAborted();
             authorize(id);
-            if (workspace && !workspace.sessionIds.includes(id))
-                await workspace.attachSession(id);
-            signal.throwIfAborted();
-            authorize(id);
-            const placement = { workspaceId: workspace?.id ?? null, cwd };
-            const execution = { ...placement, cwd: options.destinationWorktree ?? cwd };
+            // sessionController.create owns attachment. Never reattach a detached destination on retry.
+            const execution = executionLocation(placement, options.destinationWorktree);
             const current = transferLocation(ctx, agent.session, 'execution');
             if (options.destinationWorktree && !sameTransferLocation(current, execution)) {
-                // DSH requires immutable header.cwd to match the named project. Only move its new, untouched
+                // A new chat starts at the current main directory. Only move an untouched
                 // destination. A retry may already have committed the move or the user may have taken over.
-                const previouslyMoved = agent.session
-                    .snapshotEvents()
-                    .some((event) => event.type === 'workspace-root/change' && event.data.cwd !== cwd);
+                const previouslyMoved = events.some((event) => event.type === 'workspace-root/change' && event.data.cwd !== cwd);
                 if (!sameTransferLocation(current, placement) || previouslyMoved)
                     throw new HandoffWorktreeChanged('The destination has moved since its creation.');
                 const directories = ctx.get('workingDirectory', false);
                 if (!directories || !handoffInboxReady(agent) || sessions.get(id) !== agent.session)
                     throw changedSession();
                 await directories.set(agent, options.destinationWorktree, signal);
+                signal.throwIfAborted();
                 authorize(id);
             }
             if (!sameTransferLocation(transferLocation(ctx, agent.session, 'execution'), execution) ||
                 !handoffInboxReady(agent, options.destinationWorktree !== undefined) ||
-                sessions.get(id) !== agent.session)
+                !currentHandoffAgent(ctx, agent))
                 throw changedSession();
             selectSessionModel(agent, selected);
             await sessions.flush(agent.session);
+            signal.throwIfAborted();
+            authorize(id);
+            if (!currentHandoffAgent(ctx, agent) ||
+                !sameTransferLocation(transferLocation(ctx, agent.session, 'execution'), execution))
+                throw changedSession();
         }
         catch (e_1) {
             env_1.error = e_1;

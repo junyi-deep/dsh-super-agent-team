@@ -42,10 +42,13 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
-import { RUN_CODE_NAME, TOOL_ABORTED_BEFORE_DISPATCH, ToolBatchExecutionError, ToolRegistryUnavailableError, } from '@deepseek-ai/dsh-tools';
+import { TOOL_ABORTED_BEFORE_DISPATCH, ToolBatchExecutionError, ToolRegistryUnavailableError, } from '@deepseek-ai/dsh-tools';
 import { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline';
 import { currentTool } from "./current-tool.js";
-import { dshPatchSyntaxError, hasDynamicToolHost } from "./native-file-routing.js";
+import { revisitForgePanel } from "./forge-panel.js";
+import { nativeToolProvider } from "./native-tool-provider.js";
+import { acpWorktreeUnsupported } from "../../contract/fork-messages.js";
+import { inspectDshPatch, hasDynamicToolHost, registersFileTool, } from "./native-file-routing.js";
 import { nativeFileToolNames } from "../../contract/delegation.js";
 import { ToolDirectoryOwner } from "./tool-directory-owner.js";
 import { Server } from '@modelcontextprotocol/server';
@@ -53,16 +56,20 @@ import { NodeStreamableHTTPServerTransport } from '@modelcontextprotocol/node';
 import { AcpHostSettlementError } from "../../runtime/session/mcp-lease.js";
 import { bridgeToolIdentity } from "./bridge-tool-identity.js";
 import { withDshTeamPermissionPresentation } from "../../domain/policy/permissions.js";
-import { isAntigravityInteractionCall, antigravityPresentationTool, antigravityToolIdentity, } from "../../agents/antigravity.js";
+import { isAntigravityInteractionCall, antigravityCompatibility, antigravityPresentationTool, antigravityToolIdentity, } from "../../agents/antigravity.js";
 import { codeBuddyConflictsWithTool, codeBuddyDeferredInput, exactCodeBuddyDeferredArguments, } from "../../agents/codebuddy.js";
 import { codexConflictsWithTool, exactCodexMcpArguments } from "../../agents/codex.js";
-import { appendPluginRecord } from '@deepseek-ai/dsh-session-store';
+import { plainToolRecord } from "../../agents/mcp-tool.js";
+import { SessionLogOffset } from '@deepseek-ai/dsh-session';
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store';
 import { toolFilesRecord } from "../../contract/tool-files.js";
 import { confirmedToolFiles } from "./tool-files.js";
-import { hostProgramCalls, ProgramCallReceipts } from "./program-call-receipts.js";
+import { FileDiffReceipts, hostFileDiff } from "./file-diff-receipts.js";
+import { hostProgramCalls, isProgramTool, ProgramCallReceipts } from "./program-call-receipts.js";
 import { toolContent } from "./tool-content.js";
 import { generatedContextBlock } from "../../runtime/text-block-boundary.js";
 import { ToolExecutionScheduler } from "./tool-execution-scheduler.js";
+import { withFileObservations } from "./file-observations.js";
 import { waitWithin } from "../../runtime/process/timeout.js";
 import { performance } from 'node:perf_hooks';
 import { normalizeAntigravityPresentation, resolveAntigravityNativeTool } from "./antigravity.js";
@@ -248,39 +255,47 @@ function digest(value) {
     const json = canonicalJson(value);
     return json === undefined ? undefined : createHash('sha256').update(json, 'utf8').digest('hex');
 }
-/** Capture immutable continuity evidence only when an inject failure needs retention. */
-function feedbackContinuityOf(sessionValue, eventCount) {
-    if (eventCount === undefined || typeof sessionValue !== 'object' || sessionValue === null)
+/** readEvents fixes its end when the read starts. A gap can never prove non-delivery. */
+async function feedbackRange(session, from, end) {
+    if (from === undefined || !Number.isSafeInteger(end) || end < from)
         return undefined;
     try {
-        const session = sessionValue;
+        const events = await session.readEvents(from, end);
+        if (!Array.isArray(events) || events.length !== end - from)
+            return undefined;
+        for (let i = 0; i < events.length; i++) {
+            if (events[i]?.seq !== from + i)
+                return undefined;
+        }
+        return events;
+    }
+    catch {
+        return undefined;
+    }
+}
+/** Capture immutable continuity evidence only when an inject failure needs retention. */
+async function feedbackContinuityOf(session, eventCount) {
+    if (eventCount === undefined)
+        return undefined;
+    try {
         if (typeof session.id !== 'string' ||
             session.id.length === 0 ||
             session.header?.id !== session.id ||
-            typeof session.seq !== 'number' ||
             !Number.isSafeInteger(session.seq) ||
-            session.seq < eventCount ||
-            typeof session.snapshotEvents !== 'function')
+            session.seq < eventCount)
             return undefined;
         const headerDigest = digest(session.header);
         if (headerDigest === undefined)
             return undefined;
-        const prefix = session.snapshotEvents.call(sessionValue, 0, eventCount);
-        if (!Array.isArray(prefix) || prefix.length !== eventCount)
+        const prefix = await feedbackRange(session, SessionLogOffset(0), eventCount);
+        if (!prefix)
             return undefined;
-        for (let index = 0; index < prefix.length; index++) {
-            const event = prefix[index];
-            if (typeof event !== 'object' || event === null || !('seq' in event) || event.seq !== index)
-                return undefined;
-        }
         let lastUserMessage;
         for (const event of prefix) {
-            if (typeof event !== 'object' || event === null || !('type' in event) || event.type !== 'user/message')
+            if (event.type !== 'user/message')
                 continue;
-            if (!('data' in event) || typeof event.data !== 'object' || event.data === null || !('id' in event.data))
-                return undefined;
             const id = event.data.id;
-            if (typeof id !== 'string' || id.length === 0 || !('seq' in event) || !Number.isSafeInteger(event.seq))
+            if (typeof id !== 'string' || id.length === 0)
                 return undefined;
             lastUserMessage = { id, seq: event.seq };
         }
@@ -301,10 +316,10 @@ function feedbackContinuityOf(sessionValue, eventCount) {
         return undefined;
     }
 }
-function matchesFeedbackContinuity(session, expected) {
+async function matchesFeedbackContinuity(session, expected) {
     if (expected === undefined)
         return false;
-    const actual = feedbackContinuityOf(session, expected.eventCount);
+    const actual = await feedbackContinuityOf(session, expected.eventCount);
     return (actual !== undefined &&
         actual.sessionId === expected.sessionId &&
         actual.eventCount === expected.eventCount &&
@@ -346,32 +361,14 @@ function feedbackBoundary(agent, context) {
     }
     return { existingAccepted: false };
 }
-function observeFeedbackAcceptance(agent, context, boundary) {
-    const key = feedbackMessageKey(context);
-    if (key === undefined)
-        return 'unknown';
-    if (inboxContainsFeedback(agent, key) === true)
+/** Decide synchronously at the point of delivery, after checking ownership again. */
+function observeFeedbackAcceptance(agent, key, end, delta) {
+    const queued = inboxContainsFeedback(agent, key);
+    if (queued || delta?.some((event) => eventContainsFeedback(event, key)))
         return 'accepted';
-    if (boundary.eventCount === undefined)
+    if (queued === undefined || !delta || agent.session.seq !== end)
         return 'unknown';
-    try {
-        const session = agent.session;
-        const currentSeq = session.seq;
-        if (typeof currentSeq !== 'number' ||
-            !Number.isSafeInteger(currentSeq) ||
-            currentSeq < boundary.eventCount ||
-            session.snapshotEvents === undefined)
-            return 'unknown';
-        const delta = session.snapshotEvents.call(agent.session, boundary.eventCount, currentSeq);
-        if (!Array.isArray(delta) || delta.length !== currentSeq - boundary.eventCount)
-            return 'unknown';
-        if (delta.some((event) => eventContainsFeedback(event, key)))
-            return 'accepted';
-        return 'missing';
-    }
-    catch {
-        return 'unknown';
-    }
+    return 'missing';
 }
 const TOOL_FAILURE_DETAIL_MAX = 1_000;
 /** Report a batch failure by its cause; the wrapper message alone cannot be diagnosed. */
@@ -419,7 +416,13 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
         ...(readNativeFileTools && {
             isRoutedToAgent: (definition) => {
                 const name = nativeFileToolNames.find((candidate) => candidate === definition.name);
-                return (name !== undefined && readNativeFileTools()?.includes(name) === true && bridge.readRoutes([name]).has(name));
+                if (name === undefined)
+                    return false;
+                const selected = readNativeFileTools();
+                if (!selected?.includes(name))
+                    return false;
+                // A reader's route depends on which writers are actually delegated.
+                return bridge.readRoutes(selected).routed.has(name);
             },
         }),
         ...(readAdmission === undefined ? {} : { readAdmission }),
@@ -449,64 +452,152 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
     let previousArgsByTool = liveDiagnosticTraceEnabled()
         ? new Map()
         : undefined;
-    const pendingFeedbackKey = (context) => {
-        const key = feedbackMessageKey(context);
-        return key === undefined ? `local-feedback-${++feedbackIdentity}` : key;
-    };
-    const rememberPendingFeedback = (context, scope, boundary) => {
-        const key = pendingFeedbackKey(context);
-        if (!pendingFeedback.has(key))
-            pendingFeedback.set(key, {
-                context,
-                scope,
-                key,
-                boundary,
-                baselineSession: agent.session,
-                continuity: feedbackContinuityOf(agent.session, boundary.eventCount),
-            });
-        scope.feedbackCommitFailed = true;
-        scope.accepting = false;
-    };
-    const injectFeedback = (context, scope) => {
-        const firstBoundary = feedbackBoundary(agent, context);
-        if (firstBoundary.existingAccepted)
+    const serviceContext = ctx[Context.root] ?? ctx;
+    // A Host without a Session store may rely on the Agent registry alone.
+    // Withdrawing an existing store must not silently weaken that check.
+    const requireSessionOwner = serviceContext.get('sessions', false) !== undefined;
+    const currentFeedbackAgent = () => {
+        const registry = serviceContext.get('agents', false) ?? (ctx[Context.root] === undefined ? agents : undefined);
+        const target = registry?.get(sessionId);
+        const sessions = serviceContext.get('sessions', false);
+        if (target?.id !== sessionId)
             return;
+        if (sessions ? sessions.get(sessionId) !== target.session : requireSessionOwner)
+            return;
+        return target;
+    };
+    const updateFeedbackScope = (scope) => {
+        const unsettled = [...pendingFeedback.values()].some((entry) => entry.scope === scope);
+        if (!unsettled &&
+            !scope.batchFailed &&
+            promptExecution === scope &&
+            !scope.remoteOutcomeKnown &&
+            !scope.externallyAborted)
+            scope.accepting = true;
+        if (scope.calls.size === 0 && !unsettled && !scope.batchFailed)
+            drainingPrompts.delete(scope);
+    };
+    // Initial recovery and later flushes share the same proof and a single retry.
+    // A different owner may receive retained feedback only on an explicit flush.
+    const recoverFeedback = async (pending, initial) => {
+        const { key, context, boundary, baselineSession } = pending;
         try {
-            agent.inject(context);
-            return;
-        }
-        catch {
-            const afterFirst = observeFeedbackAcceptance(agent, context, firstBoundary);
-            if (afterFirst === 'accepted')
+            const target = currentFeedbackAgent();
+            if (!target || feedbackMessageKey(context) !== key)
                 return;
-            if (afterFirst !== 'missing') {
-                rememberPendingFeedback(context, scope, firstBoundary);
+            const session = target.session;
+            if (initial && (target !== agent || session !== baselineSession))
                 return;
+            const current = () => pendingFeedback.get(key) === pending && currentFeedbackAgent() === target && target.session === session;
+            if (session !== baselineSession) {
+                pending.continuity ??= await feedbackContinuityOf(baselineSession, boundary.eventCount);
+                if (!(await matchesFeedbackContinuity(session, pending.continuity)) || !current())
+                    return;
+            }
+            for (let attempt = 0; attempt <= 1; attempt++) {
+                if (inboxContainsFeedback(target, key)) {
+                    pendingFeedback.delete(key);
+                    return;
+                }
+                const end = session.seq;
+                const delta = await feedbackRange(session, boundary.eventCount, end);
+                if (!current())
+                    return;
+                const acceptance = observeFeedbackAcceptance(target, key, end, delta);
+                if (acceptance === 'accepted') {
+                    pendingFeedback.delete(key);
+                    return;
+                }
+                if (acceptance !== 'missing' || attempt !== 0)
+                    return;
+                try {
+                    target.inject(context);
+                    if (current())
+                        pendingFeedback.delete(key);
+                    return;
+                }
+                catch {
+                    // An observer may have thrown after commit. Look again without reinjecting.
+                    if (!current())
+                        return;
+                }
             }
         }
-        const retryBoundary = feedbackBoundary(agent, context);
-        if (retryBoundary.existingAccepted)
-            return;
-        if (retryBoundary.eventCount === undefined) {
-            rememberPendingFeedback(context, scope, retryBoundary);
-            return;
-        }
-        try {
-            agent.inject(context);
-            return;
-        }
         catch {
-            if (observeFeedbackAcceptance(agent, context, retryBoundary) !== 'accepted')
-                rememberPendingFeedback(context, scope, firstBoundary);
+            // Registry withdrawal or unreadable Session state leaves delivery unconfirmed.
         }
+        finally {
+            if (initial && pendingFeedback.get(key) === pending)
+                pending.continuity = await feedbackContinuityOf(baselineSession, boundary.eventCount);
+        }
+    };
+    const retryFeedback = (pending, initial = false) => {
+        // Publish the promise before a provider can synchronously re-enter flush.
+        pending.recovery ??= Promise.resolve()
+            .then(() => recoverFeedback(pending, initial))
+            .finally(() => {
+            pending.recovery = undefined;
+            updateFeedbackScope(pending.scope);
+        });
+        return pending.recovery;
+    };
+    const injectFeedback = async (contexts, scope) => {
+        const baselineSession = agent.session;
+        let retained;
+        for (const context of contexts) {
+            const boundary = feedbackBoundary(agent, context);
+            if (boundary.existingAccepted)
+                continue;
+            const key = feedbackMessageKey(context) ?? `local-feedback-${++feedbackIdentity}`;
+            // A missing acknowledgement blocks the rest of this batch. Reuse its
+            // original log cut and let flush process the retained messages in order.
+            if (retained) {
+                if (!pendingFeedback.has(key))
+                    pendingFeedback.set(key, { ...retained, key, context, recovery: undefined });
+                continue;
+            }
+            const previous = pendingFeedback.get(key);
+            if (previous) {
+                await previous.recovery;
+                retained = pendingFeedback.get(key);
+                continue;
+            }
+            try {
+                // Recovery for a previous context may have yielded to a replacement Agent.
+                if (currentFeedbackAgent() === agent && agent.session === baselineSession) {
+                    agent.inject(context);
+                    continue;
+                }
+            }
+            catch {
+                // The observer may have failed before or after the native append.
+            }
+            const pending = {
+                key,
+                context,
+                scope,
+                boundary,
+                baselineSession,
+                continuity: undefined,
+                recovery: undefined,
+            };
+            pendingFeedback.set(key, pending);
+            scope.accepting = false;
+            await retryFeedback(pending, true);
+            retained = pendingFeedback.get(key);
+        }
+        // Pending feedback gates the whole prompt, but only this call's own
+        // receipt can turn its already-executed tool result into an error.
+        return retained === undefined;
     };
     const nonce = randomBytes(8).toString('hex');
     const serverName = wireProfile === 'devin' ? 'dsh' : `dshteam_${nonce}`;
+    const fileDiffReceipts = new FileDiffReceipts(serverName);
     const path = `/${randomBytes(32).toString('hex')}`;
     // The connection owns caller identity. Keep native tool names intact so
     // upstream prompts, descriptions and plugin instructions share one contract.
     const wire = teamMcpNames(serverName, definitions);
-    const scopedInstructions = bridgeInstructions(definitions) +
+    const scopedInstructions = bridgeInstructions(definitions, bridge.preferred.has('read')) +
         (bridge.routed.size === 0
             ? ''
             : ` For this workspace, the user selected Agent-native file operations for ${[...bridge.routed].sort().join(', ')}. Use an available native equivalent under its existing permissions. Respect explicit approval requirements and report unavailable operations.`);
@@ -612,7 +703,7 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 activeCalls.get(requestId)?.abort();
         });
         server.setRequestHandler('tools/list', async () => {
-            const tools = [...definitions]
+            const available = [...definitions]
                 .filter(([, definition]) => directory.isDefinitionLive(definition, false))
                 .map(([name]) => ({
                 name: wire.advertise(name),
@@ -622,13 +713,21 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                     type: 'object',
                 },
             }));
+            // Request direct discovery only after visibility filtering. Large catalogs
+            // remain available in full via the Agent's on-demand discovery.
+            const schemaBytes = wireProfile === 'antigravity' ? Buffer.byteLength(JSON.stringify(available)) : undefined;
+            const eager = schemaBytes !== undefined && schemaBytes <= antigravityCompatibility.eagerCatalogBytes;
+            const tools = eager
+                ? available.map((tool) => ({ ...tool, _meta: { 'antigravity/alwaysLoad': true } }))
+                : available;
             if (liveDiagnosticTraceEnabled()) {
                 collectLiveDiagnostic(() => emitLiveDiagnostic({
                     type: 'mcp/tools/list',
                     sessionId: liveDiagnosticId('dsh-session', sessionId) ?? 'unavailable',
                     leaseId: diagnosticLeaseId ?? 'unavailable',
                     toolCount: tools.length,
-                    catalogBytes: Buffer.byteLength(JSON.stringify(tools)),
+                    catalogBytes: !eager && schemaBytes !== undefined ? schemaBytes : Buffer.byteLength(JSON.stringify(tools)),
+                    ...(schemaBytes !== undefined && { schemaBytes, eagerHintCount: eager ? tools.length : 0 }),
                 }));
             }
             return { tools };
@@ -868,14 +967,15 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                             onDispatchAbort();
                     }
                     // Only the Host program scope can produce DSH PTC child events.
-                    const programStart = definition.name === RUN_CODE_NAME && callAdmission ? agent.session.seq : undefined;
+                    const programTool = isProgramTool(definition.name) ? definition.name : undefined;
+                    const programStart = programTool && callAdmission ? agent.session.seq : undefined;
                     let result;
                     let batch;
                     try {
                         const recordSpawn = definition.name === 'subagent' && callAdmission
                             ? reviewIntents?.spawnResult(agent.session, callAdmission.turn, agent.session.seq, args.prompt)
                             : undefined;
-                        batch = await agents.withInitiator(agent, () => tools.execute({
+                        batch = await withFileObservations(ctx, agent.session, hostCallId, definition.name, args, () => agents.withInitiator(agent, () => tools.execute({
                             calls: [
                                 {
                                     type: 'tool-call',
@@ -887,13 +987,16 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                             agent,
                             ...(callAdmission === undefined ? {} : { toolStep: callAdmission.toolStep }),
                             signal: bodySignal,
-                        }));
+                        })));
                         if (batch.results.length !== 1 || batch.results[0]?.callId !== hostCallId) {
                             throw new ToolBatchExecutionError(new Error('ACP_HOST_TOOL_RESULT_MISMATCH'), batch);
                         }
                         result = batch.results[0].result;
-                        if (!result.isError && !bodySignal.aborted && sameAdmission() && directory.isDefinitionLive(definition))
+                        if (!result.isError && !bodySignal.aborted && sameAdmission() && directory.isDefinitionLive(definition)) {
                             recordSpawn?.(result.meta);
+                            if (callAdmission && directory.prompt === executedPrompt)
+                                revisitForgePanel(ctx, agent, definition, args.command, result, bodySignal);
+                        }
                         if (toolErrorInfoCode(result.error) === TOOL_ABORTED_BEFORE_DISPATCH)
                             callRecord.abortedBeforeDispatch = true;
                         if (diagnosticEnabled && diagnosticBase !== undefined) {
@@ -929,11 +1032,10 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                             catch {
                                 // Logging cannot change the settlement of an accepted call.
                             }
-                            for (const context of error.partial.additionalContexts)
-                                injectFeedback(context, callPrompt);
                             callPrompt.batchFailed = true;
                             callPrompt.accepting = false;
                             callPrompt.queueAbort.abort(error);
+                            await injectFeedback(error.partial.additionalContexts, callPrompt);
                         }
                         if (diagnosticEnabled && diagnosticBase !== undefined) {
                             const errorKind = collectLiveDiagnostic(() => diagnosticErrorKind(error, trace));
@@ -951,9 +1053,7 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                         bodySignal.removeEventListener('abort', onDispatchAbort);
                     }
                     const additionalContexts = batch.additionalContexts;
-                    for (const context of additionalContexts)
-                        injectFeedback(context, callPrompt);
-                    if (callPrompt.feedbackCommitFailed)
+                    if (additionalContexts.length > 0 && !(await injectFeedback(additionalContexts, callPrompt)))
                         throw new AcpHostSettlementError('ACP_HOST_FEEDBACK_COMMIT_FAILED', {
                             remoteOutcomeKnown: callPrompt.remoteOutcomeKnown,
                         });
@@ -1058,6 +1158,7 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                     // model history. Send only an opaque receipt, and let the existing
                     // ACP display row own these children if the peer echoes the receipt.
                     const programEvents = programStart === undefined ? undefined : await agent.session.readEvents(programStart).catch(() => undefined);
+                    let fileMeta;
                     if (callAdmission &&
                         directory.prompt === executedPrompt &&
                         sameAdmission() &&
@@ -1073,15 +1174,24 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                                 confirmedToolFiles(callAdmission.turn, workspace, definition.name, result, hostCallId, programEvents);
                             if (files)
                                 appendPluginRecord(agent.session, toolFilesRecord, files);
+                            const name = definition.name;
+                            if (workspace &&
+                                files &&
+                                !executedPrompt.aborted &&
+                                result.isError === false &&
+                                (name === 'edit' || name === 'write') &&
+                                nativeToolProvider(ctx, agent, definition, '@deepseek-ai/dsh-tool-fs', (owner) => registersFileTool(owner, name)))
+                                fileMeta = fileDiffReceipts.issue(workspace, name, args, result.meta, content, result.value);
                         }
                         catch {
                             // A display failure must never invite a retry of a committed write.
                         }
                     }
-                    const programMeta = programEvents && directory.prompt === executedPrompt && sameAdmission()
-                        ? programCallReceipts.issue(hostCallId, programEvents)
+                    const programMeta = programTool && programEvents && directory.prompt === executedPrompt && sameAdmission()
+                        ? programCallReceipts.issue(programTool, hostCallId, programEvents)
                         : undefined;
-                    return { content, isError: result.isError, ...(programMeta && { _meta: programMeta }) };
+                    const responseMeta = programMeta ?? fileMeta;
+                    return { content, isError: result.isError, ...(responseMeta && { _meta: responseMeta }) };
                 }
                 finally {
                     releaseExecution?.();
@@ -1090,7 +1200,10 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
             callRecord.promise = call;
             calls.add(call);
             try {
-                return await call;
+                const reply = await call;
+                if (!directory.isLive(false) || !directory.isDefinitionLive(requestedTool, false))
+                    throw new Error('DSH tool access changed. Result withheld. The operation may have completed; do not retry automatically.');
+                return reply;
             }
             catch (error) {
                 if (liveDiagnosticTraceEnabled() && diagnosticHandlerBase !== undefined) {
@@ -1172,8 +1285,8 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 return true;
             if (readNativeFileTools === undefined)
                 return false;
-            const current = bridge.readRoutes();
-            return current.size !== bridge.routed.size || [...bridge.routed].some((name) => !current.has(name));
+            const current = bridge.readRoutes().preferred;
+            return current.size !== bridge.preferred.size || [...bridge.preferred].some((name) => !current.has(name));
         },
         instructions: `Current DSH tools connection: MCP server ${serverName}. ${toolDiscoveryInstructions(wireProfile)} ${scopedInstructions} Keep this address and caller identity within this session.${hasTeams ? ' Agent names resolve within the caller’s subagent tree.' : ''} To yield, give a brief progress update and end your response to receive pending DSH messages.`,
         servers,
@@ -1192,6 +1305,7 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
             adapterPromptOrdinal = promptOrdinal;
             presented.clear();
             programCallReceipts.clear();
+            fileDiffReceipts.clear();
             deferredWaitReceipts.clear();
             identifiedWaitCalls.clear();
             waitCallsWithOtherContent.clear();
@@ -1202,7 +1316,6 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 queueAbort: new AbortController(),
                 bodySignal: bodySignal ?? signal,
                 batchFailed: false,
-                feedbackCommitFailed: false,
                 accepting: true,
                 remoteOutcomeKnown: false,
                 externallyAborted: false,
@@ -1228,6 +1341,8 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
             onSuccessfulToolResult = undefined;
             adapterPromptOrdinal = undefined;
             presented.clear();
+            programCallReceipts.clear();
+            fileDiffReceipts.clear();
         },
         async drainPrompt() {
             const pending = [...drainingPrompts];
@@ -1254,62 +1369,13 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
         },
         async flushHostFeedback() {
             for (const [key, pending] of [...pendingFeedback]) {
-                // Adapter replacement can replace both Agent and Session objects. A
-                // replacement Session is eligible only when its immutable header and
-                // complete original event prefix match the retained baseline.
-                const serviceContext = ctx[Context.root] ?? ctx;
-                const currentAgents = serviceContext.get('agents', false) ?? (ctx[Context.root] === undefined ? agents : undefined);
-                const currentAgent = currentAgents?.get(sessionId);
-                const sessions = serviceContext.get('sessions', false);
-                const currentSession = sessions?.get(sessionId);
-                if (currentAgent === undefined ||
-                    currentAgent.id !== sessionId ||
-                    (sessions !== undefined && currentSession !== currentAgent.session))
-                    throw new AcpHostSettlementError('ACP_HOST_FEEDBACK_COMMIT_FAILED', {
-                        remoteOutcomeKnown: pending.scope.remoteOutcomeKnown,
-                    });
-                if (currentAgent.session !== pending.baselineSession) {
-                    pending.continuity ??= feedbackContinuityOf(pending.baselineSession, pending.boundary.eventCount);
-                    if (!matchesFeedbackContinuity(currentAgent.session, pending.continuity))
-                        throw new AcpHostSettlementError('ACP_HOST_FEEDBACK_COMMIT_FAILED', {
-                            remoteOutcomeKnown: pending.scope.remoteOutcomeKnown,
-                        });
-                }
-                const acceptance = observeFeedbackAcceptance(currentAgent, pending.context, pending.boundary);
-                if (acceptance === 'accepted') {
-                    pendingFeedback.delete(key);
+                if (pendingFeedback.get(key) !== pending)
                     continue;
-                }
-                if (acceptance !== 'missing')
+                await retryFeedback(pending);
+                if (pendingFeedback.has(key))
                     throw new AcpHostSettlementError('ACP_HOST_FEEDBACK_COMMIT_FAILED', {
                         remoteOutcomeKnown: pending.scope.remoteOutcomeKnown,
                     });
-                try {
-                    currentAgent.inject(pending.context);
-                    pendingFeedback.delete(key);
-                }
-                catch {
-                    if (observeFeedbackAcceptance(currentAgent, pending.context, pending.boundary) === 'accepted')
-                        pendingFeedback.delete(key);
-                    else
-                        throw new AcpHostSettlementError('ACP_HOST_FEEDBACK_COMMIT_FAILED', {
-                            remoteOutcomeKnown: pending.scope.remoteOutcomeKnown,
-                        });
-                }
-            }
-            const scopes = new Set(drainingPrompts);
-            if (promptExecution !== undefined)
-                scopes.add(promptExecution);
-            for (const scope of scopes) {
-                scope.feedbackCommitFailed = [...pendingFeedback.values()].some((entry) => entry.scope === scope);
-                if (!scope.feedbackCommitFailed &&
-                    !scope.batchFailed &&
-                    promptExecution === scope &&
-                    !scope.remoteOutcomeKnown &&
-                    !scope.externallyAborted)
-                    scope.accepting = true;
-                if (scope.calls.size === 0 && !scope.feedbackCommitFailed && !scope.batchFailed)
-                    drainingPrompts.delete(scope);
             }
         },
         hasPendingCalls() {
@@ -1327,24 +1393,51 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 return call;
             const identity = identityOf(call);
             const previousName = presented.get(call.toolCallId);
-            const reportedTool = identity.tool ?? previousName;
-            const program = (identity.source !== undefined &&
-                identity.tool === undefined &&
-                !(identity.source === 'name' && call.name === RUN_CODE_NAME)) ||
-                (reportedTool !== undefined && reportedTool !== RUN_CODE_NAME)
-                ? undefined
-                : programCallReceipts.claim(call.toolCallId, call.rawOutput);
-            if (program !== undefined) {
-                presented.set(call.toolCallId, RUN_CODE_NAME);
-                // The Host consumer reads this symbol after the presentation callback.
-                return Object.assign({ ...call, name: RUN_CODE_NAME, title: RUN_CODE_NAME }, { [hostProgramCalls]: program });
+            const reportedTool = identity.tool ?? (identity.source === 'name' ? call.name : undefined);
+            // A status-only update may echo a receipt. An explicit or previously
+            // resolved identity must agree with the Host program that issued it.
+            // The activity renderer also reads unmarked MCP envelopes. They may
+            // contradict a receipt, but must never establish permission identity.
+            const input = plainToolRecord(call.rawInput);
+            const displayed = typeof input?.tool === 'string' && plainToolRecord(input.arguments) ? input.tool : undefined;
+            const conflict = (displayed !== undefined &&
+                (input?.server !== serverName || (reportedTool !== undefined && displayed !== reportedTool))) ||
+                (identity.source !== undefined && !reportedTool) ||
+                (previousName !== undefined && reportedTool !== undefined && reportedTool !== previousName);
+            if ('sessionUpdate' in call) {
+                const file = fileDiffReceipts.claim(call.toolCallId, call.rawOutput, conflict ? null : (reportedTool ?? displayed ?? previousName), (name) => {
+                    const definition = definitions.get(name);
+                    return (!!definition &&
+                        !!directory.prompt &&
+                        !directory.prompt.aborted &&
+                        directory.isLive() &&
+                        directory.isDefinitionLive(definition));
+                });
+                if (file !== undefined)
+                    call = Object.assign({ ...call }, { [hostFileDiff]: file });
+            }
+            const receipt = programCallReceipts.claim(call.toolCallId, call.rawOutput, conflict ? null : (reportedTool ?? displayed ?? previousName));
+            if (receipt === null) {
+                presented.delete(call.toolCallId);
+                call = Object.assign({ ...call }, { [hostProgramCalls]: null });
+            }
+            else if (receipt !== undefined) {
+                const { toolName, program } = receipt;
+                presented.set(call.toolCallId, toolName);
+                return Object.assign({ ...call, name: toolName, title: toolName }, { [hostProgramCalls]: program });
             }
             const deferred = wireProfile === 'codebuddy' ? codeBuddyDeferredInput(call, serverName) : undefined;
             const acceptedDeferred = deferred?.tool !== undefined &&
                 identity.source === 'codebuddy-deferred-input' &&
                 identity.tool === deferred.tool;
-            const wrapperCall = deferred !== undefined;
+            const agyDeferred = identity.source === 'antigravity-deferred-input';
+            const wrapperCall = deferred !== undefined || agyDeferred;
             const definition = identity.tool === undefined ? undefined : wire.byName.get(identity.tool);
+            if (agyDeferred && !definition) {
+                // Do not label a malformed or foreign dispatch as a local shell command.
+                presented.delete(call.toolCallId);
+                return call;
+            }
             if (wireProfile === 'codex') {
                 // Nonempty ACP content may contain new diagnostics independent of the
                 // prior rawOutput. Never hide it behind a remembered control receipt.
@@ -1412,7 +1505,13 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                     ...(name === 'bash' ? { kind: 'execute' } : {}),
                 });
             }
-            const { rawInput, rawOutput, content, title } = normalizeAntigravityPresentation(call.rawInput, call.rawOutput, call.content, name);
+            const { rawInput, rawOutput, content, title } = normalizeAntigravityPresentation(identity.args ?? call.rawInput, call.rawOutput, call.content, name);
+            const isAgyExec = name === 'bash' || name === 'pwsh' || name.startsWith('terminal_');
+            const isAgyRead = name === 'read' || name === 'read_image';
+            const isAgyEdit = name === 'edit' || name === 'write' || name === 'str_replace_editor' || (agyDeferred && name === 'apply_patch');
+            const isAgySearch = name === 'glob' || name === 'grep';
+            const isAgyFetch = name === 'web_fetch' || name === 'web_search';
+            const resetAgyExecKind = agyDeferred && call.kind === 'execute' && !isAgyExec && !isAgyRead && !isAgyEdit && !isAgySearch && !isAgyFetch;
             // Same tool title as the native host. Transport capability names stay out of the conversation row.
             return presentTeam({
                 ...call,
@@ -1421,11 +1520,12 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 ...(content !== undefined ? { content } : {}),
                 title: typeof title === 'string' && title.trim() ? title : name,
                 name,
-                ...(name === 'bash' || name === 'pwsh' || name.startsWith('terminal_') ? { kind: 'execute' } : {}),
-                ...(name === 'read' || name === 'read_image' ? { kind: 'read' } : {}),
-                ...(name === 'edit' || name === 'write' || name === 'str_replace_editor' ? { kind: 'edit' } : {}),
-                ...(name === 'glob' || name === 'grep' ? { kind: 'search' } : {}),
-                ...(name === 'web_fetch' || name === 'web_search' ? { kind: 'fetch' } : {}),
+                ...(isAgyExec ? { kind: 'execute' } : {}),
+                ...(isAgyRead ? { kind: 'read' } : {}),
+                ...(isAgyEdit ? { kind: 'edit' } : {}),
+                ...(isAgySearch ? { kind: 'search' } : {}),
+                ...(isAgyFetch ? { kind: 'fetch' } : {}),
+                ...(resetAgyExecKind ? { kind: 'other' } : {}),
             });
         },
         toolControlOutcome(toolCallId) {
@@ -1434,29 +1534,53 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 : undefined;
         },
         inspectPermission,
-        invalidPatchFeedback(call) {
+        worktreeRefusal(name, call) {
+            const definition = definitions.get(name);
+            if (!definition ||
+                codeBuddyConflictsWithTool(call, serverName, name) ||
+                codexConflictsWithTool(call, serverName, name) ||
+                (call._meta && Object.hasOwn(call._meta, 'mcp') && antigravityToolIdentity(call, serverName).tool !== name) ||
+                !nativeToolProvider(ctx, agent, definition, '@deepseek-ai/dsh-experimental-tool-worktree'))
+                return;
+            return {
+                text: `DSH blocked ${name} before approval. ${acpWorktreeUnsupported.en}`,
+                isCurrentOwner: () => ctx.get('agents', false)?.get(agent.id) === agent,
+                notify() {
+                    ctx.emit('api-session/error', agent.id, `${acpWorktreeUnsupported.en} (ACP_WORKTREE_FORK_REQUIRED)`);
+                },
+            };
+        },
+        inspectPatch(call) {
             // A matching qualified name must not override contradictory MCP metadata.
-            if (codeBuddyConflictsWithTool(call, serverName, 'apply_patch'))
-                return;
-            if (call._meta &&
-                Object.hasOwn(call._meta, 'mcp') &&
-                antigravityToolIdentity(call, serverName).tool !== 'apply_patch')
-                return;
+            if (codeBuddyConflictsWithTool(call, serverName, 'apply_patch') ||
+                codexConflictsWithTool(call, serverName, 'apply_patch') ||
+                (call._meta &&
+                    Object.hasOwn(call._meta, 'mcp') &&
+                    antigravityToolIdentity(call, serverName).tool !== 'apply_patch'))
+                return { ambiguous: true };
             // A permission envelope may carry additional approval context. Only unwrap
             // the exact wire shape that established this tool's identity, never a
             // presentation reconstructed from earlier streaming updates.
+            const agy = wireProfile === 'antigravity' ? antigravityToolIdentity(call, serverName) : undefined;
+            if (agy?.source === 'antigravity-deferred-input' && agy.tool !== 'apply_patch')
+                return { ambiguous: true };
             const wrapped = wireProfile === 'codebuddy'
                 ? exactCodeBuddyDeferredArguments(call, serverName, 'apply_patch')
                 : wireProfile === 'codex'
                     ? exactCodexMcpArguments(call, serverName, 'apply_patch')
-                    : undefined;
-            const error = dshPatchSyntaxError(ctx, agent, definitions.get('apply_patch'), wrapped ?? call.rawInput);
-            if (!error)
-                return;
-            return {
-                text: 'DSH rejected the previous apply_patch request. ' + error,
-                isCurrentOwner: () => ctx.get('agents', false)?.get(agent.id) === agent,
-            };
+                    : agy?.args;
+            const result = inspectDshPatch(ctx, agent, definitions.get('apply_patch'), wrapped ?? call.rawInput);
+            if (result && 'ambiguous' in result)
+                return result;
+            if (result && 'error' in result)
+                return {
+                    denial: {
+                        text: 'DSH rejected the previous apply_patch request. ' + result.error,
+                        isCurrentOwner: () => ctx.get('agents', false)?.get(agent.id) === agent,
+                    },
+                };
+            if (result || wrapped)
+                return { ...(wrapped && { arguments: wrapped }), ...result };
         },
         permissionSignal(request) {
             return directory.permissionSignal(request);
@@ -1505,6 +1629,8 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
                 }
                 directory.endPrompt();
                 presented.clear();
+                programCallReceipts.clear();
+                fileDiffReceipts.clear();
                 // Revoke execution and stop admission immediately, but keep admitted
                 // HTTP responses alive until their handlers have delivered settlement.
                 // Destroying sockets first loses the cancellation/result tail even
@@ -1551,7 +1677,12 @@ export async function createDshToolBridge(ctx, sessionId, capabilities, wireProf
     listeners.push(ctx.on('tools/change', refreshDirectory));
     if (projectGrants.size > 0)
         listeners.push(ctx.on('session/event', (session, event) => {
-            if (session === agent.session && event.type === 'workspace-root/change')
+            // Revocation need not change the selected host. Switch and parameter
+            // policies do not emit tools/change when the allowed list changes.
+            if (session !== agent.session)
+                return;
+            if (event.type === 'workspace-root/change' ||
+                pluginRecordOf(event)?.type === 'plugin:exec-host-policy/allowed-hosts')
                 refreshDirectory();
         }));
     if (readNativeFileTools !== undefined || projectGrants.size > 0)

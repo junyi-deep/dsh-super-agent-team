@@ -1,10 +1,16 @@
-/** Host-owned across Loader generations. Entries leave memory only after SQLite commits them. */
+/** Host-owned across Loader generations. Retained until commit or confirmed session deletion. */
 export class UncommittedWithdrawals {
     records = new Map();
     retain(database, sessionId, time, data, closeStore) {
         const key = JSON.stringify([database, sessionId, data.agentSessionId, data.toolCallId, data.requestId]);
         if (!this.records.has(key))
             this.records.set(key, { database, sessionId, time, data: { ...data }, closeStore });
+    }
+    forgetDeleted(database, sessions) {
+        for (const [key, record] of this.records) {
+            if (record.database === database && sessions.has(record.sessionId))
+                this.records.delete(key);
+        }
     }
     persist(database, sessionId, open) {
         for (const [key, record] of this.records) {

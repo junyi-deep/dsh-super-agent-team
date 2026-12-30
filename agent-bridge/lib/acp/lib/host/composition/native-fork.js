@@ -50,6 +50,7 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { observedLength, readObservedEvents } from "./observation-events.js";
 import { isDeepStrictEqual } from 'node:util';
 import { buildForkSeed, SessionId, SessionSeq } from '@deepseek-ai/dsh-session';
 import { acpCanonicalHash16 } from "../../persistence/sidecar.js";
@@ -103,7 +104,14 @@ async function replyForkUnsupported(ctx, sidecar, liveUnsupported, sessionId, at
         if (!source)
             return false;
         const cut = __addDisposableResource(env_1, await ctx.sessionQuery.observeSession(id, { projectionMode: 'none' }), false);
-        if (cut.source !== 'live')
+        const start = cut.inheritedEventCount;
+        const end = observedLength(cut);
+        if (cut.source !== 'live' || !Number.isSafeInteger(atSeq) || atSeq < start || atSeq >= end || source.seq !== end)
+            return false;
+        // Ignore the inherited prefix. Read before checking the binding so a slow
+        // history lookup cannot outlive the ownership and recovery checks.
+        const events = await readObservedEvents(cut, start);
+        if (events[atSeq - start]?.type !== 'turn/end')
             return false;
         const [lookup, recovery, uncertain] = await Promise.all([
             sidecar.readLatestBinding(id),
@@ -115,11 +123,10 @@ async function replyForkUnsupported(ctx, sidecar, liveUnsupported, sessionId, at
         const binding = lookup.binding;
         if (ctx.sessions.get(id) !== source ||
             source.requestHeader()?.config.provider !== binding.provider ||
-            cut.events.length !== source.seq ||
-            cut.events[atSeq]?.type !== 'turn/end')
+            end !== source.seq)
             return false;
-        for (let seq = atSeq - 1; seq >= cut.inheritedEventCount; seq--) {
-            const event = cut.events[seq];
+        for (let index = atSeq - start - 1; index >= 0; index--) {
+            const event = events[index];
             if (event.type === 'turn/start')
                 break;
             if (event.type !== 'assistant/message')
@@ -127,7 +134,7 @@ async function replyForkUnsupported(ctx, sidecar, liveUnsupported, sessionId, at
             const payload = acpReplayPayloadOf(event);
             if (!payload || !forkReplayOwnsBinding(payload, sessionId, binding))
                 return false;
-            const head = cut.events.findLast((item) => item.type === 'turn/start' || item.type === 'turn/end')?.seq === atSeq;
+            const head = events.findLast((item) => item.type === 'turn/start' || item.type === 'turn/end')?.seq === atSeq;
             if (head)
                 return (payload.committedPromptOrdinal === binding.committedPromptOrdinal && liveUnsupported(sessionId, source, binding));
             if (!Number.isSafeInteger(payload.committedPromptOrdinal) ||
@@ -195,19 +202,24 @@ export function assertNativeForkSeed(source, child, atSeq) {
     if (source.session.id === child.session.id ||
         !child.session.isSeeded ||
         child.session.parentSession !== undefined ||
-        child.session.origin === 'subagent' ||
+        child.session.origin !== undefined ||
         child.inheritedEventCount !== atSeq + 1 ||
         source.events[atSeq]?.seq !== atSeq)
         throw new AcpNativeForkError('invalid-seed', 'ACP fork source does not match an ordinary native fork');
     const expected = buildForkSeed(source.events, SessionSeq(atSeq));
     if (!isDeepStrictEqual(child.events.slice(0, expected.length), expected))
         throw new AcpNativeForkError('invalid-seed', 'ACP fork history differs from the selected source prefix');
-    // Native creation and increasedForkTitle may append these metadata events.
-    // Any other child-owned activity needs its own admission, not retrospective adoption.
-    if (child.events
-        .slice(expected.length)
-        .some((event) => event.type !== 'model/selection' && event.type !== 'session/title'))
+    // A fresh root can initialize Team mode once, immediately after session/end-seed.
+    for (let index = expected.length; index < child.events.length; index++) {
+        const event = child.events[index];
+        if (event.seq === index) {
+            if (event.type === 'model/selection' || event.type === 'session/title')
+                continue;
+            if (index === expected.length && event.type === 'team/mode' && isDeepStrictEqual(event.data, { enabled: true }))
+                continue;
+        }
         throw new AcpNativeForkError('child-changed', 'ACP fork child already has non-inherited activity');
+    }
 }
 /** Bind an already-created native child without replacing Session creation or titles. */
 export async function registerNativeFork(ctx, sidecar, source) {

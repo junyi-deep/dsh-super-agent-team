@@ -1,13 +1,6 @@
-import { ACP_CONFIG_IDENTIFIER_MAX } from "./config-options.js";
+import { isReviewModelId } from "./review-source.js";
 export const DEFAULT_DEVIN_REVIEW_MODEL = 'swe-2-high';
-export function isDevinReviewModel(value) {
-    return (typeof value === 'string' &&
-        value.length > 0 &&
-        value.length <= ACP_CONFIG_IDENTIFIER_MAX &&
-        value.trim() === value &&
-        !value.startsWith('-') &&
-        !/[\u0000-\u001f\u007f]/.test(value));
-}
+export const isDevinReviewModel = isReviewModelId;
 // These are CLI startup spellings. The ACP session advertises its own mode IDs.
 const devinStartupModes = new Set([
     'normal',
@@ -21,11 +14,12 @@ const devinStartupModes = new Set([
 ]);
 /** Only explicit local ACP invocations can create an independent tool-free Devin. */
 export function isLocalDevinReviewProfile(config) {
-    if (!/^devin(?:\.exe)?$/i.test(config.command.split(/[\\/]/).at(-1) ?? ''))
-        return false;
+    return /^devin(?:\.exe)?$/i.test(config.command.split(/[\\/]/).at(-1) ?? '') && isDevinAcpArgs(config.args);
+}
+export function isDevinAcpArgs(args) {
     let acp = false;
-    for (let i = 0; i < config.args.length; i++) {
-        const arg = config.args[i];
+    for (let i = 0; i < args.length; i++) {
+        const arg = args[i];
         if (arg === 'acp' && !acp) {
             acp = true;
             continue;
@@ -34,7 +28,7 @@ export function isLocalDevinReviewProfile(config) {
             continue;
         const separator = arg.indexOf('=');
         const flag = separator < 0 ? arg : arg.slice(0, separator);
-        const value = separator < 0 ? config.args[++i] : arg.slice(separator + 1);
+        const value = separator < 0 ? args[++i] : arg.slice(separator + 1);
         if (flag === '--model' && isDevinReviewModel(value))
             continue;
         if (flag === '--process-model' && (value === 'daemon' || value === 'in-process'))

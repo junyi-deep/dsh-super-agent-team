@@ -3,7 +3,7 @@ import { createAcpNativePermissionHandler, NO_EXTERNAL_POLICY, } from "../../dom
 import { createPermissionCheckAudit } from "../../domain/policy/events.js";
 import { permissionCopy } from "../../domain/policy/permission-copy.js";
 import { randomUUID } from 'node:crypto';
-import { codexElicitationPolicyAvailable } from "../../agents/codex.js";
+import { codexElicitationPolicyAvailable, codexQuestionNotes } from "../../agents/codex.js";
 import { readExternalPolicyDecision } from "../../contract/permission-policy.js";
 import { createAcpNativeElicitationHandler, } from "../../domain/policy/elicitation.js";
 import { isClaudeQuestion, isOpenCodeQuestion } from "../../agents/compatibility.js";
@@ -44,6 +44,8 @@ export function profilePermissionHandlers(sessionId, profile, runtime, host) {
             log: (message) => host.log?.(message, { operation: 'permission' }),
             ...(binding.onUnavailable === undefined ? {} : { onUnavailable: binding.onUnavailable }),
         })(params, lifetime);
+        if (policy?.humanReviewOnly)
+            return handle({ humanReviewOnly: true }, signal);
         const review = host.reviewScope();
         if (context && signal && review?.enabled) {
             const models = runtime === 'devin' ? host.reviewModels() : undefined;
@@ -67,7 +69,8 @@ export function profilePermissionHandlers(sessionId, profile, runtime, host) {
         return handle({}, signal);
     };
     return {
-        onPermissionRequest: (params, signal, onPolicyDenial, context, verifiedToolName) => handlePermission(params, signal, {
+        onPermissionRequest: (params, signal, onPolicyDenial, context, verifiedToolName, hints) => handlePermission(params, signal, {
+            ...hints,
             ...(onPolicyDenial && { onPolicyDenial }),
             ...(verifiedToolName !== undefined && { verifiedToolName }),
         }, context),
@@ -90,16 +93,22 @@ export function profilePermissionHandlers(sessionId, profile, runtime, host) {
             const binding = host.questions();
             if (binding?.userQuestions === undefined)
                 return { action: 'cancel' };
+            const customFields = hostToolName === undefined ? codexQuestionNotes(agentTool?.agentName, params) : undefined;
+            const canAsk = customFields
+                ? () => !binding.isUnattended?.() && humanQuestionAllowed?.() !== false
+                : humanQuestionAllowed;
             return await createAcpNativeElicitationHandler({
-                ...(humanQuestionAllowed && { humanQuestionAllowed }),
+                ...(canAsk && { humanQuestionAllowed: canAsk }),
                 ...(isOpenCodeQuestion(agentTool?.agentName, params, agentTool?.toolCall) && { pairedQuestion: 'opencode' }),
                 ...(isClaudeQuestion(agentTool?.agentName, params, agentTool?.toolCall) && { pairedQuestion: 'claude' }),
+                customFields,
                 userQuestions: binding.userQuestions,
                 ...(binding.permissionQuestions === undefined ? {} : { permissionQuestions: binding.permissionQuestions }),
                 getAgent: binding.getAgent,
                 ...(binding.onUnavailable === undefined ? {} : { onUnavailable: binding.onUnavailable }),
                 ...(binding.locale === undefined ? {} : { locale: binding.locale }),
                 ...(hostToolName === undefined ? {} : { hostToolName }),
+                ...(hostToolName && hostToolCall && { hostToolCall }),
                 ...(hostToolName === undefined || hostToolCall === undefined || binding.approval === undefined
                     ? {}
                     : {

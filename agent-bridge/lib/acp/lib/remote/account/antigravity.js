@@ -1,11 +1,14 @@
+import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { queryExecutableVersion } from "../../runtime/process/executable-version.js";
 import { readAccountCli } from "./cli.js";
+import { windowsAgentCommand } from "../../runtime/process/windows-npm-launch.js";
 import { readHookJson } from "../../runtime/process/agy-hook-wire.js";
-import { agyFields } from "./fields.js";
+import { agyFields, record } from "./fields.js";
 const PLAN_AFTER_QUOTA_MS = 400;
+const noAccount = { plan: null, credits: null, windows: [] };
 // agy normally opens the system browser if its saved login expires. Keep local keychain
 // access, but prevent this private terminal and its children from launching GUI sign-in on macOS.
 export const MACOS_ACCOUNT_SANDBOX = `(version 1)
@@ -23,7 +26,8 @@ async function readStatusLine(seam, profile, signal) {
         throw new Error('Account terminal unavailable');
     const root = await mkdtemp('/tmp/dsh-acp-account-');
     const socket = join(root, 'status.sock');
-    let latest = { plan: null, credits: null, windows: [] };
+    let latest = noAccount;
+    let login;
     const ready = Promise.withResolvers();
     let planWait;
     const server = createServer(async (req, res) => {
@@ -32,7 +36,19 @@ async function readStatusLine(seam, profile, signal) {
             return;
         }
         try {
-            const fields = agyFields(await readHookJson(req));
+            const snapshot = record(await readHookJson(req));
+            if (typeof snapshot.email === 'string' && snapshot.email) {
+                const digest = createHash('sha256').update(snapshot.email).digest('hex');
+                if (login && login !== digest)
+                    latest = null;
+                login = digest;
+            }
+            if (!latest) {
+                res.end();
+                ready.resolve();
+                return;
+            }
+            const fields = agyFields(snapshot);
             // Fields arrive at different initialization stages, within this one live login.
             latest = {
                 ...fields,
@@ -86,7 +102,7 @@ async function readStatusLine(seam, profile, signal) {
         if (signal.aborted)
             finished();
         await Promise.race([ready.promise, terminal.done]);
-        if (latest.plan && !latest.windows.length)
+        if (latest?.plan && !latest.windows.length)
             return { ...latest, reason: 'quota-not-reported' };
         return latest;
     }
@@ -109,7 +125,8 @@ async function readStatusLine(seam, profile, signal) {
 }
 export async function readAntigravityAccount(seam, profile, signal, platform = process.platform) {
     // Both subprocesses must use the same configured CLI and login. Never pass a slash command as a prompt.
-    const command = await seam.resolveExecutable(profile.command, profile.env, signal);
+    const launcher = { command: profile.command, pin: true };
+    const [command] = await windowsAgentCommand(launcher, profile.env, seam, signal, platform);
     const resolved = { ...profile, command };
     const version = await queryExecutableVersion(seam, command, profile.env, signal);
     signal.throwIfAborted();
@@ -121,7 +138,7 @@ export async function readAntigravityAccount(seam, profile, signal, platform = p
     const hasStatusLine = platform === 'darwin' && Boolean(seam.spawnTerminal);
     if (!hasUsage) {
         if (hasStatusLine)
-            return await readStatusLine(seam, resolved, signal);
+            return (await readStatusLine(seam, resolved, signal)) ?? noAccount;
         return { plan: null, credits: null, windows: [], reason: 'cli-upgrade' };
     }
     const usage = await readAccountCli(seam, resolved, 'antigravity', signal);
@@ -132,6 +149,9 @@ export async function readAntigravityAccount(seam, profile, signal, platform = p
     try {
         const wait = AbortSignal.any([signal, AbortSignal.timeout(5_000)]);
         const status = await readStatusLine(seam, resolved, wait);
+        // A conflicting login also invalidates the earlier headless response.
+        if (!status)
+            return noAccount;
         // A user can switch accounts between the two commands. Only display a tier together with
         // the quota from its own terminal, and only when that snapshot covers every reported bucket.
         if (status.plan &&

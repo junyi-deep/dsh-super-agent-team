@@ -187,7 +187,7 @@ export class DevinReviewer {
             signal.throwIfAborted();
             const session = await conn.newSession({}, { signal });
             const selected = reviewModel(session.configOptions);
-            if (selected === undefined || !session.sessionId || worker.sessions.has(session.sessionId))
+            if (!session.sessionId || worker.sessions.has(session.sessionId))
                 throw new ApprovalReviewError('unverified-reviewer');
             if (selected !== model)
                 throw new ApprovalReviewError('model-unavailable');

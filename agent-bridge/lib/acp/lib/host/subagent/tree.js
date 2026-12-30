@@ -51,9 +51,9 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
 import { currentProjections } from "../composition/current-projections.js";
-import { symbols } from '@deepseek-ai/cordis';
 import { HarnessError } from '@deepseek-ai/dsh-llm';
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query';
+import { serviceIdentity } from "../composition/service-identity.js";
 /** A local descriptor is required in addition to the runtime's tree ownership. */
 export function localSubagentIdentity(ctx, agent) {
     return readMemberIdentity(ctx, agent)?.identity;
@@ -71,11 +71,6 @@ export function readMemberIdentity(ctx, agent) {
             ? identity
             : undefined,
     };
-}
-// Cordis returns a new caller-traced proxy on each service lookup. Compare the
-// underlying service identity while invoking methods through the traced value.
-function serviceIdentity(service) {
-    return service === undefined ? undefined : (Reflect.get(service, symbols.original) ?? service);
 }
 /** Capture the native owner, retaining exact instances across asynchronous reads. */
 export function captureSubagentTree(ctx, agent) {
@@ -171,8 +166,11 @@ export async function observeDormantSubagentRoot(ctx, id) {
         },
     };
 }
-/** Index one native catalog cut. Its paths supply addresses, never runtime authority. */
-export function subagentPaths(root, rows) {
+/** Catalog paths supply addresses. A resident creator or child must agree with
+ * its incoming edge before that path can be used for resource checks. Dormant
+ * ancestors stay unloaded, as in the native listDescendants traversal. */
+export function subagentPaths(ctx, root, rows, purpose = 'resource') {
+    const agents = ctx.get('agents', false);
     const byId = new Map(rows.map((row) => [row.id, row]));
     return (id) => {
         const path = [];
@@ -184,10 +182,17 @@ export function subagentPaths(root, rows) {
             const row = byId.get(current);
             if (row === undefined || row.kind !== 'child' || row.mode === 'external')
                 return undefined;
-            path.unshift({ sessionId: row.id, name: ('name' in row ? row.name : undefined) ?? row.label ?? row.id });
+            const live = agents?.get(current);
+            if (live) {
+                if (purpose === 'resource' && live.session.header.parentSession !== row.parentId)
+                    return undefined;
+                if (localSubagentIdentity(ctx, live)?.mode !== row.mode)
+                    return undefined;
+            }
+            path.push({ sessionId: row.id, name: ('name' in row ? row.name : undefined) ?? row.label ?? row.id });
             current = row.parentId;
         }
-        return path.length === 0 ? undefined : path;
+        return path.length === 0 ? undefined : path.reverse();
     };
 }
 //# sourceMappingURL=tree.js.map

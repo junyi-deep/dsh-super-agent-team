@@ -37,6 +37,7 @@ export function resolveRemoteDependencies(deps) {
         agentSessionChanges: deps.agentSessionChanges ?? null,
         auditTimeline: deps.auditTimeline ?? null,
         activityTimeline: deps.activityTimeline ?? null,
+        sessionDeletion: deps.sessionDeletion,
         ownedSessionReadGate: deps.ownedSessionReadGate ?? deps.activityAccess ?? null,
         activityReadStatus: deps.activityReadStatus ?? null,
         projectedSubagentIds: deps.projectedSubagentIds ?? null,

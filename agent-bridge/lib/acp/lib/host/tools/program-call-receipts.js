@@ -1,19 +1,23 @@
 import { randomUUID } from 'node:crypto';
+import { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools';
 import { isToolFileLabel } from "../../contract/tool-files.js";
 import { maxProgramCalls } from "../../contract/program-calls.js";
 import { plainToolRecord } from "../../agents/mcp-tool.js";
 const PROGRAM_RECEIPT = 'zaimokuza.dsh/program-call';
 /** A Host-only property: JSON received from an ACP peer cannot supply this symbol. */
 export const hostProgramCalls = Symbol('dsh-acp-program-calls');
+export function isProgramTool(name) {
+    return name === RUN_CODE_NAME || name === 'cua_run_code';
+}
 /** Each committed Host program may be identified by exactly one ACP call in this prompt. */
 export class ProgramCallReceipts {
     issued = new Map();
-    claimed = new Map();
+    roots = new Map();
     clear() {
         this.issued.clear();
-        this.claimed.clear();
+        this.roots.clear();
     }
-    issue(rootCallId, events) {
+    issue(toolName, rootCallId, events) {
         if (this.issued.size >= 256)
             return;
         // The native tree keeps first-appearance order when asynchronous result logging settles out of order.
@@ -69,24 +73,40 @@ export class ProgramCallReceipts {
         if (calls.length === 0)
             return;
         const receipt = randomUUID();
-        this.issued.set(receipt, { program: { rootCallId, calls, ...(omitted && { omitted }) } });
+        this.issued.set(receipt, { toolName, program: { rootCallId, calls, ...(omitted && { omitted }) } });
         return { [PROGRAM_RECEIPT]: receipt };
     }
-    claim(toolCallId, rawOutput) {
+    // A tool's identity and its receipt can arrive in separate ACP updates.
+    // null invalidates a previously rendered tree. Absence leaves it alone.
+    claim(toolCallId, rawOutput, reported) {
+        if (!toolCallId)
+            return;
+        const prior = this.roots.get(toolCallId);
+        if (prior === null)
+            return;
+        if (reported !== undefined) {
+            if (reported === null || !isProgramTool(reported) || (prior && prior.name !== reported)) {
+                this.roots.set(toolCallId, null);
+                return prior?.receipt ? null : undefined;
+            }
+            if (!prior)
+                this.roots.set(toolCallId, { name: reported });
+        }
         const payload = plainToolRecord(rawOutput);
         const result = payload?.error === null ? plainToolRecord(payload.result) : payload;
         const receipt = plainToolRecord(result?._meta)?.[PROGRAM_RECEIPT];
-        if (!toolCallId || typeof receipt !== 'string')
+        if (typeof receipt !== 'string')
             return;
         const entry = this.issued.get(receipt);
         if (!entry || (entry.claimedBy !== undefined && entry.claimedBy !== toolCallId))
             return;
-        const prior = this.claimed.get(toolCallId);
-        if (prior !== undefined && prior !== receipt)
+        if ((reported ?? prior?.name ?? entry.toolName) !== entry.toolName)
+            return;
+        if (prior?.receipt !== undefined && prior.receipt !== receipt)
             return;
         entry.claimedBy = toolCallId;
-        this.claimed.set(toolCallId, receipt);
-        return entry.program;
+        this.roots.set(toolCallId, { name: entry.toolName, receipt });
+        return { toolName: entry.toolName, program: entry.program };
     }
 }
 //# sourceMappingURL=program-call-receipts.js.map

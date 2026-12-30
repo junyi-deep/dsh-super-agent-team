@@ -50,39 +50,116 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { isDeepStrictEqual } from 'node:util';
 import { createUserMessage } from '@deepseek-ai/dsh-llm';
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store';
 import { unsentModelSwitchRecord, unsentModelSwitchSchema } from "../../domain/session/unsent-model-switch.js";
+import { observedLength, readObservedEvents } from "./observation-events.js";
+import { serviceIdentity } from "./service-identity.js";
 /** Wakes the native inbox without copying an already-visible user message into history. */
 export const managedModelResendSource = 'dsh-acp-adapter/resend';
-export function managedModelRetryNotice(failureSeq) {
-    return createUserMessage({ source: { kind: managedModelResendSource, failureSeq }, content: [] });
+const admitted = new WeakMap();
+export function managedModelRetryNotice(failureSeq, owner) {
+    const notice = createUserMessage({ source: { kind: managedModelResendSource, failureSeq }, content: [] });
+    if (owner?.retry.ticket.committed)
+        admitted.set(owner.agent, { session: owner.agent.session, noticeId: notice.id, failureSeq, retry: owner.retry });
+    return notice;
 }
-export async function readCommittedModelRetry(ctx, session, failureSeq, signal) {
+export function matchesRetryInput(input, ticket, caller) {
+    return (input.id === ticket.messageId &&
+        input.source.kind === 'user' &&
+        'rpcId' in input.source &&
+        input.source.rpcId === ticket.requestId &&
+        (!caller || isDeepStrictEqual(input.source.principal, caller.principal)));
+}
+/**
+ * The explicit retry checks the sender even for a principal-less request.
+ * A subsequent internal notice can only recover an already committed message.
+ */
+export async function readModelRetry(cut, failureSeq, current, caller) {
+    const start = cut.inheritedEventCount;
+    if (!Number.isSafeInteger(failureSeq) || failureSeq < start || failureSeq >= observedLength(cut) || !current())
+        return;
+    const [event] = await readObservedEvents(cut, failureSeq, failureSeq + 1);
+    if (!current() || event?.seq !== failureSeq)
+        return;
+    const record = pluginRecordOf(event);
+    if (record?.type !== unsentModelSwitchRecord)
+        return;
+    const ticket = unsentModelSwitchSchema.safeParse(record.data).data;
+    if (!ticket)
+        return;
+    let input;
+    if (ticket.committed) {
+        const { inputSeq } = ticket.committed;
+        if (inputSeq < start || inputSeq >= failureSeq)
+            return;
+        const [original] = await readObservedEvents(cut, inputSeq, inputSeq + 1);
+        if (!current() || original?.seq !== inputSeq || original.type !== 'user/message')
+            return;
+        input = original.data;
+    }
+    else if (caller) {
+        // Before native commit there is no inputSeq. Stop at the nearest matching inbox insertion.
+        for (let end = failureSeq; end > start && !input;) {
+            const from = Math.max(start, end - 32);
+            const page = await readObservedEvents(cut, from, end);
+            if (!current())
+                return;
+            for (let i = page.length - 1; i >= 0; --i) {
+                const entry = page[i];
+                if (entry.seq !== from + i)
+                    return;
+                if (entry.type !== 'agent/inbox/spliced')
+                    continue;
+                input = entry.data.inserted.find((message) => message.id === ticket.messageId);
+                if (input)
+                    break;
+            }
+            end = from;
+        }
+    }
+    if (!input || !matchesRetryInput(input, ticket, caller))
+        return;
+    return { ticket, input };
+}
+export async function readCommittedModelRetry(ctx, session, failureSeq, signal, notice) {
     const env_1 = { stack: [], error: void 0, hasError: false };
     try {
         const query = ctx.get('sessionQuery', false);
-        if (query === undefined || !Number.isSafeInteger(failureSeq) || failureSeq < session.inheritedEventCount)
+        const agent = ctx.get('agents', false)?.get(session.id);
+        if (!query ||
+            agent?.session !== session ||
+            !Number.isSafeInteger(failureSeq) ||
+            failureSeq < session.inheritedEventCount)
             return;
-        const observation = __addDisposableResource(env_1, await query.observeSession(session.id, { ...(signal === undefined ? {} : { signal }) }), false);
-        const event = observation.events[failureSeq];
-        const record = event === undefined ? undefined : pluginRecordOf(event);
-        if (record?.type !== unsentModelSwitchRecord)
+        signal?.throwIfAborted();
+        const live = admitted.get(agent);
+        if (notice && live && live.noticeId === notice.id && live.failureSeq === failureSeq) {
+            if (notice.stage === 'request')
+                admitted.delete(agent);
+            if (live.session !== session ||
+                ctx.get('sessions', false)?.get(session.id) !== session ||
+                session.seq <= failureSeq ||
+                !matchesRetryInput(live.retry.input, live.retry.ticket))
+                return;
+            return live.retry;
+        }
+        // The notice already started another turn, clearing the unsent projection.
+        const cut = __addDisposableResource(env_1, await query.observeSession(session.id, { projectionMode: 'none', ...(signal && { signal }) }), false);
+        if (cut.source !== 'live' || cut.header.id !== session.id || cut.inheritedEventCount !== session.inheritedEventCount)
             return;
-        const parsed = unsentModelSwitchSchema.safeParse(record.data);
-        const ticket = parsed.data;
-        if (!ticket?.committed ||
-            ticket.committed.inputSeq < observation.inheritedEventCount ||
-            ticket.committed.inputSeq >= failureSeq)
-            return;
-        const original = observation.events[ticket.committed.inputSeq];
-        if (original?.type !== 'user/message' ||
-            original.data.id !== ticket.messageId ||
-            original.data.source.kind !== 'user' ||
-            !('rpcId' in original.data.source) ||
-            original.data.source.rpcId !== ticket.requestId)
-            return;
-        return { ticket, input: original.data };
+        const current = () => {
+            signal?.throwIfAborted();
+            return (serviceIdentity(ctx.get('sessionQuery', false)) === serviceIdentity(query) &&
+                ctx.get('agents', false)?.get(session.id) === agent &&
+                agent.session === session &&
+                ctx.get('sessions', false)?.get(session.id) === session &&
+                session.seq === observedLength(cut));
+        };
+        const retry = await readModelRetry(cut, failureSeq, current);
+        if (retry && current() && matchesRetryInput(retry.input, retry.ticket))
+            return retry;
     }
     catch (e_1) {
         env_1.error = e_1;

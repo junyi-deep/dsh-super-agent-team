@@ -1,41 +1,11 @@
 import { tmpdir } from 'node:os';
+import { accountUsageProvider as usage, customAccountProtocol, } from "../../contract/account-usage.js";
 import { stopSubprocess } from "../../runtime/process/cleanup.js";
 import { windowsAgentCommand } from "../../runtime/process/windows-npm-launch.js";
 import { lines } from "./cli.js";
 import { record } from "./fields.js";
 function noQuota(plan = null) {
     return { plan, credits: null, windows: [], reason: 'quota-not-reported' };
-}
-// --cli forwards to the ACP wrapper's own SDK binary. A different backend or
-// a path relative to the conversation could select a different local login.
-function canQuery(profile, platform) {
-    const windows = platform === 'win32';
-    const absolute = (path) => windows ? /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/]+[\\/][^\\/]+)/.test(path) : path.startsWith('/');
-    const command = profile.command;
-    if (profile.args.length || (/[\\/]/.test(command) && !absolute(command)))
-        return false;
-    if (!/^claude-agent-acp(?:\.(?:cmd|exe))?$/i.test(command.split(/[\\/]/).at(-1) ?? ''))
-        return false;
-    const env = (name) => {
-        const key = windows ? Object.keys(profile.env).findLast((key) => key.toUpperCase() === name) : name;
-        return (key ? profile.env[key] : undefined) ?? process.env[name];
-    };
-    for (const name of ['CLAUDE_CONFIG_DIR', 'HOME', ...(windows ? ['USERPROFILE'] : [])]) {
-        const path = env(name);
-        if (path !== undefined && !absolute(path))
-            return false;
-    }
-    return (![
-        'CLAUDE_CODE_EXECUTABLE',
-        'ANTHROPIC_BASE_URL',
-        'ANTHROPIC_CUSTOM_HEADERS',
-        'CLAUDE_CODE_USE_BEDROCK',
-        'CLAUDE_CODE_USE_VERTEX',
-        'CLAUDE_CODE_USE_FOUNDRY',
-        'CLAUDE_CODE_USE_MANTLE',
-        'CLAUDE_CODE_USE_GATEWAY',
-    ].some(env) &&
-        !Object.keys(profile.env).some((key) => /^(?:ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR)$/i.test(key)));
 }
 function subscription(value) {
     if (typeof value !== 'string' || !/^(pro|max|team|enterprise|ultra)$/i.test(value))
@@ -87,8 +57,9 @@ function usageFields(accountPlan, response) {
     }
     return windows.length ? { plan, credits: null, windows } : noQuota(plan);
 }
-async function readControls(stdin, stdout) {
+async function readControls(stdin, stdout, check) {
     function send(subtype) {
+        check?.();
         stdin.write(JSON.stringify({ type: 'control_request', request_id: subtype, request: { subtype } }) + '\n');
     }
     let initialized = false;
@@ -122,11 +93,12 @@ async function readControls(stdin, stdout) {
     throw new Error('Claude usage stream closed');
 }
 /** Send only SDK control frames. Never pass /usage, a prompt or a tool call. */
-export async function readClaudeAccount(seam, profile, signal, platform) {
+export async function readClaudeAccount(seam, profile, signal, platform, check) {
     signal.throwIfAborted();
-    if (!seam.localExecution || !canQuery(profile, platform))
+    if (!seam.localExecution || usage('claude', profile, platform, process.env) !== 'claude')
         return noQuota();
-    const prefix = await windowsAgentCommand(profile.command, profile.env, seam, signal);
+    const pin = platform === 'win32' || !!customAccountProtocol('claude', profile, platform);
+    const prefix = await windowsAgentCommand({ command: profile.command, pin, provider: 'claude' }, profile.env, seam, signal, platform);
     if (/\.cmd$/i.test(prefix[0]))
         return noQuota();
     signal.throwIfAborted();
@@ -169,7 +141,7 @@ export async function readClaudeAccount(seam, profile, signal, platform) {
         stdin.on('error', interrupt);
         signal.addEventListener('abort', interrupt, { once: true });
         signal.throwIfAborted();
-        const fields = await Promise.race([readControls(stdin, stdout), stopped.promise]);
+        const fields = await Promise.race([readControls(stdin, stdout, check), stopped.promise]);
         stdin.end();
         const exit = await Promise.race([done, stopped.promise]);
         if (!fields || !exit || exit.exitCode !== 0 || exit.signal)

@@ -1,15 +1,15 @@
 import { rejectPermissionOnce } from "../../domain/policy/permissions.js";
-import { antigravityTitledTool, antigravityToolIdentity } from "../../agents/antigravity.js";
-import { codeBuddyConflictsWithTool, codeBuddyDeferredInput } from "../../agents/codebuddy.js";
+import { antigravityFileTarget, antigravityDirectTool, antigravityTitledTool, antigravityToolIdentity, } from "../../agents/antigravity.js";
+import { codeBuddyConflictsWithTool, codeBuddyDeferredInput, exactCodeBuddyDeferredArguments, } from "../../agents/codebuddy.js";
 import { codexMcpInput, codexElicitationTool, codexConflictsWithTool } from "../../agents/codex.js";
 import { devinTitledTool, devinToolTitleHint } from "../../agents/devin.js";
-import { qualifiedMcpTool } from "../../agents/mcp-tool.js";
+import { plainToolRecord, qualifiedMcpTool } from "../../agents/mcp-tool.js";
 /** Resolve wire evidence against the advertised directory of this specific connection. */
 export function bridgeToolIdentity(wireProfile, serverName, definitions, directory) {
     const identityOf = (call, peerIdentity) => {
         if (wireProfile === 'antigravity')
             return antigravityToolIdentity(call, serverName);
-        const meta = call._meta?.claudeCode;
+        const meta = plainToolRecord(call._meta?.claudeCode);
         const candidates = [];
         if (peerIdentity)
             candidates.push({ tool: qualifiedMcpTool(serverName, peerIdentity.qualifiedName), source: peerIdentity.source });
@@ -30,11 +30,9 @@ export function bridgeToolIdentity(wireProfile, serverName, definitions, directo
         // Only runtime-specific, complete labels identify a server. A bare native
         // name alone never grants approval; Devin may also repeat the exact native
         // name alongside its complete server label, which must agree byte-for-byte.
-        if (candidates.length === 0 && wireProfile === 'devin') {
-            const title = devinTitledTool(call.title);
-            if (title !== undefined && (call.name == null || call.name === title))
-                candidates.push({ tool: title, source: 'devin-title' });
-        }
+        const title = wireProfile === 'devin' ? devinTitledTool(call.title) : undefined;
+        if (candidates.length === 0 && title !== undefined && (call.name == null || call.name === title))
+            candidates.push({ tool: title, source: 'devin-title' });
         const first = candidates[0];
         if (first === undefined)
             return call.name == null ? {} : { source: 'name' };
@@ -46,6 +44,8 @@ export function bridgeToolIdentity(wireProfile, serverName, definitions, directo
             !candidates.some((candidate) => candidate.source === 'name'))
             return { source: first.source };
         if (first.tool === undefined ||
+            (title !== undefined && title !== first.tool) ||
+            (meta && Object.hasOwn(meta, 'mcpServer') && plainToolRecord(meta.mcpServer)?.name !== serverName) ||
             candidates.some((candidate) => candidate.tool !== first.tool) ||
             (call.name != null &&
                 call.name !== first.tool &&
@@ -62,13 +62,62 @@ export function bridgeToolIdentity(wireProfile, serverName, definitions, directo
         const tool = wireProfile === 'codex' ? codexElicitationTool(request, call, serverName) : undefined;
         return tool === undefined ? undefined : definitions.get(tool);
     };
+    // An incomplete envelope can identify this connection without proving a tool.
+    // Keep all local claims revocable. None can provide authority for a grant.
+    const ambiguousTargets = (call, title, peerIdentity) => {
+        const targets = new Set();
+        const add = (name) => {
+            const target = typeof name === 'string' ? definitions.get(name) : undefined;
+            if (target)
+                targets.add(target);
+        };
+        add(title);
+        add(qualifiedMcpTool(serverName, call.name));
+        add(qualifiedMcpTool(serverName, peerIdentity?.qualifiedName));
+        add(qualifiedMcpTool(serverName, call._meta?.['cognition.ai/toolName']));
+        add(qualifiedMcpTool(serverName, plainToolRecord(call._meta?.claudeCode)?.toolName));
+        const input = plainToolRecord(call.rawInput);
+        if (wireProfile === 'devin') {
+            add(qualifiedMcpTool(serverName, call._meta?.['cognition.ai/permissionRule']));
+            add(qualifiedMcpTool(serverName, call._meta?.['cognition.ai/inferenceToolName']));
+        }
+        if (wireProfile === 'codebuddy') {
+            add(qualifiedMcpTool(serverName, input?.toolName));
+            add(qualifiedMcpTool(serverName, call._meta?.['codebuddy.ai/toolName']));
+        }
+        if (wireProfile === 'codex' || wireProfile === 'codebuddy' || wireProfile === 'antigravity') {
+            if (input?.server === serverName)
+                add(input.tool);
+        }
+        if (wireProfile === 'antigravity') {
+            add(antigravityDirectTool(call.name, serverName));
+            add(antigravityTitledTool(call.name, serverName));
+            if (input?.serverName === serverName)
+                add(input.toolName);
+            const missingServer = call.name === 'call_mcp_tool' && (typeof input?.ServerName !== 'string' || !input.ServerName.trim());
+            if (input?.ServerName === serverName || missingServer)
+                add(input?.ToolName);
+            const mcp = plainToolRecord(call._meta?.mcp);
+            if (mcp?.server === serverName)
+                add(mcp.tool);
+            if (input?.ServerName === serverName || mcp?.server === serverName || missingServer) {
+                // A conflicting lazy title can identify a second local target for
+                // revocation. An unrelated server's unqualified title cannot.
+                if (call.title?.startsWith('MCP Tool '))
+                    add(call.title.slice('MCP Tool '.length));
+                if (call.name !== 'call_mcp_tool')
+                    add(call.name);
+            }
+        }
+        return targets;
+    };
     const inspectPermission = async (request, peerIdentity) => {
         directory.clearPermission(request);
         const captured = directory.capturePrompt();
         const capturedPrompt = captured.signal;
         const call = request.toolCall;
         const identity = identityOf(call, peerIdentity);
-        const meta = call._meta?.claudeCode;
+        const meta = plainToolRecord(call._meta?.claudeCode);
         const source = identity.source;
         const titleName = wireProfile === 'devin'
             ? devinToolTitleHint(call.title)
@@ -82,6 +131,7 @@ export function bridgeToolIdentity(wireProfile, serverName, definitions, directo
                 call._meta?.['cognition.ai/toolName'] != null ||
                 source === 'codex-input' ||
                 source === 'codebuddy-deferred-input' ||
+                source === 'antigravity-deferred-input' ||
                 source === 'antigravity-meta',
             titleMatchesCurrentTool: titleName !== undefined && definitions.has(titleName),
         };
@@ -89,27 +139,23 @@ export function bridgeToolIdentity(wireProfile, serverName, definitions, directo
         // the ACP prompt/connection lifetime even when an unrelated Host tool
         // registration has retired this bridge. A matching DSH title remains
         // ambiguous evidence and must not bypass the bridge's liveness fence.
-        if (identity.tool === undefined && !facts.titleMatchesCurrentTool)
-            return { ...facts, reason: 'identity-unmatched' };
+        const ambiguous = identity.tool === undefined ? ambiguousTargets(call, titleName, peerIdentity) : undefined;
+        const conflict = wireProfile === 'antigravity' &&
+            antigravityFileTarget(identity.tool ?? call.name, identity.args ?? call.rawInput).conflict;
+        if (ambiguous?.size === 0)
+            return { ...facts, reason: 'identity-unmatched', ...((identity.ambiguous || conflict) && { ambiguous: true }) };
         if (!directory.isLive())
             return { ...facts, reason: 'inactive-connection' };
         if (capturedPrompt === undefined || capturedPrompt.aborted)
             return { ...facts, reason: 'inactive-prompt' };
-        const captureFence = (definition, revocationOnly = false) => directory.capturePermission(request, captured, definition, revocationOnly);
-        const definition = identity.tool === undefined ? undefined : definitions.get(identity.tool);
-        if (definition === undefined) {
-            // An identified call to our own server with an unknown name cannot
-            // execute, even after approval. Do not ask a user to repair a protocol
-            // error, and never strip markup or guess arguments to make it runnable.
-            if (identity.tool !== undefined)
-                return { ...facts, reason: 'invalid-tool-name', response: rejectPermissionOnce(request) };
-            // A matching title alone cannot authorize execution. It only
-            // keeps this ambiguous manual question revocable with its advertised target.
-            const titleTarget = titleName === undefined ? undefined : definitions.get(titleName);
-            if (titleTarget !== undefined)
-                captureFence(titleTarget, true);
+        if (ambiguous) {
+            directory.capturePermission(request, captured, ambiguous);
             return { ...facts, reason: 'identity-unmatched' };
         }
+        // A tool on our server with an unknown name cannot execute, even after approval.
+        const definition = identity.tool === undefined ? undefined : definitions.get(identity.tool);
+        if (!definition)
+            return { ...facts, reason: 'invalid-tool-name', response: rejectPermissionOnce(request) };
         // The tool was replaced or revoked after this connection advertised it.
         // Approval could not make it executable, so refuse this one request and
         // leave the connection's remaining tools usable.
@@ -120,12 +166,16 @@ export function bridgeToolIdentity(wireProfile, serverName, definitions, directo
                 reason: 'invalid-tool-name',
                 response: rejectPermissionOnce(request),
             };
-        captureFence(definition);
-        const verified = source !== undefined &&
+        const verified = !conflict &&
+            source !== undefined &&
             source !== 'devin-title' &&
             source !== 'antigravity-title' &&
+            // Presentation unwraps params. Never drop additional approval context.
+            (source !== 'codebuddy-deferred-input' ||
+                exactCodeBuddyDeferredArguments(call, serverName, definition.name) !== undefined) &&
             !(wireProfile === 'codebuddy' && codeBuddyConflictsWithTool(call, serverName, identity.tool)) &&
             !(wireProfile === 'codex' && codexConflictsWithTool(call, serverName, identity.tool));
+        directory.capturePermission(request, captured, verified ? definition : ambiguousTargets(call, titleName, peerIdentity).add(definition));
         return {
             ...facts,
             toolName: definition.name,

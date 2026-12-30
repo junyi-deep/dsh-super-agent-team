@@ -71,7 +71,10 @@ export function codexFields(accountResult, limitsResult) {
     };
 }
 function resetTime(seconds) {
-    return typeof seconds === 'number' && seconds > 0 && Number.isSafeInteger(seconds * 1000) && seconds * 1000 <= 8.64e15
+    return typeof seconds === 'number' &&
+        seconds > 0 &&
+        Number.isSafeInteger(seconds) &&
+        seconds * 1000 < Date.UTC(2100, 0, 1)
         ? seconds * 1000
         : null;
 }
@@ -80,14 +83,15 @@ function codexWindows(snapshot, index = 0) {
     const name = label(snapshot.limitName);
     for (const period of ['primary', 'secondary']) {
         const bucket = record(snapshot[period]);
-        if (!percent(bucket.usedPercent, 100))
+        // Usage can exceed 100% before enforcement. Preserve that exhausted window.
+        if (!percent(bucket.usedPercent, Number.MAX_VALUE))
             continue;
         const seconds = bucket.resetsAt;
         const minutes = bucket.windowDurationMins;
         windows.push({
             key: index === 0 ? period : `${period}:${index}`,
             ...(index > 0 || name !== null ? { bucketName: name } : {}),
-            remainingPercent: 100 - bucket.usedPercent,
+            remainingPercent: Math.max(0, 100 - bucket.usedPercent),
             minutes: typeof minutes === 'number' && Number.isSafeInteger(minutes) && minutes > 0 ? minutes : null,
             resetsAt: resetTime(seconds),
         });

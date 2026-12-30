@@ -242,7 +242,7 @@ export async function verifyOpenCodeActorOrigin(profile, actorCwd) {
     }
 }
 /** Preserve the CLI's own base settings, account, and organization policies. Only the review cwd is new. */
-export function reviewEnvironment(config) {
+function reviewEnvironment(config) {
     const source = { ...process.env, ...config };
     const env = {};
     for (const [key, value] of Object.entries(source)) {

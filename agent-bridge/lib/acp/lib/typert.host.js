@@ -11,11 +11,14 @@ let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_2$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_2$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_2$schema$value ??= z.union([z.undefined(), z.literal(false), z.literal(true)]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_3$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_3$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_3$schema$value ??= z.union([z.undefined(), z.literal(false), z.literal(true)]))
+let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4$schema$value ??= z.union([z.undefined(), z.number()]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_result$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_result$schema$value ??= z.object({
+  'manualCheckId': z.string().readonly().optional().describe('Opaque ID for one manual read. A matching metadata check carries no account fields.'),
   'stale': z.literal(true).readonly().optional().describe('The previous verified snapshot survived a temporary transport failure. checkedAt is still the original time.'),
   'status': z.union([z.literal("ready"), z.literal("partial"), z.literal("available"), z.literal("unavailable"), z.literal("unsupported"), z.literal("signin-required")]).readonly().describe('Unless stale is set, partial reads retain only fields reported by this query.'),
-  'provider': z.union([z.literal(null), z.literal("codex"), z.literal("devin"), z.literal("antigravity"), z.literal("claude"), z.literal("opencode")]).readonly(),
+  'provider': z.union([z.literal(null), z.literal("devin"), z.literal("codex"), z.literal("claude"), z.literal("antigravity"), z.literal("opencode")]).readonly(),
   'reason': z.union([z.literal("local-only"), z.literal("cli-upgrade"), z.literal("location"), z.literal("ineligible"), z.literal("api-key"), z.literal("codex-api-key"), z.literal("quota-failed"), z.literal("quota-not-reported"), z.literal("window-expired")]).readonly().optional(),
   'checkedAt': z.union([z.literal(null), z.number()]).readonly(),
   'plan': z.union([z.literal(null), z.string()]).readonly(),
@@ -59,6 +62,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentPage_result$schema = () =
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -108,6 +116,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentWindows_result$schema = (
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -153,6 +166,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activityDetail_result$schema = () => (_z
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -201,6 +219,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activityFollow_result$schema = () => (_z
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -237,6 +260,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activityFollow_result$schema = () => (_z
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -290,6 +318,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activityPage_result$schema = () => (_zai
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -340,6 +373,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_activitySnapshot_result$schema = () => (
   'detailPaths': z.array(z.string()).readonly().optional().describe('Small file metadata for a stable collapsed tool summary. No file contents.'),
   'detailOperation': z.union([z.literal("write"), z.literal("edit")]).readonly().optional(),
   'display': z.object({
+  'codexReviewLimit': z.union([z.undefined(), z.object({
+  'group': z.number().readonly(),
+  'retryAt': z.union([z.undefined(), z.string()]).readonly().optional(),
+})]).readonly().optional().describe('Prompt-local ordinal. Never a provider thread id or an approval decision.'),
+  'hostFileTool': z.union([z.undefined(), z.literal("write"), z.literal("edit")]).readonly().optional(),
   'diffs': z.union([z.undefined(), z.array(z.object({
   'path': z.string().readonly(),
   'oldText': z.union([z.literal(null), z.string()]).readonly(),
@@ -394,7 +432,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_agentSessionFollow_result$schema = () =>
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
-  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect")]).readonly(),
+  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect"), z.literal("claude-opt-in")]).readonly(),
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
@@ -496,7 +534,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_agentSessionFollow_result$schema = () =>
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
-  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect")]).readonly(),
+  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect"), z.literal("claude-opt-in")]).readonly(),
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
@@ -600,7 +638,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_agentSessionSnapshot_result$schema = () 
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
-  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect")]).readonly(),
+  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect"), z.literal("claude-opt-in")]).readonly(),
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
@@ -725,7 +763,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_auditTimeline_result$schema = () => (_za
   'kind': z.string().readonly(),
   'severity': z.union([z.literal("info"), z.literal("warning"), z.literal("error")]).readonly(),
   'category': z.union([z.literal("recovery"), z.literal("permission"), z.literal("agent"), z.literal("files")]).readonly(),
-  'summaryCode': z.union([z.literal("binding.established"), z.literal("permission.asked"), z.literal("permission.ai-review-started"), z.literal("permission.ai-review-result"), z.literal("permission.pre-tool-denied"), z.literal("permission.codebuddy-review"), z.literal("permission.bridge"), z.literal("permission.decided"), z.literal("permission.ai-decided"), z.literal("permission.decision-withdrawn"), z.literal("permission.opencode-ai-decided"), z.literal("permission.card-decided"), z.literal("reconciliation.required"), z.literal("replay.matched"), z.literal("replay.different"), z.literal("replay.overflow"), z.literal("replay.not-compared"), z.literal("restore.reused"), z.literal("restore.resumed"), z.literal("restore.loaded"), z.literal("restore.history"), z.literal("replay.unavailable"), z.literal("degradation.recorded"), z.literal("filesystem.operation"), z.literal("filesystem.read"), z.literal("filesystem.write"), z.literal("terminal.operation"), z.literal("session-fork.completed"), z.literal("agent.event")]).readonly(),
+  'summaryCode': z.union([z.literal("binding.established"), z.literal("permission.asked"), z.literal("permission.ai-review-started"), z.literal("permission.ai-review-result"), z.literal("permission.pre-tool-denied"), z.literal("permission.codebuddy-review"), z.literal("permission.bridge"), z.literal("permission.decided"), z.literal("permission.ai-decided"), z.literal("permission.decision-withdrawn"), z.literal("permission.opencode-ai-decided"), z.literal("permission.review-decided"), z.literal("permission.card-decided"), z.literal("reconciliation.required"), z.literal("replay.matched"), z.literal("replay.different"), z.literal("replay.overflow"), z.literal("replay.not-compared"), z.literal("restore.reused"), z.literal("restore.resumed"), z.literal("restore.loaded"), z.literal("restore.history"), z.literal("replay.unavailable"), z.literal("degradation.recorded"), z.literal("filesystem.operation"), z.literal("filesystem.read"), z.literal("filesystem.write"), z.literal("terminal.operation"), z.literal("session-fork.completed"), z.literal("agent.event")]).readonly(),
   'subject': z.union([z.literal(null), z.string()]).readonly(),
   'status': z.union([z.literal(null), z.string()]).readonly(),
   'detail': z.union([z.literal(null), z.string()]).readonly(),
@@ -733,7 +771,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_auditTimeline_result$schema = () => (_za
   'snapshotHead': z.union([z.literal(null), z.number()]).readonly().describe('Fixed durable high-water mark used by every page in one export.'),
   'scannedThrough': z.number().readonly().describe('Last physical sidecar sequence inspected. May advance over malformed rows.'),
   'scannedRecords': z.union([z.literal(null), z.number()]).readonly().describe('Physical rows examined by a snapshot scan; unavailable on ordinary live pages.'),
-  'unreadableRecords': z.number().readonly().describe('Malformed stored rows skipped during this page; only known for snapshot scans.'),
+  'unreadableRecords': z.number().readonly().describe('Malformed stored rows skipped while advancing this page.'),
   'nextCursor': z.union([z.literal(null), z.number()]).readonly(),
   'hasMore': z.boolean().readonly(),
 }))
@@ -750,6 +788,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_backendOf_result$schema = () => (_zaimok
   'state': z.literal("established").readonly(),
   'provider': z.string().readonly(),
   'acpBinding': z.literal(true).readonly().optional(),
+  'replacedAgent': z.literal(true).readonly().optional(),
 })]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_boundSessions_parameter_0$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_boundSessions_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_boundSessions_parameter_0$schema$value ??= z.string())
@@ -766,6 +805,12 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_clearAgentPreselection_parameter_0$schem
 }))
 let _zaimokuza_dsh_acp_adapter_dshAcp_clearAgentPreselection_result$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_clearAgentPreselection_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_clearAgentPreselection_result$schema$value ??= z.void())
+let _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0$schema$value ??= z.string())
+let _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1$schema$value ??= z.number())
+let _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_result$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_result$schema$value ??= z.void())
 let _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_parameter_0$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_parameter_0$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_result$schema$value
@@ -773,6 +818,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_result$schema = () 
   'sessionId': z.string().readonly(),
   'agent': z.string().readonly(),
   'model': z.string().readonly(),
+  'profileMatches': z.boolean().readonly().optional().describe('Display metadata only. Omitted when the original profile cannot be confirmed.'),
 })))
 let _zaimokuza_dsh_acp_adapter_dshAcp_handoff_parameter_0$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_handoff_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_handoff_parameter_0$schema$value ??= z.string())
@@ -827,9 +873,32 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_health_parameter_0$schema = () => (_zaim
 })]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_health_result$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_health_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_health_result$schema$value ??= z.object({
+  'nativeReviewCatalogs': z.array(z.object({
+  'profileId': z.string().readonly(),
+  'name': z.string().readonly(),
+  'identity': z.string().readonly(),
+  'models': z.array(z.object({
+  'id': z.string().readonly(),
+  'name': z.string().readonly(),
+})).readonly(),
+})).readonly().optional(),
   'providers': z.array(z.object({
+  'reasoningGroups': z.array(z.object({
+  'models': z.array(z.object({
+  'id': z.string().readonly(),
+  'name': z.string().readonly(),
+})).readonly(),
+  'efforts': z.array(z.object({
+  'id': z.string().readonly(),
+  'name': z.string().readonly(),
+})).readonly(),
+})).readonly().optional().describe('Choices from this launch\'s last successful probe. Settings managers only.'),
   'reviewVersionUnsupported': z.literal(true).readonly().optional(),
   'reviewIdentity': z.string().readonly().optional().describe('Verified launch configuration for an explicit review selection. Settings managers only.'),
+  'reviewModels': z.array(z.object({
+  'id': z.string().readonly(),
+  'name': z.string().readonly(),
+})).readonly().optional(),
   'openCodeReviewModels': z.array(z.object({
   'id': z.string().readonly(),
   'name': z.string().readonly(),
@@ -865,8 +934,8 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_health_result$schema = () => (_zaimokuza
   'version': z.string().readonly(),
 })]).readonly(),
   'capabilities': z.union([z.literal(null), z.object({
-  'loadSession': z.boolean().readonly().describe('`session/load`（重启后恢复 ACP 上下文的前提）。'),
-  'sessionList': z.boolean().readonly().describe('`session/list`（恢复前查重/列会话）。'),
+  'loadSession': z.boolean().readonly().describe('`session/load`（可按已绑定的 ID 加载会话，恢复也可使用 `session/resume`）。'),
+  'sessionList': z.boolean().readonly().describe('`session/list`（仅记录 Agent 声明，恢复流程不列举会话）。'),
   'sessionClose': z.boolean().readonly().describe('`session/close`（probe/会话清理的「释放资源」步）。'),
   'sessionDelete': z.boolean().readonly().describe('`session/delete`（probe/会话清理的「移出 session/list」步）。'),
   'promptImage': z.boolean().readonly().describe('prompt 可携带图片。'),
@@ -930,6 +999,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_ownedProviderRoutes_result$schema = () =
   'providers': z.array(z.string()).readonly().describe('Live routes registered by this plugin on the Host.'),
   'switchableProviders': z.array(z.string()).readonly().optional().describe('Live providers verified to support switching named models on the same main ACP session.'),
   'generations': z.record(z.string(), z.string()).readonly().readonly().optional().describe('Opaque registration lifetimes. An existing user choice cannot authorize a replacement Agent.'),
+  'reinstalledProviders': z.array(z.string()).readonly().optional().describe('Live names reused after deletion. Check the session binding before continuing a prior conversation.'),
   'historicalProviders': z.array(z.string()).readonly().describe('Routes referenced by stored bindings. Only a session-specific record proves historical ownership.'),
 }))
 let _zaimokuza_dsh_acp_adapter_dshAcp_projectedSubagentIds_result$schema$value
@@ -965,9 +1035,9 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_recentApprovalReviews_result$schema = ()
   'reviews': z.array(z.object({
   'seq': z.number().readonly(),
   'time': z.number().readonly(),
-  'reviewer': z.union([z.literal("devin"), z.literal("opencode")]).readonly().optional(),
+  'reviewer': z.union([z.literal("devin"), z.literal("codex"), z.literal("claude"), z.literal("codebuddy"), z.literal("opencode"), z.literal("dsh")]).readonly().optional(),
   'model': z.string().readonly().optional(),
-  'operation': z.union([z.literal("edit"), z.literal("other"), z.literal("read"), z.literal("delete"), z.literal("move"), z.literal("search"), z.literal("execute"), z.literal("think"), z.literal("fetch"), z.literal("switch_mode")]).readonly().optional(),
+  'operation': z.union([z.literal("read"), z.literal("edit"), z.literal("other"), z.literal("delete"), z.literal("move"), z.literal("search"), z.literal("execute"), z.literal("think"), z.literal("fetch"), z.literal("switch_mode")]).readonly().optional(),
   'reviewSeq': z.number().readonly().optional().describe('First independent review in the request. Stable across a later decision or withdrawal.'),
   'reviewTime': z.number().readonly().optional().describe('Time of the first review fact. time above is the latest effective transition.'),
   'detail': z.object({
@@ -975,7 +1045,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_recentApprovalReviews_result$schema = ()
   'argv': z.array(z.string()).readonly().optional(),
   'paths': z.array(z.string()).readonly().optional(),
 }).readonly().optional(),
-  'failureCode': z.union([z.literal("model-unavailable"), z.literal("incomplete-evidence"), z.literal("invalid-response"), z.literal("unverified-reviewer"), z.literal("review-unavailable")]).readonly().optional(),
+  'failureCode': z.union([z.literal("model-unavailable"), z.literal("incomplete-evidence"), z.literal("invalid-response"), z.literal("unverified-reviewer"), z.literal("unverified-review-account"), z.literal("review-usage-limit"), z.literal("review-unavailable")]).readonly().optional(),
   'reason': z.string().readonly().optional(),
   'alternative': z.string().readonly().optional(),
   'durationMs': z.number().readonly().optional().describe('Measured worker review time, in milliseconds. Missing for old or pending attempts.'),
@@ -1056,6 +1126,37 @@ let _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_2$schema$valu
 const _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_2$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_2$schema$value ??= z.number())
 let _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_result$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_result$schema$value ??= z.void())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0$schema$value ??= z.string())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1$schema$value ??= z.string())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2$schema$value ??= z.number())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3$schema$value ??= z.object({
+  'name': z.string().describe('Display name; the selector group label is `<name> · ACP`.'),
+  'command': z.string().describe('Executable probed per catalog refresh.'),
+  'args': z.array(z.string()),
+  'env': z.record(z.string(), z.string()).describe('Agent environment from settings; native sessions preserve these values.'),
+  'loginHint': z.string().optional().describe('Login guidance shown when a probe fails with auth_required.'),
+  'runtime': z.union([z.literal("devin"), z.literal("codex"), z.literal("claude"), z.literal("codebuddy"), z.literal("antigravity"), z.literal("kimi")]).optional().describe('Explicit specialized runtime; the original supported built-in profile IDs remain a fallback. Catalog metadata never grants runtime behavior. Unknown profiles use generic ACP.'),
+  'autoRefreshAccount': z.boolean().optional().describe('Explicit opt-in for a custom launcher that always uses one local login.'),
+  'catalogId': z.string().optional().describe('Registry identity for display metadata only; never grants runtime behavior.'),
+  'defaultReasoningEffort': z.string().optional().describe('Picker defaults use raw ACP effort and model IDs, subject to the model\'s advertised options.'),
+  'modelDefaultReasoningEfforts': z.record(z.string(), z.string()).optional(),
+  'openCodeReviewModel': z.string().optional().describe('Optional review model when AI approval is enabled. By default, use the confirmed session model.'),
+  'openCodeProjectTools': z.array(z.object({
+  'directory': z.string().readonly(),
+  'tool': z.string().readonly(),
+})).optional().describe('DSH tools explicitly allowed for the listed local OpenCode projects.'),
+  'delegatedMode': z.string().optional().describe('Exact native mode ID requested for fresh delegated sessions of this profile.'),
+  'nativeFileTools': z.array(z.union([z.literal("read"), z.literal("glob"), z.literal("grep"), z.literal("write"), z.literal("edit"), z.literal("apply_patch")])).optional(),
+  'nativeFileWorkspaces': z.array(z.string()).optional().describe('Exact local workspace directories whose native file operations the user enabled.'),
+}))
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4$schema$value ??= z.array(z.string()))
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_result$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_result$schema$value ??= z.void())
 let _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_0$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_0$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_1$schema$value
@@ -1075,7 +1176,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_result$schema = () 
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_0$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_0$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_0$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1$schema$value
-const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1$schema$value ??= z.number())
+const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1$schema$value ??= z.union([z.number(), z.object({
+  'failureSeq': z.number(),
+  'provider': z.string(),
+  'model': z.string(),
+})]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_result$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_result$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_result$schema$value ??= z.void())
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryOriginal_parameter_0$schema$value
@@ -1146,7 +1251,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_setAgentSessionOption_result$schema = ()
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
-  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect")]).readonly(),
+  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect"), z.literal("claude-opt-in")]).readonly(),
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
@@ -1263,7 +1368,7 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_setTeamMemberMode_result$schema = () => 
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
-  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect")]).readonly(),
+  'reason': z.union([z.literal("agent"), z.literal("environment"), z.literal("reconnect"), z.literal("claude-opt-in")]).readonly(),
   'historyRevision': z.number().readonly().optional().describe('Session-local invalidation for committed review facts. Open views reread the durable ledger.'),
 }), z.object({
   'state': z.literal("manual").readonly(),
@@ -1416,6 +1521,8 @@ let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_2_strict$schema$val
 const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_2_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_2_strict$schema$value ??= z.union([z.undefined(), z.literal(false), z.literal(true)]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_3_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_3_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_3_strict$schema$value ??= z.union([z.undefined(), z.literal(false), z.literal(true)]))
+let _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4_strict$schema$value ??= z.union([z.undefined(), z.number()]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentPage_parameter_0_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentPage_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentPage_parameter_0_strict$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentPage_parameter_1_strict$schema$value
@@ -1510,6 +1617,10 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_clearAgentPreselection_parameter_0_stric
   'provider': z.string().readonly(),
   'preselectionRevision': z.number().readonly().optional().describe('First-turn writes must name the revision displayed in this composer.'),
 }))
+let _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0_strict$schema$value ??= z.string())
+let _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1_strict$schema$value ??= z.number())
 let _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_parameter_0_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_parameter_0_strict$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_handoff_parameter_0_strict$schema$value
@@ -1572,6 +1683,35 @@ let _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_1_strict$sche
 const _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_1_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_1_strict$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_2_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_2_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_parameter_2_strict$schema$value ??= z.number())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0_strict$schema$value ??= z.string())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1_strict$schema$value ??= z.string())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2_strict$schema$value ??= z.number())
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3_strict$schema$value ??= z.strictObject({
+  'name': z.string().describe('Display name; the selector group label is `<name> · ACP`.'),
+  'command': z.string().describe('Executable probed per catalog refresh.'),
+  'args': z.array(z.string()),
+  'env': z.record(z.string(), z.string()).describe('Agent environment from settings; native sessions preserve these values.'),
+  'loginHint': z.string().optional().describe('Login guidance shown when a probe fails with auth_required.'),
+  'runtime': z.union([z.literal("devin"), z.literal("codex"), z.literal("claude"), z.literal("codebuddy"), z.literal("antigravity"), z.literal("kimi")]).optional().describe('Explicit specialized runtime; the original supported built-in profile IDs remain a fallback. Catalog metadata never grants runtime behavior. Unknown profiles use generic ACP.'),
+  'autoRefreshAccount': z.boolean().optional().describe('Explicit opt-in for a custom launcher that always uses one local login.'),
+  'catalogId': z.string().optional().describe('Registry identity for display metadata only; never grants runtime behavior.'),
+  'defaultReasoningEffort': z.string().optional().describe('Picker defaults use raw ACP effort and model IDs, subject to the model\'s advertised options.'),
+  'modelDefaultReasoningEfforts': z.record(z.string(), z.string()).optional(),
+  'openCodeReviewModel': z.string().optional().describe('Optional review model when AI approval is enabled. By default, use the confirmed session model.'),
+  'openCodeProjectTools': z.array(z.strictObject({
+  'directory': z.string().readonly(),
+  'tool': z.string().readonly(),
+})).optional().describe('DSH tools explicitly allowed for the listed local OpenCode projects.'),
+  'delegatedMode': z.string().optional().describe('Exact native mode ID requested for fresh delegated sessions of this profile.'),
+  'nativeFileTools': z.array(z.union([z.literal("read"), z.literal("glob"), z.literal("grep"), z.literal("write"), z.literal("edit"), z.literal("apply_patch")])).optional(),
+  'nativeFileWorkspaces': z.array(z.string()).optional().describe('Exact local workspace directories whose native file operations the user enabled.'),
+}))
+let _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4_strict$schema$value
+const _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4_strict$schema$value ??= z.array(z.string()))
 let _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_0_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_0_strict$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_1_strict$schema$value
@@ -1589,7 +1729,11 @@ const _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_parameter_2_strict$
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_0_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_0_strict$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1_strict$schema$value
-const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1_strict$schema$value ??= z.number())
+const _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1_strict$schema$value ??= z.union([z.number(), z.strictObject({
+  'failureSeq': z.number(),
+  'provider': z.string(),
+  'model': z.string(),
+})]))
 let _zaimokuza_dsh_acp_adapter_dshAcp_retryOriginal_parameter_0_strict$schema$value
 const _zaimokuza_dsh_acp_adapter_dshAcp_retryOriginal_parameter_0_strict$schema = () => (_zaimokuza_dsh_acp_adapter_dshAcp_retryOriginal_parameter_0_strict$schema$value ??= z.string())
 let _zaimokuza_dsh_acp_adapter_dshAcp_scheduleStorageCompaction_parameter_0_strict$schema$value
@@ -1717,6 +1861,23 @@ const $remote = createTypertRemoteInfo({
             jsonSchema: {"type":"boolean","enum":[false,true]},
           },
         },
+        {
+          name: 'expected',
+          source: 'json',
+          acceptsUndefined: true,
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/accountUsage:expected',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4$schema,
+            jsonSchema: {"type":"number"},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/accountUsage:expected',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_parameter_4_strict$schema,
+            jsonSchema: {"type":"number"},
+          },
+        },
       ],
       result: {
         mode: 'strict',
@@ -1724,7 +1885,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_accountUsage_result$schema,
         jsonSchemaError: 'typert tool schema: unsupported never value',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":189,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":219,"column":9},
     },
     'dshAcp/activityCurrentPage': {
       service: 'dshAcp',
@@ -1769,9 +1930,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpActivityWindowPageView',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentPage_result$schema,
-        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"},"nextActivitySeq":{"oneOf":[{"type":"null","const":null},{"type":"number"}]}},"required":["sessionId","activities","head","nextActivitySeq"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"},"nextActivitySeq":{"oneOf":[{"type":"null","const":null},{"type":"number"}]}},"required":["sessionId","activities","head","nextActivitySeq"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":329,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":395,"column":9},
     },
     'dshAcp/activityCurrentWindows': {
       service: 'dshAcp',
@@ -1816,9 +1977,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpActivityWindowsView',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_activityCurrentWindows_result$schema,
-        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"head":{"type":"number"},"windows":{"type":"array","items":{"type":"object","properties":{"promptAnchorMessageId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"nextActivitySeq":{"oneOf":[{"type":"null","const":null},{"type":"number"}]}},"required":["promptAnchorMessageId","activities","nextActivitySeq"],"additionalProperties":true}}},"required":["sessionId","head","windows"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"head":{"type":"number"},"windows":{"type":"array","items":{"type":"object","properties":{"promptAnchorMessageId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"nextActivitySeq":{"oneOf":[{"type":"null","const":null},{"type":"number"}]}},"required":["promptAnchorMessageId","activities","nextActivitySeq"],"additionalProperties":true}}},"required":["sessionId","head","windows"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":339,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":405,"column":9},
     },
     'dshAcp/activityDetail': {
       service: 'dshAcp',
@@ -1863,9 +2024,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpActivityView',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_activityDetail_result$schema,
-        jsonSchema: {"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":349,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":415,"column":9},
     },
     'dshAcp/activityFollow': {
       service: 'dshAcp',
@@ -1912,9 +2073,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpActivityJournalFrame',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_activityFollow_result$schema,
-        jsonSchema: {"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"opened"},"cursor":{"type":"number"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"}},"required":["type","cursor","activities","head"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"entry"},"activity":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"required":["type","activity"],"additionalProperties":true}]},
+        jsonSchema: {"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"opened"},"cursor":{"type":"number"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"}},"required":["type","cursor","activities","head"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"entry"},"activity":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"required":["type","activity"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":383,"column":10},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":449,"column":10},
     },
     'dshAcp/activityPage': {
       service: 'dshAcp',
@@ -1960,9 +2121,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpActivityPageView',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_activityPage_result$schema,
-        jsonSchema: {"type":"object","properties":{"unreadableRecords":{"type":"number","description":"Physically scanned but unreadable revisions in a support snapshot."},"omittedEarlier":{"type":"boolean","description":"Present on the opening page of an explicitly requested recent export."},"sessionId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"},"nextCursor":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"hasMore":{"type":"boolean"}},"required":["sessionId","activities","head","nextCursor","hasMore"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"unreadableRecords":{"type":"number","description":"Physically scanned but unreadable revisions in a support snapshot."},"omittedEarlier":{"type":"boolean","description":"Present on the opening page of an explicitly requested recent export."},"sessionId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"},"nextCursor":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"hasMore":{"type":"boolean"}},"required":["sessionId","activities","head","nextCursor","hasMore"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":360,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":426,"column":9},
     },
     'dshAcp/activitySnapshot': {
       service: 'dshAcp',
@@ -2007,9 +2168,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpActivitySnapshotView',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_activitySnapshot_result$schema,
-        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"}},"required":["sessionId","activities","head"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"activities":{"type":"array","items":{"type":"object","properties":{"detailDeferred":{"type":"boolean","description":"Large detail is fetched on expansion, at this exact revision."},"detailPaths":{"type":"array","items":{"type":"string"},"description":"Small file metadata for a stable collapsed tool summary. No file contents."},"detailOperation":{"type":"string","enum":["write","edit"]},"display":{"type":"object","properties":{"codexReviewLimit":{"type":"object","properties":{"group":{"type":"number"},"retryAt":{"type":"string"}},"required":["group"],"additionalProperties":true,"description":"Prompt-local ordinal. Never a provider thread id or an approval decision."},"hostFileTool":{"type":"string","enum":["write","edit"]},"diffs":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string"},"oldText":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"newText":{"type":"string"}},"required":["path","oldText","newText"],"additionalProperties":true}},"plan":{"type":"array","items":{"type":"object","properties":{"content":{"type":"string"},"status":{"type":"string","enum":["completed","pending","in_progress"]},"priority":{"type":"string","enum":["low","medium","high"]}},"required":["content","status"],"additionalProperties":true}},"planPath":{"type":"string"},"planMarkdown":{"type":"string"},"unavailable":{"type":"string","enum":["too-large","invalid"]}},"required":[],"additionalProperties":true,"description":"Complete, normalized display fields. Independent from bounded raw diagnostics."},"contentIndex":{"type":"number"},"dshSessionId":{"type":"string"},"ownerDshSessionId":{"type":"string"},"promptAnchorMessageId":{"type":"string"},"activityId":{"type":"string"},"activitySeq":{"type":"number"},"revisionSeq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string","enum":["tool","plan","terminal","diff","resource","delegated","review-decline","review-decision","other"]},"status":{"type":"string","enum":["completed","cancelled","failed","running","unfinished"]},"presentation":{"type":"string"},"rawDetail":{"type":"string"},"rawDetailRef":{"type":"string"}},"required":["dshSessionId","ownerDshSessionId","promptAnchorMessageId","activityId","activitySeq","revisionSeq","time","kind","status","presentation"],"additionalProperties":true}},"head":{"type":"number"}},"required":["sessionId","activities","head"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":320,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":386,"column":9},
     },
     'dshAcp/agentSessionFollow': {
       service: 'dshAcp',
@@ -2041,7 +2202,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_agentSessionFollow_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":475,"column":10},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":546,"column":10},
     },
     'dshAcp/agentSessionSnapshot': {
       service: 'dshAcp',
@@ -2071,7 +2232,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_agentSessionSnapshot_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":464,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":532,"column":9},
     },
     'dshAcp/approvalChildren': {
       service: 'dshAcp',
@@ -2101,7 +2262,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_approvalChildren_result$schema,
         jsonSchema: {"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"parentSessionId":{"type":"string"},"name":{"type":"string"},"mode":{"type":"string","enum":["continuable","one-shot"]},"pendingApproval":{"type":"object","properties":{"requestId":{"type":"string"},"toolCallId":{"type":"string"}},"required":["requestId","toolCallId"],"additionalProperties":true,"description":"Optional display identity for the one live binary ACP approval. Never authorizes an answer."},"path":{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"name":{"type":"string"}},"required":["sessionId","name"],"additionalProperties":true},"description":"Direct-child to descendant path; never includes unrelated or inherited history."}},"required":["sessionId","parentSessionId","name","mode","path"],"additionalProperties":true}},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":409,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":475,"column":9},
     },
     'dshAcp/auditTimeline': {
       service: 'dshAcp',
@@ -2146,9 +2307,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpAuditTimelinePage',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_auditTimeline_result$schema,
-        jsonSchema: {"type":"object","properties":{"omittedEarlier":{"type":"boolean","description":"Present on the opening page of an explicitly requested recent export."},"sessionId":{"type":"string"},"entries":{"type":"array","items":{"type":"object","properties":{"seq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string"},"severity":{"type":"string","enum":["info","warning","error"]},"category":{"type":"string","enum":["recovery","permission","agent","files"]},"summaryCode":{"type":"string","enum":["binding.established","permission.asked","permission.ai-review-started","permission.ai-review-result","permission.pre-tool-denied","permission.codebuddy-review","permission.bridge","permission.decided","permission.ai-decided","permission.decision-withdrawn","permission.opencode-ai-decided","permission.card-decided","reconciliation.required","replay.matched","replay.different","replay.overflow","replay.not-compared","restore.reused","restore.resumed","restore.loaded","restore.history","replay.unavailable","degradation.recorded","filesystem.operation","filesystem.read","filesystem.write","terminal.operation","session-fork.completed","agent.event"]},"subject":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"status":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["seq","time","kind","severity","category","summaryCode","subject","status","detail"],"additionalProperties":true}},"snapshotHead":{"oneOf":[{"type":"null","const":null},{"type":"number"}],"description":"Fixed durable high-water mark used by every page in one export."},"scannedThrough":{"type":"number","description":"Last physical sidecar sequence inspected. May advance over malformed rows."},"scannedRecords":{"oneOf":[{"type":"null","const":null},{"type":"number"}],"description":"Physical rows examined by a snapshot scan; unavailable on ordinary live pages."},"unreadableRecords":{"type":"number","description":"Malformed stored rows skipped during this page; only known for snapshot scans."},"nextCursor":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"hasMore":{"type":"boolean"}},"required":["sessionId","entries","snapshotHead","scannedThrough","scannedRecords","unreadableRecords","nextCursor","hasMore"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"omittedEarlier":{"type":"boolean","description":"Present on the opening page of an explicitly requested recent export."},"sessionId":{"type":"string"},"entries":{"type":"array","items":{"type":"object","properties":{"seq":{"type":"number"},"time":{"type":"number"},"kind":{"type":"string"},"severity":{"type":"string","enum":["info","warning","error"]},"category":{"type":"string","enum":["recovery","permission","agent","files"]},"summaryCode":{"type":"string","enum":["binding.established","permission.asked","permission.ai-review-started","permission.ai-review-result","permission.pre-tool-denied","permission.codebuddy-review","permission.bridge","permission.decided","permission.ai-decided","permission.decision-withdrawn","permission.opencode-ai-decided","permission.review-decided","permission.card-decided","reconciliation.required","replay.matched","replay.different","replay.overflow","replay.not-compared","restore.reused","restore.resumed","restore.loaded","restore.history","replay.unavailable","degradation.recorded","filesystem.operation","filesystem.read","filesystem.write","terminal.operation","session-fork.completed","agent.event"]},"subject":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"status":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["seq","time","kind","severity","category","summaryCode","subject","status","detail"],"additionalProperties":true}},"snapshotHead":{"oneOf":[{"type":"null","const":null},{"type":"number"}],"description":"Fixed durable high-water mark used by every page in one export."},"scannedThrough":{"type":"number","description":"Last physical sidecar sequence inspected. May advance over malformed rows."},"scannedRecords":{"oneOf":[{"type":"null","const":null},{"type":"number"}],"description":"Physical rows examined by a snapshot scan; unavailable on ordinary live pages."},"unreadableRecords":{"type":"number","description":"Malformed stored rows skipped while advancing this page."},"nextCursor":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"hasMore":{"type":"boolean"}},"required":["sessionId","entries","snapshotHead","scannedThrough","scannedRecords","unreadableRecords","nextCursor","hasMore"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":312,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":378,"column":9},
     },
     'dshAcp/backendOf': {
       service: 'dshAcp',
@@ -2176,9 +2337,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpBackendState',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_backendOf_result$schema,
-        jsonSchema: {"oneOf":[{"type":"object","properties":{"state":{"type":"string","const":"blank"}},"required":["state"],"additionalProperties":true},{"type":"object","properties":{"state":{"type":"string","const":"draft"},"provider":{"type":"string"},"model":{"type":"string"}},"required":["state","provider"],"additionalProperties":true},{"type":"object","properties":{"state":{"type":"string","const":"established"},"provider":{"type":"string"},"acpBinding":{"type":"boolean","const":true}},"required":["state","provider"],"additionalProperties":true}]},
+        jsonSchema: {"oneOf":[{"type":"object","properties":{"state":{"type":"string","const":"blank"}},"required":["state"],"additionalProperties":true},{"type":"object","properties":{"state":{"type":"string","const":"draft"},"provider":{"type":"string"},"model":{"type":"string"}},"required":["state","provider"],"additionalProperties":true},{"type":"object","properties":{"state":{"type":"string","const":"established"},"provider":{"type":"string"},"acpBinding":{"type":"boolean","const":true},"replacedAgent":{"type":"boolean","const":true}},"required":["state","provider"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":729,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":816,"column":9},
     },
     'dshAcp/boundSessions': {
       service: 'dshAcp',
@@ -2208,7 +2369,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_boundSessions_result$schema,
         jsonSchema: {"type":"object","properties":{"agentId":{"type":"string"},"count":{"type":"number"}},"required":["agentId","count"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":776,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":877,"column":9},
     },
     'dshAcp/clearAgentPreselection': {
       service: 'dshAcp',
@@ -2238,7 +2399,54 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_clearAgentPreselection_result$schema,
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":572,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":653,"column":9},
+    },
+    'dshAcp/confirmUnsentModel': {
+      service: 'dshAcp',
+      description: 'Recheck the original Agent and its named model without enqueueing the input.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'sessionId',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/confirmUnsentModel:sessionId',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0$schema,
+            jsonSchema: {"type":"string"},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/confirmUnsentModel:sessionId',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_0_strict$schema,
+            jsonSchema: {"type":"string"},
+          },
+        },
+        {
+          name: 'failureSeq',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/confirmUnsentModel:failureSeq',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1$schema,
+            jsonSchema: {"type":"number"},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/confirmUnsentModel:failureSeq',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_parameter_1_strict$schema,
+            jsonSchema: {"type":"number"},
+          },
+        },
+      ],
+      cancellation: { parameter: 'signal' },
+      result: {
+        mode: 'strict',
+        typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/confirmUnsentModel:result',
+        create: _zaimokuza_dsh_acp_adapter_dshAcp_confirmUnsentModel_result$schema,
+        jsonSchemaError: 'typert tool schema: unsupported void value',
+      },
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":263,"column":9},
     },
     'dshAcp/createdAgentSessions': {
       service: 'dshAcp',
@@ -2266,9 +2474,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/createdAgentSessions:result',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_createdAgentSessions_result$schema,
-        jsonSchema: {"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"agent":{"type":"string"},"model":{"type":"string"}},"required":["sessionId","agent","model"],"additionalProperties":true}},
+        jsonSchema: {"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"agent":{"type":"string"},"model":{"type":"string"},"profileMatches":{"type":"boolean","description":"Display metadata only. Omitted when the original profile cannot be confirmed."}},"required":["sessionId","agent","model"],"additionalProperties":true}},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":763,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":864,"column":9},
     },
     'dshAcp/handoff': {
       service: 'dshAcp',
@@ -2314,7 +2522,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_handoff_result$schema,
         jsonSchema: {"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"revision":{"type":"number"},"id":{"type":"string"},"sourceSessionId":{"type":"string"},"target":{"type":"object","properties":{"provider":{"type":"string"},"model":{"type":"string"},"reasoningEffort":{"type":"string"}},"required":["provider","model"],"additionalProperties":true},"destinationSessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"phase":{"type":"string","enum":["summarizing","draft","queued","completed","cancelled","interrupted"]},"document":{"type":"string"},"instruction":{"type":"string"},"allowHistory":{"type":"boolean"},"historyToolDisabled":{"type":"boolean","const":true}},"required":["revision","id","sourceSessionId","target","destinationSessionId","phase","document","instruction","allowHistory"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":108,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":113,"column":9},
     },
     'dshAcp/health': {
       service: 'dshAcp',
@@ -2343,9 +2551,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpHealthView',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_health_result$schema,
-        jsonSchema: {"type":"object","properties":{"providers":{"type":"array","items":{"type":"object","properties":{"reviewVersionUnsupported":{"type":"boolean","const":true},"reviewIdentity":{"type":"string","description":"Verified launch configuration for an explicit review selection. Settings managers only."},"openCodeReviewModels":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true},"description":"Available review models from a verified local peer."},"devinReviewModels":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}},"id":{"type":"string"},"name":{"type":"string"},"command":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"loginHint":{"oneOf":[{"type":"null","const":null},{"type":"string"}],"description":"Panel login guidance；provider 配置未带时为 null。"},"executable":{"type":"boolean","description":"`command -v` 等价物：PATH（或路径直给）上存在可执行文件。"},"version":{"oneOf":[{"type":"null","const":null},{"type":"string"}],"description":"`<command> --version` 首行（尽力而为）；超时/失败/跳过时为 null。"},"state":{"type":"string","enum":["ready","unavailable","saved-unverified","auth-required","incompatible"],"description":"五态状态（派生规则见 src/domain/session/agent-state.ts）。"},"checking":{"type":"boolean","const":true,"description":"Same configuration is being probed. State and diagnostics describe the last completed check."},"unavailableReason":{"type":"string","const":"agent-retired","description":"Configuration refusal is not a protocol probe or process failure."},"probe":{"oneOf":[{"type":"object","properties":{"status":{"type":"string","const":"never"},"at":{"type":"null","const":null}},"required":["status","at"],"additionalProperties":true},{"type":"object","properties":{"status":{"type":"string","const":"ok"},"at":{"type":"number"},"modelCount":{"type":"number"},"authMethods":{"oneOf":[{"type":"null","const":null},{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"description":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["id","name"],"additionalProperties":true}}]},"agentInfo":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"name":{"type":"string"},"version":{"type":"string"}},"required":["name","version"],"additionalProperties":true}]},"capabilities":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"loadSession":{"type":"boolean","description":"`session/load`（重启后恢复 ACP 上下文的前提）。"},"sessionList":{"type":"boolean","description":"`session/list`（恢复前查重/列会话）。"},"sessionClose":{"type":"boolean","description":"`session/close`（probe/会话清理的「释放资源」步）。"},"sessionDelete":{"type":"boolean","description":"`session/delete`（probe/会话清理的「移出 session/list」步）。"},"promptImage":{"type":"boolean","description":"prompt 可携带图片。"},"promptAudio":{"type":"boolean","description":"prompt 可携带音频。"},"promptEmbeddedContext":{"type":"boolean","description":"prompt 可携带嵌入上下文（Resource 块）。"},"mcpHttp":{"type":"boolean","description":"MCP over HTTP。"},"mcpSse":{"type":"boolean","description":"MCP over SSE。"}},"required":["loadSession","sessionList","sessionClose","sessionDelete","promptImage","promptAudio","promptEmbeddedContext","mcpHttp","mcpSse"],"additionalProperties":true}]},"cleanup":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"close":{"type":"string","enum":["failed","done","not-advertised"]},"delete":{"type":"string","enum":["failed","done","not-advertised"]},"message":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["close","delete","message"],"additionalProperties":true}]},"capabilityHash":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"protocolVersion":{"oneOf":[{"type":"null","const":null},{"type":"number"}],"description":"readiness：initialize 协商的 ACP 协议版本（probe 缓存条目早于 本特性/握手未给出时归 null，不编造）。"},"versionCompatibility":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["current","different","unknown"]}],"description":"兼容状态（agent-config.ts `acpVersionCompatibility` 直通，比对握手 agentInfo.version 与 registry 快照的上游版本）：无版本参考或握手无 版本 → null；快照无该 agent 版本 → 'unknown'；握手版本等于参考 → 'current'；不等 → 'different'（不阻断，仅如实展示）。"},"matrix":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"advertised":{"oneOf":[{"type":"null","const":null},{"type":"boolean","enum":[false,true]}]},"adapterPath":{"type":"string"},"hostSeam":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"status":{"type":"string","enum":["unsupported","supported","degraded"]},"note":{"type":"string"}},"required":["id","advertised","adapterPath","hostSeam","status"],"additionalProperties":true},"description":"端到端能力矩阵：host 侧由 capabilities（广告事实） × adapter path 计算（src/domain/policy/ capability-matrix.ts）；capabilities 为 null 时矩阵照常下发（广告列 全 null）。UI 只许展示本矩阵的交集结论，不再直译广告布尔。"}},"required":["status","at","modelCount","authMethods","agentInfo","capabilities","cleanup","capabilityHash","protocolVersion","versionCompatibility","matrix"],"additionalProperties":true},{"type":"object","properties":{"status":{"type":"string","const":"error"},"at":{"type":"number"},"failureKind":{"type":"string"},"message":{"type":"string"},"phase":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["initialize","session"]}]}},"required":["status","at","failureKind","message","phase"],"additionalProperties":true}],"description":"上次 probe 快照（llm-stub 缓存；首次目录构建前为 'never'）。成功分支携带 authMethods（收窄后）、agentInfo/capabilities（initialize 握手实际值）、 cleanup（清理事实）与 capabilityHash（握手能力的 sha256-16， 缺失归 null——条目早于本特性时如实为空，不编造）；失败分支携带 phase （probe 失败阶段；未标记归 null）。"}},"required":["id","name","command","args","loginHint","executable","version","state","probe"],"additionalProperties":true}},"liveSessions":{"oneOf":[{"type":"null","const":null},{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"continuity":{"type":"object","properties":{"status":{"type":"string","enum":["ok","blocked"]},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["status","cause","detail"],"additionalProperties":true}},"required":["sessionId","continuity"],"additionalProperties":true}}],"description":"活体 ACP 会话的连续性清单（未接线/无活体会话归 null 或空数组，如实区分）。"},"hostVersion":{"type":"object","properties":{"required":{"type":"string"},"running":{"type":"string"}},"required":["required","running"],"additionalProperties":true,"description":"Present only when this Host runs a DSH version other than the one the adapter is built for."},"localReviewUnavailable":{"type":"boolean","const":true,"description":"This Host cannot run an isolated review process on its execution backend."}},"required":["providers","liveSessions"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"nativeReviewCatalogs":{"type":"array","items":{"type":"object","properties":{"profileId":{"type":"string"},"name":{"type":"string"},"identity":{"type":"string"},"models":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}}},"required":["profileId","name","identity","models"],"additionalProperties":true}},"providers":{"type":"array","items":{"type":"object","properties":{"reasoningGroups":{"type":"array","items":{"type":"object","properties":{"models":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}},"efforts":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}}},"required":["models","efforts"],"additionalProperties":true},"description":"Choices from this launch's last successful probe. Settings managers only."},"reviewVersionUnsupported":{"type":"boolean","const":true},"reviewIdentity":{"type":"string","description":"Verified launch configuration for an explicit review selection. Settings managers only."},"reviewModels":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}},"openCodeReviewModels":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true},"description":"Available review models from a verified local peer."},"devinReviewModels":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}},"id":{"type":"string"},"name":{"type":"string"},"command":{"type":"string"},"args":{"type":"array","items":{"type":"string"}},"loginHint":{"oneOf":[{"type":"null","const":null},{"type":"string"}],"description":"Panel login guidance；provider 配置未带时为 null。"},"executable":{"type":"boolean","description":"`command -v` 等价物：PATH（或路径直给）上存在可执行文件。"},"version":{"oneOf":[{"type":"null","const":null},{"type":"string"}],"description":"`<command> --version` 首行（尽力而为）；超时/失败/跳过时为 null。"},"state":{"type":"string","enum":["ready","unavailable","saved-unverified","auth-required","incompatible"],"description":"五态状态（派生规则见 src/domain/session/agent-state.ts）。"},"checking":{"type":"boolean","const":true,"description":"Same configuration is being probed. State and diagnostics describe the last completed check."},"unavailableReason":{"type":"string","const":"agent-retired","description":"Configuration refusal is not a protocol probe or process failure."},"probe":{"oneOf":[{"type":"object","properties":{"status":{"type":"string","const":"never"},"at":{"type":"null","const":null}},"required":["status","at"],"additionalProperties":true},{"type":"object","properties":{"status":{"type":"string","const":"ok"},"at":{"type":"number"},"modelCount":{"type":"number"},"authMethods":{"oneOf":[{"type":"null","const":null},{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"},"description":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["id","name"],"additionalProperties":true}}]},"agentInfo":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"name":{"type":"string"},"version":{"type":"string"}},"required":["name","version"],"additionalProperties":true}]},"capabilities":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"loadSession":{"type":"boolean","description":"`session/load`（可按已绑定的 ID 加载会话，恢复也可使用 `session/resume`）。"},"sessionList":{"type":"boolean","description":"`session/list`（仅记录 Agent 声明，恢复流程不列举会话）。"},"sessionClose":{"type":"boolean","description":"`session/close`（probe/会话清理的「释放资源」步）。"},"sessionDelete":{"type":"boolean","description":"`session/delete`（probe/会话清理的「移出 session/list」步）。"},"promptImage":{"type":"boolean","description":"prompt 可携带图片。"},"promptAudio":{"type":"boolean","description":"prompt 可携带音频。"},"promptEmbeddedContext":{"type":"boolean","description":"prompt 可携带嵌入上下文（Resource 块）。"},"mcpHttp":{"type":"boolean","description":"MCP over HTTP。"},"mcpSse":{"type":"boolean","description":"MCP over SSE。"}},"required":["loadSession","sessionList","sessionClose","sessionDelete","promptImage","promptAudio","promptEmbeddedContext","mcpHttp","mcpSse"],"additionalProperties":true}]},"cleanup":{"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"close":{"type":"string","enum":["failed","done","not-advertised"]},"delete":{"type":"string","enum":["failed","done","not-advertised"]},"message":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["close","delete","message"],"additionalProperties":true}]},"capabilityHash":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"protocolVersion":{"oneOf":[{"type":"null","const":null},{"type":"number"}],"description":"readiness：initialize 协商的 ACP 协议版本（probe 缓存条目早于 本特性/握手未给出时归 null，不编造）。"},"versionCompatibility":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["current","different","unknown"]}],"description":"兼容状态（agent-config.ts `acpVersionCompatibility` 直通，比对握手 agentInfo.version 与 registry 快照的上游版本）：无版本参考或握手无 版本 → null；快照无该 agent 版本 → 'unknown'；握手版本等于参考 → 'current'；不等 → 'different'（不阻断，仅如实展示）。"},"matrix":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"advertised":{"oneOf":[{"type":"null","const":null},{"type":"boolean","enum":[false,true]}]},"adapterPath":{"type":"string"},"hostSeam":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"status":{"type":"string","enum":["unsupported","supported","degraded"]},"note":{"type":"string"}},"required":["id","advertised","adapterPath","hostSeam","status"],"additionalProperties":true},"description":"端到端能力矩阵：host 侧由 capabilities（广告事实） × adapter path 计算（src/domain/policy/ capability-matrix.ts）；capabilities 为 null 时矩阵照常下发（广告列 全 null）。UI 只许展示本矩阵的交集结论，不再直译广告布尔。"}},"required":["status","at","modelCount","authMethods","agentInfo","capabilities","cleanup","capabilityHash","protocolVersion","versionCompatibility","matrix"],"additionalProperties":true},{"type":"object","properties":{"status":{"type":"string","const":"error"},"at":{"type":"number"},"failureKind":{"type":"string"},"message":{"type":"string"},"phase":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["initialize","session"]}]}},"required":["status","at","failureKind","message","phase"],"additionalProperties":true}],"description":"上次 probe 快照（llm-stub 缓存；首次目录构建前为 'never'）。成功分支携带 authMethods（收窄后）、agentInfo/capabilities（initialize 握手实际值）、 cleanup（清理事实）与 capabilityHash（握手能力的 sha256-16， 缺失归 null——条目早于本特性时如实为空，不编造）；失败分支携带 phase （probe 失败阶段；未标记归 null）。"}},"required":["id","name","command","args","loginHint","executable","version","state","probe"],"additionalProperties":true}},"liveSessions":{"oneOf":[{"type":"null","const":null},{"type":"array","items":{"type":"object","properties":{"sessionId":{"type":"string"},"continuity":{"type":"object","properties":{"status":{"type":"string","enum":["ok","blocked"]},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["status","cause","detail"],"additionalProperties":true}},"required":["sessionId","continuity"],"additionalProperties":true}}],"description":"活体 ACP 会话的连续性清单（未接线/无活体会话归 null 或空数组，如实区分）。"},"hostVersion":{"type":"object","properties":{"required":{"type":"string"},"running":{"type":"string"}},"required":["required","running"],"additionalProperties":true,"description":"Present only when this Host runs a DSH version other than the one the adapter is built for."},"localReviewUnavailable":{"type":"boolean","const":true,"description":"This Host cannot run an isolated review process on its execution backend."}},"required":["providers","liveSessions"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":457,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":525,"column":9},
     },
     'dshAcp/nativeForkScope': {
       service: 'dshAcp',
@@ -2375,7 +2583,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_nativeForkScope_result$schema,
         jsonSchema: {"type":"string"},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":248,"column":3},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":314,"column":3},
     },
     'dshAcp/nativeForkUnsupported': {
       service: 'dshAcp',
@@ -2437,7 +2645,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_nativeForkUnsupported_result$schema,
         jsonSchema: {"oneOf":[{"type":"boolean","enum":[false,true]},{"type":"string","const":"historical-position"}]},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":266,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":332,"column":9},
     },
     'dshAcp/ownedProviderRoutes': {
       service: 'dshAcp',
@@ -2451,7 +2659,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_ownedProviderRoutes_result$schema,
         jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":430,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":496,"column":9},
     },
     'dshAcp/projectedSubagentIds': {
       service: 'dshAcp',
@@ -2464,7 +2672,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_projectedSubagentIds_result$schema,
         jsonSchema: {"type":"object","properties":{"sessionIds":{"type":"array","items":{"type":"string"}}},"required":["sessionIds"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":444,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":512,"column":9},
     },
     'dshAcp/rebindRecoveryBlank': {
       service: 'dshAcp',
@@ -2494,7 +2702,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_rebindRecoveryBlank_result$schema,
         jsonSchema: {"type":"object","properties":{"dshSessionId":{"type":"string"},"kind":{"type":"string","enum":["healthy","reconnect-required","outcome-unknown","reconciliation-required","session-lost","local-history-damaged","resumed-unverified"]},"waitStage":{"type":"string","enum":["permission","agent","tool","reconnect"],"description":"Live operation observed when diagnostics were read. A pending policy check can have several answerers."},"localStatus":{"type":"string","enum":["finishing-tools","saving-results","storage-error"],"description":"Volatile local settlement progress; omitted for stable recovery states."},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"provider":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"acpSessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"generation":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"interruptedTurnId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"interruptedMessageId":{"type":"string","description":"Proven DSH message owning the current uncertain dispatch, if retained."},"lastAttemptAt":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"lastUserAction":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"updatedAt":{"type":"number"}},"required":["dshSessionId","kind","cause","detail","provider","acpSessionId","generation","interruptedTurnId","lastAttemptAt","lastUserAction","updatedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":719,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":806,"column":9},
     },
     'dshAcp/recentApprovalReviews': {
       service: 'dshAcp',
@@ -2539,9 +2747,9 @@ const $remote = createTypertRemoteInfo({
         mode: 'strict',
         typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpReviewHistoryResponse',
         create: _zaimokuza_dsh_acp_adapter_dshAcp_recentApprovalReviews_result$schema,
-        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"reviews":{"type":"array","items":{"type":"object","properties":{"seq":{"type":"number"},"time":{"type":"number"},"reviewer":{"type":"string","enum":["devin","opencode"]},"model":{"type":"string"},"operation":{"type":"string","enum":["edit","other","read","delete","move","search","execute","think","fetch","switch_mode"]},"reviewSeq":{"type":"number","description":"First independent review in the request. Stable across a later decision or withdrawal."},"reviewTime":{"type":"number","description":"Time of the first review fact. time above is the latest effective transition."},"detail":{"type":"object","properties":{"command":{"type":"string"},"argv":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}}},"required":[],"additionalProperties":true},"failureCode":{"type":"string","enum":["model-unavailable","incomplete-evidence","invalid-response","unverified-reviewer","review-unavailable"]},"reason":{"type":"string"},"alternative":{"type":"string"},"durationMs":{"type":"number","description":"Measured worker review time, in milliseconds. Missing for old or pending attempts."},"judgment":{"type":"string","enum":["cancelled","error","high","unknown","unrecorded","not_high","timeout"]},"scope":{"type":"string","enum":["within_scope","conflicts","unclear"]},"reply":{"type":"string","enum":["cancelled","unrecorded","allow_once","allow_always","reject_once","reject_always","selected","withdrawn"]},"withdrawnReply":{"type":"string","enum":["allow_once","allow_always","reject_once","reject_always","selected"],"description":"The selection that lost effect. An old ledger may record withdrawal without a selection."},"source":{"type":"string","enum":["ai","approval","policy","delegation"],"description":"Source of the ACP decision, including the original selection when it was withdrawn."}},"required":["seq","time","judgment","reply"],"additionalProperties":true}},"nextBeforeSeq":{"type":"number","description":"Exclusive anchor for the next page, only present when older requests exist."}},"required":["sessionId","reviews"],"additionalProperties":true},
+        jsonSchema: {"type":"object","properties":{"sessionId":{"type":"string"},"reviews":{"type":"array","items":{"type":"object","properties":{"seq":{"type":"number"},"time":{"type":"number"},"reviewer":{"type":"string","enum":["devin","codex","claude","codebuddy","opencode","dsh"]},"model":{"type":"string"},"operation":{"type":"string","enum":["read","edit","other","delete","move","search","execute","think","fetch","switch_mode"]},"reviewSeq":{"type":"number","description":"First independent review in the request. Stable across a later decision or withdrawal."},"reviewTime":{"type":"number","description":"Time of the first review fact. time above is the latest effective transition."},"detail":{"type":"object","properties":{"command":{"type":"string"},"argv":{"type":"array","items":{"type":"string"}},"paths":{"type":"array","items":{"type":"string"}}},"required":[],"additionalProperties":true},"failureCode":{"type":"string","enum":["model-unavailable","incomplete-evidence","invalid-response","unverified-reviewer","unverified-review-account","review-usage-limit","review-unavailable"]},"reason":{"type":"string"},"alternative":{"type":"string"},"durationMs":{"type":"number","description":"Measured worker review time, in milliseconds. Missing for old or pending attempts."},"judgment":{"type":"string","enum":["cancelled","error","high","unknown","unrecorded","not_high","timeout"]},"scope":{"type":"string","enum":["within_scope","conflicts","unclear"]},"reply":{"type":"string","enum":["cancelled","unrecorded","allow_once","allow_always","reject_once","reject_always","selected","withdrawn"]},"withdrawnReply":{"type":"string","enum":["allow_once","allow_always","reject_once","reject_always","selected"],"description":"The selection that lost effect. An old ledger may record withdrawal without a selection."},"source":{"type":"string","enum":["ai","approval","policy","delegation"],"description":"Source of the ACP decision, including the original selection when it was withdrawn."}},"required":["seq","time","judgment","reply"],"additionalProperties":true}},"nextBeforeSeq":{"type":"number","description":"Exclusive anchor for the next page, only present when older requests exist."}},"required":["sessionId","reviews"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":801,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":902,"column":9},
     },
     'dshAcp/recoveryFollow': {
       service: 'dshAcp',
@@ -2573,7 +2781,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_recoveryFollow_result$schema,
         jsonSchema: {"oneOf":[{"type":"object","properties":{"type":{"type":"string","const":"opened"},"snapshot":{"type":"object","properties":{"dshSessionId":{"type":"string"},"kind":{"type":"string","enum":["healthy","reconnect-required","outcome-unknown","reconciliation-required","session-lost","local-history-damaged","resumed-unverified"]},"waitStage":{"type":"string","enum":["permission","agent","tool","reconnect"],"description":"Live operation observed when diagnostics were read. A pending policy check can have several answerers."},"localStatus":{"type":"string","enum":["finishing-tools","saving-results","storage-error"],"description":"Volatile local settlement progress; omitted for stable recovery states."},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"provider":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"acpSessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"generation":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"interruptedTurnId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"interruptedMessageId":{"type":"string","description":"Proven DSH message owning the current uncertain dispatch, if retained."},"lastAttemptAt":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"lastUserAction":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"updatedAt":{"type":"number"}},"required":["dshSessionId","kind","cause","detail","provider","acpSessionId","generation","interruptedTurnId","lastAttemptAt","lastUserAction","updatedAt"],"additionalProperties":true}},"required":["type","snapshot"],"additionalProperties":true},{"type":"object","properties":{"type":{"type":"string","const":"changed"},"snapshot":{"type":"object","properties":{"dshSessionId":{"type":"string"},"kind":{"type":"string","enum":["healthy","reconnect-required","outcome-unknown","reconciliation-required","session-lost","local-history-damaged","resumed-unverified"]},"waitStage":{"type":"string","enum":["permission","agent","tool","reconnect"],"description":"Live operation observed when diagnostics were read. A pending policy check can have several answerers."},"localStatus":{"type":"string","enum":["finishing-tools","saving-results","storage-error"],"description":"Volatile local settlement progress; omitted for stable recovery states."},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"provider":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"acpSessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"generation":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"interruptedTurnId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"interruptedMessageId":{"type":"string","description":"Proven DSH message owning the current uncertain dispatch, if retained."},"lastAttemptAt":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"lastUserAction":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"updatedAt":{"type":"number"}},"required":["dshSessionId","kind","cause","detail","provider","acpSessionId","generation","interruptedTurnId","lastAttemptAt","lastUserAction","updatedAt"],"additionalProperties":true}},"required":["type","snapshot"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":640,"column":10},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":722,"column":10},
     },
     'dshAcp/recoverySnapshot': {
       service: 'dshAcp',
@@ -2620,7 +2828,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_recoverySnapshot_result$schema,
         jsonSchema: {"type":"object","properties":{"dshSessionId":{"type":"string"},"kind":{"type":"string","enum":["healthy","reconnect-required","outcome-unknown","reconciliation-required","session-lost","local-history-damaged","resumed-unverified"]},"waitStage":{"type":"string","enum":["permission","agent","tool","reconnect"],"description":"Live operation observed when diagnostics were read. A pending policy check can have several answerers."},"localStatus":{"type":"string","enum":["finishing-tools","saving-results","storage-error"],"description":"Volatile local settlement progress; omitted for stable recovery states."},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"provider":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"acpSessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"generation":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"interruptedTurnId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"interruptedMessageId":{"type":"string","description":"Proven DSH message owning the current uncertain dispatch, if retained."},"lastAttemptAt":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"lastUserAction":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"updatedAt":{"type":"number"}},"required":["dshSessionId","kind","cause","detail","provider","acpSessionId","generation","interruptedTurnId","lastAttemptAt","lastUserAction","updatedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":626,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":707,"column":9},
     },
     'dshAcp/registerNativeFork': {
       service: 'dshAcp',
@@ -2682,11 +2890,105 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_registerNativeFork_result$schema,
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":289,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":355,"column":9},
+    },
+    'dshAcp/renameAgent': {
+      service: 'dshAcp',
+      description: 'Move one profile and its saved environment without returning its values.',
+      invocation: { kind: 'direct' },
+      parameters: [
+        {
+          name: 'sourceId',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:sourceId',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0$schema,
+            jsonSchema: {"type":"string"},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:sourceId',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_0_strict$schema,
+            jsonSchema: {"type":"string"},
+          },
+        },
+        {
+          name: 'targetId',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:targetId',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1$schema,
+            jsonSchema: {"type":"string"},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:targetId',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_1_strict$schema,
+            jsonSchema: {"type":"string"},
+          },
+        },
+        {
+          name: 'expectedRevision',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:expectedRevision',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2$schema,
+            jsonSchema: {"type":"number"},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:expectedRevision',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_2_strict$schema,
+            jsonSchema: {"type":"number"},
+          },
+        },
+        {
+          name: 'profile',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpAgentConfig',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3$schema,
+            jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter/client#AcpAgentConfig',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_3_strict$schema,
+            jsonSchemaError: 'typert tool schema: selected dictionaries require string keys and unconstrained JSON values',
+          },
+        },
+        {
+          name: 'remove',
+          source: 'json',
+          codec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:remove',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4$schema,
+            jsonSchema: {"type":"array","items":{"type":"string"}},
+          },
+          strictCodec: {
+            mode: 'strict',
+            typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:remove',
+            create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_parameter_4_strict$schema,
+            jsonSchema: {"type":"array","items":{"type":"string"}},
+          },
+        },
+      ],
+      result: {
+        mode: 'strict',
+        typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/renameAgent:result',
+        create: _zaimokuza_dsh_acp_adapter_dshAcp_renameAgent_result$schema,
+        jsonSchemaError: 'typert tool schema: unsupported void value',
+      },
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":175,"column":9},
     },
     'dshAcp/restoreHandoffSource': {
       service: 'dshAcp',
-      description: 'Restore the session after a provisional native cross-provider choice.',
+      description: 'Restore a provisional choice after a rejected model switch or a handoff.',
       invocation: { kind: 'direct' },
       parameters: [
         {
@@ -2744,7 +3046,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_restoreHandoffSource_result$schema,
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":150,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":155,"column":9},
     },
     'dshAcp/retryModelSwitchInput': {
       service: 'dshAcp',
@@ -2774,13 +3076,13 @@ const $remote = createTypertRemoteInfo({
             mode: 'strict',
             typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/retryModelSwitchInput:failureSeq',
             create: _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1$schema,
-            jsonSchema: {"type":"number"},
+            jsonSchema: {"oneOf":[{"type":"number"},{"type":"object","properties":{"failureSeq":{"type":"number"},"provider":{"type":"string"},"model":{"type":"string"}},"required":["failureSeq","provider","model"],"additionalProperties":true}]},
           },
           strictCodec: {
             mode: 'strict',
             typeSymbol: '@zaimokuza/dsh-acp-adapter#dshAcp/retryModelSwitchInput:failureSeq',
             create: _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_parameter_1_strict$schema,
-            jsonSchema: {"type":"number"},
+            jsonSchema: {"oneOf":[{"type":"number"},{"type":"object","properties":{"failureSeq":{"type":"number"},"provider":{"type":"string"},"model":{"type":"string"}},"required":["failureSeq","provider","model"],"additionalProperties":false}]},
           },
         },
       ],
@@ -2791,7 +3093,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_retryModelSwitchInput_result$schema,
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":226,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":269,"column":9},
     },
     'dshAcp/retryOriginal': {
       service: 'dshAcp',
@@ -2821,7 +3123,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_retryOriginal_result$schema,
         jsonSchema: {"type":"object","properties":{"dshSessionId":{"type":"string"},"kind":{"type":"string","enum":["healthy","reconnect-required","outcome-unknown","reconciliation-required","session-lost","local-history-damaged","resumed-unverified"]},"waitStage":{"type":"string","enum":["permission","agent","tool","reconnect"],"description":"Live operation observed when diagnostics were read. A pending policy check can have several answerers."},"localStatus":{"type":"string","enum":["finishing-tools","saving-results","storage-error"],"description":"Volatile local settlement progress; omitted for stable recovery states."},"cause":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"detail":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"provider":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"acpSessionId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"generation":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"interruptedTurnId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"interruptedMessageId":{"type":"string","description":"Proven DSH message owning the current uncertain dispatch, if retained."},"lastAttemptAt":{"oneOf":[{"type":"null","const":null},{"type":"number"}]},"lastUserAction":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"updatedAt":{"type":"number"}},"required":["dshSessionId","kind","cause","detail","provider","acpSessionId","generation","interruptedTurnId","lastAttemptAt","lastUserAction","updatedAt"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":713,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":800,"column":9},
     },
     'dshAcp/scheduleStorageCompaction': {
       service: 'dshAcp',
@@ -2851,7 +3153,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_scheduleStorageCompaction_result$schema,
         jsonSchema: {"type":"object","properties":{"bytes":{"type":"number"},"state":{"type":"string","enum":["completed","idle","scheduled","busy","insufficient-space","reclaim-pending","damaged","failed"]},"reclaimedBytes":{"type":"number"}},"required":["bytes","state","reclaimedBytes"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":176,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":206,"column":9},
     },
     'dshAcp/selectBlankSessionModel': {
       service: 'dshAcp',
@@ -2897,7 +3199,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_selectBlankSessionModel_result$schema,
         jsonSchemaError: 'typert tool schema: unsupported void value',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":135,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":140,"column":9},
     },
     'dshAcp/setAgentSessionOption': {
       service: 'dshAcp',
@@ -2943,7 +3245,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_setAgentSessionOption_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":553,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":627,"column":9},
     },
     'dshAcp/setTeamInteraction': {
       service: 'dshAcp',
@@ -2988,7 +3290,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_setTeamInteraction_result$schema,
         jsonSchema: {"type":"object","properties":{"interaction":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["members","interactive","team"]}]},"defaultInteraction":{"type":"string","enum":["members","interactive","team"]},"availableBeforeMembers":{"type":"boolean"}},"required":["interaction","defaultInteraction","availableBeforeMembers"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":403,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":469,"column":9},
     },
     'dshAcp/setTeamMemberMode': {
       service: 'dshAcp',
@@ -3049,7 +3351,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_setTeamMemberMode_result$schema,
         jsonSchemaError: 'typert tool schema: selected union branches overlap or have no required discriminator',
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":424,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":490,"column":9},
     },
     'dshAcp/setTeamMemberModel': {
       service: 'dshAcp',
@@ -3110,7 +3412,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_setTeamMemberModel_result$schema,
         jsonSchema: {"type":"object","properties":{"currentModel":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"pendingModel":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"models":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}},"writable":{"type":"boolean"},"unavailableReason":{"type":"string","const":"model-switch","description":"Only restoring currentModel is supported after this member has started."}},"required":["currentModel","pendingModel","models","writable"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":419,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":485,"column":9},
     },
     'dshAcp/storageUsage': {
       service: 'dshAcp',
@@ -3124,7 +3426,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_storageUsage_result$schema,
         jsonSchema: {"type":"object","properties":{"bytes":{"type":"number"},"state":{"type":"string","enum":["completed","idle","scheduled","busy","insufficient-space","reclaim-pending","damaged","failed"]},"reclaimedBytes":{"type":"number"}},"required":["bytes","state","reclaimedBytes"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":170,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":200,"column":9},
     },
     'dshAcp/teamInteraction': {
       service: 'dshAcp',
@@ -3153,7 +3455,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_teamInteraction_result$schema,
         jsonSchema: {"oneOf":[{"type":"null","const":null},{"type":"object","properties":{"interaction":{"oneOf":[{"type":"null","const":null},{"type":"string","enum":["members","interactive","team"]}]},"defaultInteraction":{"type":"string","enum":["members","interactive","team"]},"availableBeforeMembers":{"type":"boolean"}},"required":["interaction","defaultInteraction","availableBeforeMembers"],"additionalProperties":true}]},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":398,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":464,"column":9},
     },
     'dshAcp/teamMemberModels': {
       service: 'dshAcp',
@@ -3198,7 +3500,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_teamMemberModels_result$schema,
         jsonSchema: {"type":"object","properties":{"currentModel":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"pendingModel":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"models":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"name":{"type":"string"}},"required":["id","name"],"additionalProperties":true}},"writable":{"type":"boolean"},"unavailableReason":{"type":"string","const":"model-switch","description":"Only restoring currentModel is supported after this member has started."}},"required":["currentModel","pendingModel","models","writable"],"additionalProperties":true},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":414,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":480,"column":9},
     },
     'dshAcp/teamMembers': {
       service: 'dshAcp',
@@ -3227,7 +3529,7 @@ const $remote = createTypertRemoteInfo({
         create: _zaimokuza_dsh_acp_adapter_dshAcp_teamMembers_result$schema,
         jsonSchema: {"type":"array","items":{"type":"object","properties":{"profileId":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"sessionId":{"type":"string"},"name":{"type":"string"},"status":{"type":"string","enum":["running","inactive"]},"model":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"pendingModel":{"oneOf":[{"type":"null","const":null},{"type":"string"}]},"modelWritable":{"type":"boolean"},"modelUnavailableReason":{"oneOf":[{"type":"null","const":null},{"type":"string","const":"model-switch"}]},"description":{"oneOf":[{"type":"null","const":null},{"type":"string"}]}},"required":["profileId","sessionId","name","status","model","description"],"additionalProperties":true}},
       },
-      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":393,"column":9},
+      sourceLocation: {"file":"packages/dsh-acp-adapter/src/remote/service.ts","line":459,"column":9},
     },
   },
 }, z)

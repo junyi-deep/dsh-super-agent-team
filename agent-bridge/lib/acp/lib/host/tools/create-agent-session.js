@@ -1,3 +1,55 @@
+var __addDisposableResource = (this && this.__addDisposableResource) || function (env, value, async) {
+    if (value !== null && value !== void 0) {
+        if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
+        var dispose, inner;
+        if (async) {
+            if (!Symbol.asyncDispose) throw new TypeError("Symbol.asyncDispose is not defined.");
+            dispose = value[Symbol.asyncDispose];
+        }
+        if (dispose === void 0) {
+            if (!Symbol.dispose) throw new TypeError("Symbol.dispose is not defined.");
+            dispose = value[Symbol.dispose];
+            if (async) inner = dispose;
+        }
+        if (typeof dispose !== "function") throw new TypeError("Object not disposable.");
+        if (inner) dispose = function() { try { inner.call(this); } catch (e) { return Promise.reject(e); } };
+        env.stack.push({ value: value, dispose: dispose, async: async });
+    }
+    else if (async) {
+        env.stack.push({ async: true });
+    }
+    return value;
+};
+var __disposeResources = (this && this.__disposeResources) || (function (SuppressedError) {
+    return function (env) {
+        function fail(e) {
+            env.error = env.hasError ? new SuppressedError(e, env.error, "An error was suppressed during disposal.") : e;
+            env.hasError = true;
+        }
+        var r, s = 0;
+        function next() {
+            while (r = env.stack.pop()) {
+                try {
+                    if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
+                    if (r.dispose) {
+                        var result = r.dispose.call(r.value);
+                        if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) { fail(e); return next(); });
+                    }
+                    else s |= 1;
+                }
+                catch (e) {
+                    fail(e);
+                }
+            }
+            if (s === 1) return env.hasError ? Promise.reject(env.error) : Promise.resolve();
+            if (env.hasError) throw env.error;
+        }
+        return next();
+    };
+})(typeof SuppressedError === "function" ? SuppressedError : function (error, suppressed, message) {
+    var e = new Error(message);
+    return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+});
 import { watchSessionTool } from "./optional-session-tool.js";
 import { createHash } from 'node:crypto';
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm';
@@ -6,8 +58,8 @@ import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import { defineTool } from '@deepseek-ai/dsh-tools';
 import { ACP_AGENT_ID_PATTERN, acpRouteId } from "../../contract/agent-config.js";
 import { acpDeclaredModelRoute, acpModelSelection, isAcpModelRouteWithinBounds, } from "../../contract/model-selection.js";
-import { createHandoffDestination, transferLocation } from "../handoff/destination.js";
-import { hasLocalToolHost, transferHostError } from "../handoff/execution-host.js";
+import { createHandoffDestination, matchesTransferSource, transferLocation } from "../handoff/destination.js";
+import { hasLocalToolHost, observeColdSources, transferHostError } from "../handoff/execution-host.js";
 import { sameTransferLocation } from "../../contract/handoff.js";
 const taskSource = 'dsh-acp-adapter/agent-task';
 function mainSession(session) {
@@ -15,7 +67,11 @@ function mainSession(session) {
 }
 /** Only a foreground owner request that was both claimed and committed may create another top-level Session. */
 export class CreateSessionAuthority {
+    placementOf;
     turns = new WeakMap();
+    constructor(placementOf) {
+        this.placementOf = placementOf;
+    }
     claimed(session, turn, message) {
         let state = this.turns.get(session);
         if (state?.turn !== turn) {
@@ -25,8 +81,12 @@ export class CreateSessionAuthority {
         const source = message.source;
         if ('principal' in source && source.principal !== undefined)
             state.shared = true;
-        if (source.kind === 'user' && 'rpcId' in source && !state.ownerInput)
+        if (source.kind === 'user' && 'rpcId' in source && !state.ownerInput) {
             state.ownerInput = message.id;
+            // A running turn retains the directories it started with. A later tool
+            // call must not create a new chat in a silently expanded environment.
+            state.placement = this.placementOf?.(session);
+        }
     }
     committed(session, message) {
         const state = this.turns.get(session);
@@ -39,6 +99,9 @@ export class CreateSessionAuthority {
     }
     end(session) {
         this.turns.delete(session);
+    }
+    placement(session) {
+        return this.turns.get(session)?.placement;
     }
     owner(session) {
         const state = this.turns.get(session);
@@ -111,7 +174,7 @@ export function installCreateAgentSession(ctx, requests, profileIds, targetProfi
         'sessionPersistence',
         'workspaceRegistry',
     ], (scope) => {
-        const authority = new CreateSessionAuthority();
+        const authority = new CreateSessionAuthority((session) => transferLocation(scope, session, 'placement'));
         scope.on('agent/inbox/claimed', ({ agent, message, turn }) => authority.claimed(agent.session, turn, message), {
             global: true,
         });
@@ -124,23 +187,36 @@ export function installCreateAgentSession(ctx, requests, profileIds, targetProfi
         const liveRoot = (agent) => scope.agents.get(agent.id) === agent &&
             scope.sessions.get(agent.id) === agent.session &&
             agent.status === 'running';
-        scope.on('agent/pre-step', async ({ agent, modelSelection }, next) => {
-            const decision = await next();
-            if (decision.kind !== 'enter')
-                return decision;
-            for (const { source } of decision.messages) {
-                if (source.kind === taskSource && !hasLocalToolHost(scope, agent.session))
-                    throw transferHostError(scope);
-                if (source.kind === taskSource &&
-                    (closing ||
+        scope.on('agent/pre-step', async ({ agent, modelSelection, signal }, next) => {
+            const env_1 = { stack: [], error: void 0, hasError: false };
+            try {
+                const decision = await next();
+                if (decision.kind !== 'enter')
+                    return decision;
+                const tasks = decision.messages.flatMap(({ source }) => (source.kind === taskSource ? [source] : []));
+                if (!tasks.length)
+                    return decision;
+                const hosts = __addDisposableResource(env_1, await observeColdSources(scope, tasks.map((task) => task.sourceSessionId), signal), false);
+                for (const source of tasks) {
+                    hosts.check(source.sourceSessionId, agent.session);
+                    if (closing ||
                         (source.launchScope !== undefined &&
-                            !sameTransferLocation(transferLocation(scope, agent.session, 'execution'), source.launchScope)) ||
+                            (!sameTransferLocation(transferLocation(scope, agent.session, 'execution'), source.launchScope) ||
+                                !matchesTransferSource(scope, source.sourceSessionId, source.launchScope))) ||
                         modelSelection.provider !== acpRouteId(source.agent) ||
                         modelSelection.model !== source.model ||
-                        targetProfile(source.agent) !== source.profileIdentity))
-                    throw new Error('ACP_SESSION_TARGET_CHANGED: The intended Agent or model changed before the task was admitted.');
+                        targetProfile(source.agent) !== source.profileIdentity)
+                        throw new Error('ACP_SESSION_TARGET_CHANGED: The workspace, Agent or model changed before the task was admitted.');
+                }
+                return decision;
             }
-            return decision;
+            catch (e_1) {
+                env_1.error = e_1;
+                env_1.hasError = true;
+            }
+            finally {
+                __disposeResources(env_1);
+            }
         }, { prepend: true, global: true });
         const deps = {
             requests,
@@ -223,7 +299,7 @@ export function installCreateAgentSession(ctx, requests, profileIds, targetProfi
                     const owner = source && authority.owner(source.session);
                     if (!source || !owner)
                         throw new Error('ACP_SESSION_OWNER_REQUIRED: Ask the workspace owner to create a session from their desktop.');
-                    const placement = transferLocation(scope, source.session, 'placement');
+                    const placement = authority.placement(source.session);
                     if (!placement)
                         throw new Error('ACP_SESSION_TARGET_CHANGED: The owning workspace is unavailable.');
                     const work = createIndependentSession(deps, source.id, owner, args, () => {

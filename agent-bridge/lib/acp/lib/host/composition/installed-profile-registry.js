@@ -26,35 +26,6 @@ function runtimeView(adapter, sid) {
 }
 import { childService } from "../subagent/bridge-children.mjs";
 import { publishColdChild } from "../subagent/external-projector.js";
-const satProcessStarted = Date.now() - process.uptime() * 1000;
-async function interruptedRecovery(store, sessionId, state, startedAt) {
-  if (
-    state?.kind !== 'healthy' ||
-    state.dshSessionId !== sessionId ||
-    !state.acpSessionId ||
-    state.lastUserAction === 'rebind-blank'
-  )
-    return state
-  const key = await store.readUncertainDispatchKey(sessionId)
-  if (!key) return state
-  const pending = await store.readDispatch(sessionId, key)
-  if (
-    pending?.state !== 'dispatch-uncertain' ||
-    pending.dshSessionId !== sessionId ||
-    pending.provider !== state.provider ||
-    pending.key !== key ||
-    !(pending.createdAt < startedAt)
-  )
-    return state
-  return {
-    ...state,
-    kind: 'outcome-unknown',
-    cause: 'dispatch-unconfirmed',
-    disconnectedDispatchKey: key,
-    updatedAt: pending.createdAt,
-    lastUserAction: undefined,
-  }
-}
 import { ClaudeSettings } from './claude-settings.mjs';
 /** Live ACP routes derived from native volatile plugin configuration. */
 /// <reference types="node" />
@@ -68,6 +39,7 @@ import { installDelegationPolicy } from "./delegation-policy.js";
 import { resolveTerminalJobs } from "./terminal-jobs.js";
 import { Context } from '@deepseek-ai/cordis';
 import { createDshToolBridge, createDshToolBridgeKey } from "../tools/bridge.js";
+import { installSessionQueryGuard } from "../tools/session-query-guard.js";
 import { installStepToolAdmissions } from "../tools/step-tool-admissions.js";
 import { ensureHostLiveDiagnostics } from "./live-diagnostics.js";
 import { ensureHostContinuity } from "./host-continuity.js";
@@ -80,10 +52,14 @@ import { installExternalAgentContext } from "./external-agent-context.js";
 import { externalAgentApproval } from "./external-agent-approval.js";
 import { externalAgentPermissionQuestions } from "./external-agent-questions.js";
 import { AcpProfileAdapter } from "./profile-adapter.js";
+import { sameReasoningDefaults } from "./profile-models.js";
 import { installWorkingDirectoryGuard } from "./working-directory-guard.js";
+import { changedSession } from "../handoff/destination.js";
+import { isSafeSessionId } from "../../persistence/sidecar-values.js";
+import { installSessionDeletion } from "./session-deletion.js";
 import { installAcpForkTools } from "./fork-tools.js";
-import { installLegacyPreset } from "./legacy-preset.js";
-import { repairHiddenAcpSessions } from "./repair-hidden-sessions.js";
+import { historyRepairError, repairHiddenAcpSessions } from "./repair-hidden-sessions.js";
+import { reviewIdentity } from "../../domain/session/review-identity.js";
 import { ACP_PROFILE_INSTANCE, profileLaunchIdentityHash } from "../../domain/session/launch-fingerprint.js";
 import { installAcpSidecar } from "../../persistence/sidecar.js";
 import { StoragePreference } from "../../persistence/storage-preference.js";
@@ -91,6 +67,7 @@ import { AcpSessionFacts, acpSessionView, sessionFactsReader } from "./session-f
 import { resolveSubprocessSeam } from "./subprocess.js";
 import { AcpRemoteService } from "../../remote/service.js";
 import { AcpHandoffs } from "../handoff/service.js";
+import { acpDeclaredModelRoute } from "../../contract/model-selection.js";
 import { HandoffPickerDefault } from "../handoff/picker-default.js";
 import { auditTimelineRowOf } from "./audit-row.js";
 import { projectApprovalReviewPage } from "./review-history.js";
@@ -101,6 +78,35 @@ import { retryModelSwitchInput } from "./retry-model-switch-input.js";
 import { createNativeForkRegistrar } from "./native-fork.js";
 import { installExternalChildCatalog } from "../subagent/catalog-publication.js";
 import { ExternalSubagentProjector } from "../subagent/external-projector.js";
+/** A same-id reinstall rotates the installation identity. Keep that identity and
+ * all launch inputs on the Host. A storage error must not imply a safe match. */
+export async function bindingOwnerOf(sessionId, installations, sidecar, headerProvider) {
+    if (!isSafeSessionId(sessionId))
+        return undefined;
+    const lookup = await sidecar.readLatestBinding(sessionId);
+    // An old header identifies the route, never its installation. Falling back
+    // to that name alone would unblock a draft before the Host rejects the send.
+    if (lookup?.status === 'outdated' && installations.size) {
+        const profile = acpAgentIdFromRoute(headerProvider() ?? '');
+        if (profile && installations.has(profile))
+            throw new Error('Cannot verify the reinstalled Agent binding');
+    }
+    if (lookup?.status !== 'ok')
+        return undefined;
+    const { provider, profileId, launchFingerprint, agentSessionId, generation } = lookup.binding;
+    const installation = installations.get(profileId);
+    if (!installation || installation === launchFingerprint.profileInstance)
+        return { provider };
+    // Only an explicit, durable reset can abandon this exact old binding.
+    const reset = await sidecar.readRecoveryState(sessionId);
+    if (reset?.kind === 'healthy' &&
+        reset.lastUserAction === 'rebind-blank' &&
+        reset.provider === provider &&
+        reset.acpSessionId === agentSessionId &&
+        reset.generation === generation + 1)
+        return { provider };
+    return { provider, replacedAgent: true };
+}
 /**
  * Resolve the activity stream's strict read status. A confirmed owned live ACP
  * route with no durable binding returns a temporary pending signal for initial-
@@ -158,7 +164,8 @@ export function recoveryViewWithLocalStatus(sessionId, visibleState, localStatus
 }
 export { acpSettingsSchema } from "./config.js";
 import { checkedReviewModels } from "./llm-stub.js";
-import { approvalReviewAgent } from "../../contract/approval-review.js";
+import { cliReviewer } from "../../contract/review-cli.js";
+import { bindNativeReview, nativeReviewCatalogs } from "./native-review.js";
 async function flushClosedParent(store, sessionId, expected, isOpen) {
     // The adapter starts projection just before yielding the terminal chunk.
     // Give the stock AgentLoop a bounded window to append turn/end; publishing a
@@ -193,22 +200,37 @@ export function acpRegistrationFacts(agents) {
  * deadlocks when jobs are still waiting for the Agent process to stop. */
 export function installAcpSessionRuntimeCleanup(ctx, disposeSession) {
     const owners = new Map();
-    const pendingCleanups = new Set();
+    const pendingCleanups = new Map();
+    function stop(agent) {
+        const identity = agent.session;
+        const pending = pendingCleanups.get(identity);
+        if (pending)
+            return pending;
+        const operation = Promise.resolve().then(() => disposeSession({ id: agent.id, identity }));
+        pendingCleanups.set(identity, operation);
+        const release = () => {
+            pendingCleanups.delete(identity);
+        };
+        void operation.then(release, release);
+        return operation;
+    }
+    // Stop can accompany archive or precede a failed delete. Retain the
+    // owner hook so that a resumed session still gets its eventual cleanup.
+    ctx.on('workspace/session-stop', async ({ sessionIds }) => {
+        if (closed)
+            return;
+        const ids = new Set(sessionIds);
+        const results = await Promise.allSettled([...owners.keys()].filter((agent) => ids.has(agent.id)).map(stop));
+        const errors = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
+        if (errors.length)
+            throw new AggregateError(errors, 'Could not release ACP sessions');
+    });
     let closed = false;
     let closing;
     const attach = (agent) => {
         if (closed || owners.has(agent))
             return;
-        const detach = agent.ctx.effect(() => () => {
-            const operation = Promise.resolve().then(() => disposeSession({ id: agent.id, identity: agent.session }));
-            pendingCleanups.add(operation);
-            const release = () => {
-                pendingCleanups.delete(operation);
-                owners.delete(agent);
-            };
-            void operation.then(release, release);
-            return operation;
-        }, 'ACP session runtime owner cleanup');
+        const detach = agent.ctx.effect(() => () => stop(agent).finally(() => owners.delete(agent)), 'ACP session runtime owner cleanup');
         owners.set(agent, detach);
     };
     ctx.on('agent/created', ({ agent }) => {
@@ -231,7 +253,7 @@ export function installAcpSessionRuntimeCleanup(ctx, disposeSession) {
             // Cordis detachers are single-shot. A second call does not join an
             // owner-initiated cleanup, so retain and await its actual operation.
             while (detaching.length > 0 || pendingCleanups.size > 0) {
-                const results = await Promise.allSettled([...detaching.splice(0), ...pendingCleanups]);
+                const results = await Promise.allSettled([...detaching.splice(0), ...pendingCleanups.values()]);
                 for (const result of results)
                     if (result.status === 'rejected')
                         failures.add(result.reason);
@@ -256,14 +278,14 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
     };
     const isForeignProvider = (provider) => !ownsProvider(provider) && ctx.llm.listProviders().some((row) => row.id === provider);
     const delegationPolicy = installDelegationPolicy(ctx, config, ownsProvider);
-    await installAcpForkTools(ctx, ownsProvider);
-    ctx.fiber.assertActive();
+    installAcpForkTools(ctx, ownsProvider);
     const readFacts = sessionFactsReader(ctx);
     const readToolAdmission = installStepToolAdmissions(ctx);
     const toolBridgeKey = createDshToolBridgeKey(readToolAdmission);
     let disposed = false;
     const log = createAcpLogger(ctx.logger);
     const sidecar = installAcpSidecar(ctx, continuity.uncommittedWithdrawals);
+    const sessionDeletion = sidecar && installSessionDeletion(ctx, sidecar);
     const storage = options.installRemote && sidecar ? new StoragePreference(sidecar.root) : undefined;
     if (storage) {
         try {
@@ -276,18 +298,20 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
     }
     const historyRepair = sidecar &&
         ctx.inject(['sessionPersistence', 'sessionProjectionCache', 'sessionData', 'sessionController'], (scope) => {
-            const lifetime = new AbortController();
-            const repair = repairHiddenAcpSessions(scope, sidecar, lifetime.signal).catch(() => {
-                if (!lifetime.signal.aborted)
-                    scope.logger.warn('Could not check historical ACP sessions for the session list.');
-            });
-            scope.effect(() => () => {
-                lifetime.abort();
-                return repair;
+            const signal = scope.fiber.signal;
+            void scope.fiber.task(async () => {
+                try {
+                    await repairHiddenAcpSessions(scope, sidecar, signal);
+                }
+                catch (error) {
+                    if (!signal.aborted)
+                        scope.logger.warn(`Could not check historical ACP sessions [error=${historyRepairError(error)}].`);
+                }
             });
         });
+    const currentProfileIdentity = (id) => routeGenerations.get(acpRouteId(id))?.identity;
     const stopCreates = sidecar?.independentSessions &&
-        installCreateAgentSession(ctx, sidecar.independentSessions, () => [...registrations.keys()], (id) => routeGenerations.get(acpRouteId(id))?.identity, () => config.createAgentSessionTool?.get() !== false);
+        installCreateAgentSession(ctx, sidecar.independentSessions, () => [...registrations.keys()], currentProfileIdentity, () => config.createAgentSessionTool?.get() !== false);
     const profileAdapters = new Map();
     ctx.provide('agentBridgeRuntime', {
         read(sid, provider) {
@@ -316,6 +340,7 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             },
         });
     installSessionReferenceGuard(ctx, ownsProvider);
+    installSessionQueryGuard(ctx, ownsProvider);
     // The additive composition has no AgentLoop constructor to hand this seam
     // down. Resolve the host-owned service at the composition boundary instead;
     // keeping the explicit option is useful for isolated tests and embedders.
@@ -339,7 +364,7 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                 : childCtx.plugin({
                     name: 'dsh-acp-external-child-catalog',
                     apply(catalogCtx) {
-                        publishChild = installExternalChildCatalog(catalogCtx, sessionStore);
+                        publishChild = installExternalChildCatalog(catalogCtx, sessionStore, sidecar);
                     },
                 });
             const projector = new ExternalSubagentProjector(persistence, sidecar, catalog === undefined
@@ -352,7 +377,10 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                         await publishColdChild(sidecar, persistence, header, label);
                     else
                         await publishChild(header, label);
-                });
+                }, (id) => childCtx.sessions.get(id) !== undefined);
+            childCtx.on('workspace/session-deleted', ({ sessionIds }) => projector.discardUnpublished(sessionIds).catch(() => {
+                childCtx.logger.warn('ACP could not verify unpublished subagent records. Cleanup will retry on restart.');
+            }));
             projectionOwners.add(projector);
             externalSubagentProjector = projector;
             void projector
@@ -508,13 +536,21 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
     ctx.on('session/event', (session, event) => {
         if (event.type === 'turn/start')
             for (const adapter of profileAdapters.values()) adapter.satSettings?.begin(session.id);
-        if (event.type === 'model/selection' && controlSubscribers.has(session.id) && ownsProvider(event.data.provider))
+        if (event.type !== 'model/selection' || !ownsProvider(event.data.provider))
+            return;
+        const profile = acpAgentIdFromRoute(event.data.provider);
+        if (profile !== undefined)
+            profileAdapters.get(profile)?.preferModel(event.data.provider, event.data.model);
+        if (controlSubscribers.has(session.id))
             controlsChanged(session.id);
     });
     // A turn finishing or a browser leaving the conversation does not dispose
     // the host session. Its actual teardown releases ACP processes and jobs.
     const disposeSessionRuntimeCleanup = installAcpSessionRuntimeCleanup(ctx, async (session) => {
-        await Promise.all([...profileAdapters.values()].map((adapter) => adapter.disposeSession(session)));
+        const results = await Promise.allSettled([...profileAdapters.values()].map((adapter) => adapter.disposeSession(session)));
+        const errors = results.filter((result) => result.status === 'rejected').map((result) => result.reason);
+        if (errors.length)
+            throw new AggregateError(errors, 'Could not release ACP profiles');
     });
     const ownedSidecar = sidecar;
     const ownedSessionReadGate = async (sessionId) => {
@@ -548,9 +584,20 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
     let nativeForkRegistrar;
     let initializeNativeForkScope;
     let handoffs;
+    let profileInstances = new Map();
     if (options.installRemote === true && canRegisterRemote && sidecar !== undefined && existingRemote === undefined) {
         const handoffService = (handoffs = new AcpHandoffs(ctx, sidecar, (provider) => routeGenerations.get(provider)?.identity ?? null, () => config.handoffHistoryTool?.get() !== false));
-        const pickerDefault = new HandoffPickerDefault(ctx, ownsProvider);
+        const pickerDefault = new HandoffPickerDefault(ctx, ownsProvider, canSwitchNamedModel, async (id, provider) => {
+            const profile = acpAgentIdFromRoute(provider);
+            if (!profile)
+                return undefined;
+            const adapter = profileAdapters.get(profile);
+            const snapshot = await adapter?.agentSessionSnapshot(id);
+            if (adapter !== profileAdapters.get(profile) || snapshot?.sessionId !== id || snapshot.profileId !== profile)
+                return undefined;
+            const model = snapshot.managedModel?.confirmed;
+            return model ? acpDeclaredModelRoute(model) : undefined;
+        });
         const registrar = (nativeForkRegistrar = createNativeForkRegistrar(ctx, sidecar, (id, owner, binding, point) => ownsProvider(binding.provider) &&
             profileAdapters.get(binding.profileId)?.liveReplyForkUnsupported(id, owner, binding, point) === true));
         let nativeForkScope;
@@ -562,20 +609,43 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                 nativeForkScope = { ok: false, error };
             }
         };
-        const retryLifetime = new AbortController();
-        ctx.effect(() => () => retryLifetime.abort());
+        const registrySignal = ctx.fiber.signal;
         new AcpRemoteService(ctx, {
             ...(storage && { storage }),
-            createdSessions: (source) => sidecar.independentSessions?.list(source) ?? [],
+            createdSessions: (source) => sidecar.independentSessions?.list(source, currentProfileIdentity) ?? [],
             selectBlankSessionModel: (id, target, authorize) => pickerDefault.selectBlank(id, target, authorize),
             restoreHandoffSource: (id, source, target, authorize) => pickerDefault.restore(id, source, target, authorize),
-            handoff: (sessionId, command, authorize, principal) => handoffService.action(sessionId, command, authorize, principal),
-            retryModelSwitchInput: (id, seq, principal, authorized, signal, canSelectModel) => retryModelSwitchInput(ctx, sidecar, id, seq, principal, authorized, AbortSignal.any([signal, retryLifetime.signal]), async (profile, optionId, target) => {
-                const adapter = profileAdapters.get(profile);
-                if (!adapter || !canSelectModel?.())
-                    throw new Error('ACP model selection is unavailable.');
-                await adapter.setAgentSessionOption(id, { kind: 'config', id: optionId, value: target }, canSelectModel, signal);
-            }, canSwitchNamedModel),
+            handoff: async (sessionId, command, authorize, principal) => {
+                try {
+                    return await handoffService.action(sessionId, command, authorize, principal);
+                }
+                catch (error) {
+                    if (error instanceof Error &&
+                        ['ACP_SESSION_DELETED', 'ACP_SESSION_DESTINATION_DELETED'].includes(error.message))
+                        throw changedSession();
+                    throw error;
+                }
+            },
+            retryModelSwitchInput: (id, seq, principal, authorized, callerSignal, canSelectModel, confirmation) => {
+                const signal = AbortSignal.any([callerSignal, registrySignal]);
+                return retryModelSwitchInput(ctx, sidecar, id, seq, principal, authorized, signal, async (profile, intent) => {
+                    const adapter = profileAdapters.get(profile);
+                    if (!adapter || !canSelectModel?.())
+                        throw new Error('ACP model selection is unavailable.');
+                    await adapter.setAgentSessionOption(id, { kind: 'config', id: intent.optionId, value: intent.target }, canSelectModel, signal, intent);
+                }, canSwitchNamedModel, {
+                    allowed: confirmation.allowed,
+                    ...(confirmation.expected && { expected: confirmation.expected }),
+                    ...(confirmation.only && {
+                        verify: async (binding, owner, target, signal, current) => {
+                            const adapter = profileAdapters.get(binding.profileId);
+                            if (!adapter)
+                                throw new Error('ACP model selection is unavailable.');
+                            await adapter.confirmUnsentModel(id, owner, binding, target, signal, () => current() && profileAdapters.get(binding.profileId) === adapter);
+                        },
+                    }),
+                });
+            },
             nativeForkScope: () => {
                 if (nativeForkScope === undefined)
                     throw new Error('ACP fork scope has not been initialized');
@@ -586,12 +656,14 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             nativeForkUnsupported: registrar.unsupported,
             nativeFork: (sessionId, sourceSessionId, atSeq) => registrar.register({ dshSessionId: sessionId, sourceSessionId, atSeq }),
             registry: {
+                nativeReviewCatalogs: () => nativeReviewCatalogs(ctx),
                 // Remote health addresses a configured profile by its stable settings
                 // id (`codex`), while the LLM registry addresses the execution route
                 // as `acp-codex`. Keep those two namespaces separate; otherwise the
                 // Settings panel's targeted check is always reported as unknown.
-                agents: () => new Map(Object.entries(agents)),
+                agents: (active) => new Map(Object.entries(agents).filter(([id, p]) => !active || p === activeAgents[id])),
                 registeredProviders: () => [...registrations.keys()].map(acpRouteId),
+                reinstalledProviders: () => [...registrations.keys()].filter((id) => profileInstances.has(id)).map(acpRouteId),
                 switchableProviders: () => [...registrations.keys()]
                     .filter((id) => profileAdapters.get(id)?.supportsNamedModelSwitch(acpRouteId(id)))
                     .map(acpRouteId),
@@ -599,7 +671,7 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                 // Health delegates to the exact adapter registered for the profile;
                 // this keeps Settings and the stock ModelPicker on one cache/key and
                 // one in-flight probe. There is deliberately no detached fallback.
-                probeCacheFor: (profileId) => profileAdapters.get(profileId),
+                probeCacheFor: (id) => (agents[id] === activeAgents[id] ? profileAdapters.get(id) : undefined),
                 modelsChanged: (profileIds) => {
                     for (const id of profileIds)
                         registrations.get(id)?.replace([acpRouteId(id)]);
@@ -612,6 +684,8 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             hostVersion: currentHostVersionMismatch,
             approvalChildren: createApprovalChildrenReader(ctx, ownsProvider, pendingChildApprovals),
             teamManagement: createTeamManagement(ctx, ownsProvider, async (id) => {
+                if (!isSafeSessionId(id))
+                    return undefined;
                 const lookup = await sidecar.readLatestBinding(id);
                 return lookup?.status === 'ok' ? lookup.binding.provider : undefined;
             }, { sidecar, adapterFor: (provider) => profileAdapters.get(provider.slice(4)) }),
@@ -619,7 +693,10 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             // the additive provider composition useful to the stock header utility
             // without creating a second Agent lifecycle in the provider bridge.
             backendFacts: {
+                readBindingOwner: (sessionId) => bindingOwnerOf(sessionId, profileInstances, sidecar, () => sessionStore?.get(sessionId)?.requestHeader()?.config.provider),
                 readBindingProvider: async (sessionId) => {
+                    if (!isSafeSessionId(sessionId))
+                        return undefined;
                     const lookup = await sidecar.readLatestBinding(sessionId).catch(() => undefined);
                     return lookup?.status === 'ok' ? lookup.binding.provider : undefined;
                 },
@@ -641,11 +718,6 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             recentApprovalReviews: (sessionId, beforeSeq) => sidecar.readPermissionHistory(sessionId, projectApprovalReviewPage, beforeSeq),
             auditTimeline: {
                 recentStart: (sessionId, head) => sidecar.supportSnapshotStart(sessionId, 'audit', head, ACP_SUPPORT_EXPORT_ROW_LIMIT),
-                list: async (sessionId, afterSeq, limit, throughSeq) => {
-                    const rows = await sidecar.listPage(sessionId, afterSeq, limit, throughSeq);
-                    return rows.map(auditTimelineRowOf);
-                },
-                hasMore: async (sessionId, seq, throughSeq) => (await sidecar.listPage(sessionId, seq, 1, throughSeq)).length > 0,
                 head: async (sessionId) => sidecar.auditHead(sessionId),
                 scanPage: async (sessionId, afterSeq, limit, throughSeq, newestFirst) => {
                     const page = await sidecar.listPageScan(sessionId, afterSeq, limit, throughSeq, newestFirst);
@@ -662,6 +734,7 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                 head: (sessionId, filter) => sidecar.activityHead(sessionId, filter),
                 subscribe: (sessionId, filter, subscriber) => sidecar.subscribeActivity(sessionId, filter ?? {}, subscriber),
             },
+            ...(sessionDeletion && { sessionDeletion }),
             ownedSessionReadGate,
             activityReadStatus,
             activityAccess: ownedSessionReadGate,
@@ -681,9 +754,13 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                         .find((candidate) => candidate !== undefined);
                     // An in-memory gate exists only when durable recovery persistence
                     // failed, so it must outrank any older healthy sidecar record.
-                    let visibleState = fallback ?? (await sidecar.readRecoveryState(sessionId));
-                    if (fallback === undefined)
-                        visibleState = await interruptedRecovery(sidecar, sessionId, visibleState, satProcessStarted);
+                    // A live prompt holds the same send guard as a crashed one. Never
+                    // turn active work or a pending local save into a recovery request.
+                    const localStatus = adapters
+                        .map((adapter) => adapter.localSettlementStatus(sessionId))
+                        .find((candidate) => candidate !== undefined);
+                    const idle = !localStatus && !adapters.some((adapter) => adapter.ownsActiveDispatch(sessionId));
+                    let visibleState = fallback ?? (await sidecar.readRecoveryState(sessionId, idle ? 'idle' : undefined));
                     if (fallback === undefined && visibleState !== undefined) {
                         const profileId = visibleState.provider === undefined ? undefined : acpAgentIdFromRoute(visibleState.provider);
                         const adapter = profileId === undefined ? undefined : profileAdapters.get(profileId);
@@ -696,11 +773,6 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
                     // A real recovery outcome (especially outcome-unknown) always wins.
                     // Settlement status is volatile display context and is never written
                     // to the recovery sidecar.
-                    const localStatus = visibleState === undefined || visibleState.kind === 'healthy'
-                        ? adapters
-                            .map((adapter) => adapter.localSettlementStatus(sessionId))
-                            .find((candidate) => candidate !== undefined)
-                        : undefined;
                     const view = recoveryViewWithLocalStatus(sessionId, visibleState, localStatus);
                     if (!view || view.kind === 'healthy' || !visibleState?.disconnectedDispatchKey)
                         return view;
@@ -765,7 +837,10 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             .sort(([left], [right]) => left.localeCompare(right))
             .map(([id, config]) => [id, profileLaunchIdentityHash(id, config, process.env, localExecution)]);
         const key = JSON.stringify({ facts, identities });
-        if (key === registeredKey) {
+        // DSH caches the resolved defaults in its model picker. Notify just the affected
+        // routes for preference edits, keeping both launch and session identities stable.
+        const refresh = Object.keys(availableAgents).filter((id) => key !== registeredKey || !sameReasoningDefaults(activeAgents[id], availableAgents[id]));
+        if (key === registeredKey && !refresh.length) {
             activeAgents = { ...availableAgents };
             return;
         }
@@ -776,7 +851,7 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
         // during replace/register; restore it if any registration fails.
         activeAgents = { ...availableAgents };
         try {
-            for (const id of Object.keys(availableAgents)) {
+            for (const id of refresh) {
                 const config = availableAgents[id];
                 if (config === undefined)
                     continue;
@@ -986,7 +1061,6 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
     // This setup is synchronous; Remote reads never create or replace the scope.
     initializeNativeForkScope?.();
     let registeredProfileIds;
-    let profileInstances = new Map();
     const refreshConfig = () => {
         if (disposed)
             return;
@@ -1001,6 +1075,9 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             if (snapshot[id])
                 Object.assign(snapshot[id], { [ACP_PROFILE_INSTANCE]: instance });
         }
+        for (const id of ids)
+            if (JSON.stringify(agents[id]) === JSON.stringify(snapshot[id]))
+                snapshot[id] = agents[id];
         agents = snapshot;
         onSettingsChange();
         const reviewEnabled = config.aiApproval.get();
@@ -1015,12 +1092,14 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             const config = activeAgents[profileId];
             const profile = config &&
                 agents[profileId] &&
-                profileLaunchIdentityHash(profileId, config) === identity &&
-                profileLaunchIdentityHash(profileId, agents[profileId]) === identity
+                reviewIdentity(profileId, config) === identity &&
+                reviewIdentity(profileId, agents[profileId]) === identity
                 ? config
                 : undefined;
-            const reviewer = profile && approvalReviewAgent(profileId, profile);
+            const reviewer = profile && cliReviewer(profileId, profile);
             destination = {
+                native: bindNativeReview(ctx, selection),
+                ...(selection.includeClaude && { includeClaude: true }),
                 profileId,
                 model,
                 identity,
@@ -1055,8 +1134,6 @@ export async function installInstalledProfileRegistry(ctx, config, options = {})
             return id === undefined ? undefined : profileAdapters.get(id);
         });
     ctx.on('loader/volatile-update', refreshConfig);
-    if (options.installRemote)
-        installLegacyPreset(ctx, config, sidecar);
     return {
         ready: ready.promise,
         agents: () => new Map(Object.entries(agents)),

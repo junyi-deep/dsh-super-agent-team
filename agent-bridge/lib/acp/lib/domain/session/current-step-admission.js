@@ -1,3 +1,4 @@
+import { isAutoResumeMessage } from "../../contract/message-source.js";
 export class AcpAdmissionError extends Error {
     code;
     constructor(code) {
@@ -32,9 +33,14 @@ export function admitCurrentStep(options, session, onProof) {
     const messagesById = new Map(options.messages.map((message) => [String(message.id), message]));
     // Durable log order is authoritative. The projection order can differ after
     // middleware copies/reorders it, so never forward the projection's order.
-    const admitted = currentIds
+    const inputs = currentIds
         .map((id) => messagesById.get(id))
         .filter((message) => message !== undefined && message.role === 'user');
+    // A manual follow-up supersedes the optional restart instruction if the Host
+    // claims both together. Keep other plugin context and receipt only what we send.
+    const human = inputs.findLast((message) => message.source.kind === 'user');
+    const continuation = human ? undefined : inputs.findLast(isAutoResumeMessage);
+    const admitted = inputs.filter((message) => message === continuation || !isAutoResumeMessage(message));
     if (admitted.length === 0)
         throw new AcpAdmissionError('ACP_NO_CURRENT_INPUT');
     const proof = {
@@ -43,7 +49,7 @@ export function admitCurrentStep(options, session, onProof) {
         startSeq: step.startSeq,
         endSeq: null,
         acceptedMessageIds: admitted.map((message) => String(message.id)),
-        anchorMessageId: String((admitted.findLast((message) => message.source.kind === 'user') ?? admitted.at(-1)).id),
+        anchorMessageId: String((human ?? continuation ?? admitted.at(-1)).id),
         projectionFiltered: options.messages.length !== admitted.length,
     };
     onProof?.(proof);

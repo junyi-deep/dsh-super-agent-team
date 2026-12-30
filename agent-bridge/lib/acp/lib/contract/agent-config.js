@@ -35,9 +35,7 @@ export function acpAgentIdFromRoute(provider) {
 /** Identity of a probe result. Labels, login guidance and environment ordering do not change the launch. */
 export function acpProbeConfigKey(config) {
     const envKeys = Object.keys(config.env).sort();
-    const envHashes = Object.entries(config.env)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, value]) => [key, shortSecretHash(value)]);
+    const envHashes = envKeys.map((key) => [key, shortSecretHash(config.env[key])]);
     return JSON.stringify({
         command: config.command,
         args: config.args,

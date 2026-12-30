@@ -8,6 +8,9 @@ function normalizedStatus(value) {
 /** A bounded-in-scope reducer: one instance belongs to one DSH turn. */
 export class AcpToolCallReducer {
     calls = new Map();
+    get(callId) {
+        return this.calls.get(callId);
+    }
     apply(patch, context = {}) {
         const previous = this.calls.get(patch.callId);
         const patchStatus = normalizedStatus(patch.status);

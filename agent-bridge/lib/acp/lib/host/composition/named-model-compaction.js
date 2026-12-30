@@ -1,7 +1,8 @@
-import { Context, symbols } from '@deepseek-ai/cordis';
+import { Context } from '@deepseek-ai/cordis';
 import { LlmError } from '@deepseek-ai/dsh-llm';
 import { isAcpSessionModelSwitch, requiresAcpModelSwitchExit, supportsAcpSessionControls, } from "../../contract/model-transition.js";
 import { acpModelSelection } from "../../contract/model-selection.js";
+import { serviceIdentity } from "./service-identity.js";
 function unavailable() {
     return LlmError.fromFailure({
         code: 'ACP_MODEL_SWITCH_UNAVAILABLE',
@@ -53,19 +54,22 @@ export class NamedModelSteps {
 /** A native pre-step failure precedes both input admission and the stock listener's next().
  * Preserve each other listener and the AgentLoop's real terminal (which projects runtime context).
  * Refusals after next(), cancellations and every other compaction error remain authoritative. */
-async function withExternalContext(carrier, payload, callbacks, stock, terminal, index = 0) {
-    const callback = callbacks[index];
-    if (!callback)
+async function withExternalContext(carrier, payload, hooks, stock, terminal, index = 0) {
+    // Match Cordis waterfall when a plugin is unloaded while an earlier listener awaits.
+    while (hooks[index]?.removed)
+        index++;
+    const hook = hooks[index];
+    if (!hook)
         return terminal();
     let entered = false;
     const next = () => {
         if (entered)
             throw new Error('next() called multiple times');
         entered = true;
-        return withExternalContext(carrier, payload, callbacks, stock, terminal, index + 1);
+        return withExternalContext(carrier, payload, hooks, stock, terminal, index + 1);
     };
     try {
-        return await Reflect.apply(callback, carrier, [payload, next]);
+        return await Reflect.apply(hook.callback, carrier, [payload, next]);
     }
     catch (error) {
         const target = `${payload.modelSelection.provider}/${payload.modelSelection.model}`;
@@ -87,7 +91,7 @@ export function installNamedModelCompaction(inner, canSwitch, steps, ownsProvide
     inner.inject(['agents', 'agentPresets'], (ctx) => {
         const subscriptions = new Map();
         const preStepOwner = Symbol('ACP named model pre-step');
-        // Cordis 4.2 alpha.2 dispatch() returns bound functions without their owners.
+        // Cordis dispatch() returns bound functions without their owners.
         // Its published Hook records retain both. Read without modifying registrations,
         // including global listeners which bypass the scope filter. If this pinned
         // representation changes, the stock waterfall runs without adjustment.
@@ -138,15 +142,16 @@ export function installNamedModelCompaction(inner, canSwitch, steps, ownsProvide
                 const engine = ctx.agentPresets.serviceFor(step.agent, 'compaction');
                 if (!owners || !hooks || self < 0 || !engine)
                     return;
+                const engineIdentity = serviceIdentity(engine);
                 const matches = owners.flatMap((owner, i) => owner.fiber.entry?.options.name === '@deepseek-ai/dsh-compaction-basic' &&
-                    [...owner.fiber.provisions].some((impl) => impl.name === 'compaction' && impl.value === (Reflect.get(engine, symbols.original) ?? engine))
+                    [...owner.fiber.provisions].some((impl) => impl.name === 'compaction' && impl.value === engineIdentity)
                     ? [i]
                     : []);
                 if (matches.length !== 1 || matches[0] <= self)
                     return;
                 preSteps.set(step, {
                     carrier,
-                    tail: hooks.slice(self + 1).map((hook) => hook.callback),
+                    tail: hooks.slice(self + 1),
                     stock: matches[0] - self - 1,
                     terminal: terminal,
                 });
@@ -169,14 +174,16 @@ export function installNamedModelCompaction(inner, canSwitch, steps, ownsProvide
                 const previous = agent.session.requestHeader()?.config;
                 const preset = ctx.agentPresets.presetForSession(agent.session);
                 const switching = switchable(agent, target);
+                // Discovery can finish in prepareCall. Capture the existing route now, but
+                // never authorize a switch until the dispatch connection verifies the Agent.
                 const continuation = previous?.provider === target.provider &&
                     previous.model === target.model &&
                     acpModelSelection(target.model).kind === 'declared-model' &&
-                    canSwitch(target.provider) &&
+                    ownsProvider(target.provider) &&
                     preset === ctx.agentPresets.composedPreset(agent.ctx) &&
                     supportsAcpSessionControls(preset);
                 steps.begin(signal, agent, turn, step, switching || continuation ? target : undefined, continuation ? 'continuation' : 'switch');
-                // alpha.3 checks context capacity before admitting input. For a known
+                // DSH checks context capacity before admitting input. For a known
                 // same-provider switch that this Agent cannot confirm, preserve the
                 // actionable ACP refusal before the host can start pricing or pruning.
                 if (!switching && requiresAcpModelSwitchExit(previous, target, ownsProvider)) {
@@ -191,7 +198,7 @@ export function installNamedModelCompaction(inner, canSwitch, steps, ownsProvide
                     const tail = now?.slice(self + 1);
                     if (self >= 0 &&
                         tail?.length === captured.tail.length &&
-                        tail.every((hook, index) => hook.callback === captured.tail[index]))
+                        tail.every((hook, index) => hook === captured.tail[index]))
                         return withExternalContext(this, payload, captured.tail, captured.stock, captured.terminal);
                 }
                 return next();

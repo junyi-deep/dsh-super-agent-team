@@ -1,4 +1,6 @@
 import { Buffer } from 'node:buffer';
+import { isAutoResumeMessage, isShareViewerMessage } from "../../contract/message-source.js";
+import { isSkillLoader } from "./host-system-prompt.js";
 import { currentModelContextSnapshots } from "./model-context-snapshots.js";
 import { generatedContextBlock, hostInstructionsLead, generatedContextSeparator, } from "../../runtime/text-block-boundary.js";
 /** A prompt block that cannot be represented by the negotiated ACP bridge. */
@@ -10,11 +12,10 @@ export class AcpPromptContentError extends Error {
 }
 /** Resolve the route from the final tool presentation for the current request. */
 export function skillRouteForTools(tools) {
-    if (tools?.some((tool) => tool.name === 'skill') === true)
-        return 'direct';
-    if (tools?.some((tool) => tool.name === 'run_code') === true)
-        return 'ptc';
-    return 'disabled';
+    const direct = tools?.filter((tool) => tool.name === 'skill') ?? [];
+    if (direct.length)
+        return direct.length === 1 && isSkillLoader(direct[0]) ? 'direct' : 'disabled';
+    return tools?.filter((tool) => tool.name === 'run_code').length === 1 ? 'ptc' : 'disabled';
 }
 /**
  * Restore DSH-owned instructions only when explicitly creating a blank remote
@@ -61,14 +62,21 @@ export function undeliveredHistoryText(admitted, projected) {
         if (message.role !== 'user' && message.role !== 'assistant')
             continue;
         if (message.role === 'user') {
-            if (current.has(String(message.id)))
+            // A stale wakeup or a visitor input must not reappear as owner history
+            // when the first ACP binding is created after an earlier failed turn.
+            if (current.has(String(message.id)) || isAutoResumeMessage(message) || isShareViewerMessage(message))
                 continue;
-            const kind = message.source?.kind;
-            // A previous recall has no current caller or fresh access decision.
-            if (kind === 'session-reference')
+            // A request-only input has no durable source or place in conversation history.
+            if (message.id === undefined || message.source === undefined)
                 continue;
-            // Host instructions and context snapshots are re-supplied through their own channels.
-            if (kind === 'agent-instructions' || kind === 'runtime-context' || kind === 'skill-catalog')
+            // Keep the user's /name request, never a prior workspace's injected body,
+            // stale dynamic state or a recall that has no fresh access decision. Use
+            // DSH's producer-declared form, plus known names for older unformed records.
+            const source = message.source;
+            const form = 'form' in source ? source.form : undefined;
+            if (form === 'instructions' || form === 'catalog' || form === 'snapshot' || form === 'recall')
+                continue;
+            if (['skill-invocation', 'session-reference', 'agent-instructions', 'runtime-context', 'skill-catalog'].includes(source.kind))
                 continue;
         }
         const parts = [];
@@ -103,16 +111,27 @@ export function undeliveredHistoryText(admitted, projected) {
 const PTC_SKILL_ROUTE_NOTICE = 'For any instruction above to call `skill`, use only `tools.skill(...)` inside `run_code` through its generated SDK; do not call `skill` as a standalone tool. This note adds no tools or permissions.';
 const DISABLED_SKILL_ROUTE_NOTICE = 'DSH Skill route for this request: no direct `skill` or PTC `run_code` entry point is available. Do not call either tool or rely on older DSH skill names.';
 const UNAVAILABLE_SKILL_CATALOG_NOTICE = 'DSH Skill catalog is omitted because the `skill` tool is not available in this Agent scope; do not apply older DSH skill names.';
-function isSkillCatalogMessage(message) {
-    const source = message.source;
-    return typeof source === 'object' && source !== null && 'kind' in source && source.kind === 'skill-catalog';
+// Optional Host plugins extend the source union without becoming adapter dependencies.
+function sourceKind(message) {
+    return message.source.kind;
 }
-function isGeneratedModelContextMessage(message) {
-    const source = message.source;
-    return (typeof source === 'object' &&
-        source !== null &&
-        'kind' in source &&
-        (source.kind === 'runtime-context' || source.kind === 'skill-catalog'));
+/**
+ * Admission can include an older context than the effective session surface.
+ * Only retain the last, valid copy in place. A replacement with a new ID can
+ * still match, but ACP peers join adjacent text blocks differently, so use
+ * the canonical prefix for multi-block copies across IDs.
+ */
+function currentInBandSnapshots(messages, snapshots) {
+    const matched = new Map();
+    for (const entry of currentModelContextSnapshots(messages)) {
+        const current = snapshots.get(entry.source);
+        if (current?.text !== entry.text || entry.id === undefined)
+            continue;
+        const index = messages.findLastIndex((message) => sourceKind(message) === entry.source);
+        if (entry.id === current.id || messages[index]?.content.length === 1)
+            matched.set(entry.source, index);
+    }
+    return matched;
 }
 /** Validate the image limits before accepting any attachment bytes. */
 export function validImageLimits(limits) {
@@ -132,9 +151,21 @@ export async function prepareAcpPrompt(messages, options) {
     const skillRoute = options.skillRoute ?? 'direct';
     const snapshots = options.modelContextSnapshots ?? [];
     const skillCatalogAvailable = options.skillCatalogAvailable ?? snapshots.some((snapshot) => snapshot.source === 'skill-catalog');
-    const skillCatalogReferenced = messages.some(isSkillCatalogMessage) || snapshots.some((snapshot) => snapshot.source === 'skill-catalog');
+    const skillCatalogReferenced = messages.some((message) => sourceKind(message) === 'skill-catalog') ||
+        snapshots.some((snapshot) => snapshot.source === 'skill-catalog');
     const canDeliverSkillCatalog = skillCatalogAvailable && skillRoute !== 'disabled';
-    const admittedMessages = messages.filter((message) => !isSkillCatalogMessage(message) || canDeliverSkillCatalog);
+    const snapshotsByKind = new Map(snapshots
+        .filter((snapshot) => snapshot.source !== 'skill-catalog' || canDeliverSkillCatalog)
+        .map((snapshot) => [snapshot.source, snapshot]));
+    const inBand = options.modelContextSnapshots === undefined ? undefined : currentInBandSnapshots(messages, snapshotsByKind);
+    const admittedMessages = messages.filter((message, index) => {
+        const kind = sourceKind(message);
+        if (kind === 'skill-catalog' && !canDeliverSkillCatalog)
+            return false;
+        if (kind !== 'skill-catalog' && kind !== 'runtime-context')
+            return true;
+        return inBand === undefined || inBand.get(kind) === index;
+    });
     const images = [];
     for (const message of admittedMessages) {
         for (const block of message.content) {
@@ -175,7 +206,8 @@ export async function prepareAcpPrompt(messages, options) {
     let imageIndex = 0;
     let actualTotal = 0;
     for (const message of admittedMessages) {
-        const generatedModelContext = isGeneratedModelContextMessage(message);
+        const kind = sourceKind(message);
+        const generatedModelContext = kind === 'runtime-context' || kind === 'skill-catalog' || kind === 'skill-invocation';
         const messageBlockStart = blocks.length;
         for (const block of message.content) {
             // Native settlement notices embed the child's whole assistant output. ACP has no
@@ -225,7 +257,7 @@ export async function prepareAcpPrompt(messages, options) {
             }
             throw new AcpPromptContentError(`dsh-acp: cannot represent a "${block.type}" prompt block on the negotiated ACP connection; nothing was sent`);
         }
-        if (isSkillCatalogMessage(message) && skillRoute === 'ptc')
+        if (kind === 'skill-catalog' && skillRoute === 'ptc')
             blocks.push({ type: 'text', text: generatedContextBlock(PTC_SKILL_ROUTE_NOTICE) });
         if (generatedModelContext && blocks.length > messageBlockStart) {
             blocks.splice(messageBlockStart, 0, { type: 'text', text: generatedContextSeparator });
@@ -260,16 +292,7 @@ export async function prepareAcpPrompt(messages, options) {
         });
     }
     const admittedBlockCount = blocks.length;
-    if (options.modelContextSnapshots !== undefined) {
-        // A restored or replacement snapshot can acquire a different message ID. Only the
-        // latest valid Host snapshot of the same kind and exact text can supply it in-band.
-        const admittedSnapshots = currentModelContextSnapshots(admittedMessages, canDeliverSkillCatalog);
-        // ACP peers can join adjacent text blocks differently. Across IDs only one block
-        // proves that the wire text itself matches the projected snapshot.
-        const singleBlockIds = new Set(admittedMessages.filter((message) => message.content.length === 1).map((message) => String(message.id)));
-        const snapshotsByKind = new Map(snapshots
-            .filter((snapshot) => snapshot.source !== 'skill-catalog' || canDeliverSkillCatalog)
-            .map((snapshot) => [snapshot.source, snapshot]));
+    if (inBand !== undefined) {
         const contextLines = ['runtime-context', 'skill-catalog']
             .map((kind) => {
             if (kind === 'skill-catalog' && !canDeliverSkillCatalog && skillCatalogReferenced)
@@ -278,10 +301,7 @@ export async function prepareAcpPrompt(messages, options) {
             if (snapshot === undefined) {
                 return `${kind}: no current snapshot; do not apply older DSH ${kind === 'skill-catalog' ? 'skill names' : 'context'}.`;
             }
-            if (admittedSnapshots.some((entry) => entry.source === kind &&
-                entry.text === snapshot.text &&
-                entry.id !== undefined &&
-                (entry.id === snapshot.id || singleBlockIds.has(entry.id))))
+            if (inBand.has(kind))
                 return `${kind}: supplied below.`;
             const route = kind === 'skill-catalog' && skillRoute === 'ptc' ? `\n\n${PTC_SKILL_ROUTE_NOTICE}` : '';
             return `[${kind}]\n${snapshot.text}${route}`;
@@ -307,9 +327,7 @@ export async function prepareAcpPrompt(messages, options) {
         skillRoute,
         skillCatalogReferenced,
         canDeliverSkillCatalog,
-        snapshots
-            .filter(({ source }) => source !== 'skill-catalog' || canDeliverSkillCatalog)
-            .map(({ source, text }) => [source, text]),
+        Array.from(snapshotsByKind, ([source, { text }]) => [source, text]),
     ]);
     return { content: blocks, projection: { key, prefixLength: blocks.length - admittedBlockCount } };
 }

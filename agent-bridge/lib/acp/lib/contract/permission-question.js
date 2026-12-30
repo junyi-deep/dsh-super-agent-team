@@ -1,4 +1,4 @@
-// Native RC.5 requires a complete fallback string. Carry changed portions of large localized
+// DSH requires a complete fallback string. Carry changed portions of large localized
 // fields so a translated scope label cannot double the size of a file, command or delegated task.
 function translateField(source, target) {
     if (!source || target.length < 256)

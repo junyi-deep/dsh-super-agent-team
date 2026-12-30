@@ -50,6 +50,8 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { SessionLogOffset } from '@deepseek-ai/dsh-session';
+import { observedLength, readObservedEvents } from "../composition/observation-events.js";
 import { currentProjections } from "../composition/current-projections.js";
 import { selectSessionModel } from "../composition/session-model-selection.js";
 import { modeIntentBindingKey } from "../../persistence/sidecar.js";
@@ -119,7 +121,7 @@ export function createMemberModels(ctx, { sidecar, adapterFor }) {
             const next = observation.projections?.values.modelSelection?.next;
             return {
                 session: undefined,
-                sessionSeq: Number(observation.cursor) + 1,
+                sessionSeq: observedLength(observation),
                 lastUsed: observation.projections?.values.modelSelection?.lastUsed,
                 next: next ?? null,
                 recorded: next,
@@ -152,12 +154,12 @@ export function createMemberModels(ctx, { sidecar, adapterFor }) {
             // Inspect this exceptional suffix through one immutable public observation;
             // any model change, ABA sequence, request or other activity invalidates it.
             const observation = __addDisposableResource(env_2, await query.observeSession(id), false);
-            if (Number(observation.cursor) + 1 !== cut.sessionSeq ||
+            if (observedLength(observation) !== cut.sessionSeq ||
                 nativeKey(observation.projections?.values.modelSelection?.next) !== saved.nativeSelectionKey)
                 return false;
-            return observation.events
-                .slice(saved.sessionSeq)
-                .every((event) => event.type === 'session/end-seed' && event.data.inherited !== true);
+            const suffix = await readObservedEvents(observation, saved.sessionSeq);
+            return (observation.data.seq === cut.sessionSeq &&
+                suffix.every((event) => event.type === 'session/end-seed' && event.data.inherited !== true));
         }
         catch (e_2) {
             env_2.error = e_2;
@@ -175,8 +177,9 @@ export function createMemberModels(ctx, { sidecar, adapterFor }) {
         if (localSubagentIdentity(ctx, agent) === undefined || provider === undefined || adapterFor(provider) === undefined)
             return;
         const selected = agent.model.current();
-        const selectedSeq = agent.session.seq;
-        const owns = () => active && !signal?.aborted && ctx.get('agents', false)?.get(agent.id) === agent;
+        const session = agent.session;
+        const selectedSeq = session.seq;
+        const owns = () => active && !signal?.aborted && agent.session === session && ctx.get('agents', false)?.get(agent.id) === agent;
         const saved = await selectionFor(agent.id, provider, owns);
         if (!owns() || saved === undefined)
             return;
@@ -194,15 +197,23 @@ export function createMemberModels(ctx, { sidecar, adapterFor }) {
             current?.reasoningEffort !== selected?.reasoningEffort)
             return;
         const selection = { provider, model: saved.model };
-        const before = agent.session.seq;
+        const before = session.seq;
         selectSessionModel(agent, selection);
-        // When select is a no-op, an earlier identical native selection may already be durable.
-        const seq = agent.session.seq > before
-            ? before
-            : agent.session.snapshotEvents().findLast((event) => event.type === 'model/selection')?.seq;
-        if (seq === undefined || !owns() || !sessions || !(await sessions.flush(agent.session)))
+        // A no-op must be matched to the earlier durable selection. A same-value
+        // reselection while reading changes the sequence and invalidates this proof.
+        const after = session.seq;
+        const unchanged = () => owns() && session.seq === after;
+        let seq = before;
+        if (after === before) {
+            const events = await session.readEvents(SessionLogOffset(0), before);
+            const prior = events.findLast((event) => event.type === 'model/selection');
+            if (events.length !== before || !prior)
+                return;
+            seq = prior.seq;
+        }
+        if (!unchanged() || !sessions || !(await sessions.flush(session)) || !unchanged())
             return;
-        if ((await hasPersistedModelSelection(ctx, agent, seq, selection)) && owns()) {
+        if ((await hasPersistedModelSelection(ctx, agent, seq, selection)) && unchanged()) {
             await sidecar.clearMemberModelSelection(agent.id, saved);
         }
     });

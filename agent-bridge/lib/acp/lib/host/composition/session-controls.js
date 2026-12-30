@@ -87,7 +87,7 @@ export class SessionControls {
         };
     }
     /** Mode changes for dormant sessions are durable settings; they never create a session or send a prompt. */
-    async setTeamMemberMode(sessionId, modeId, expected, signal) {
+    async setTeamMemberMode(sessionId, modeId, { expected, signal, authorize, } = {}) {
         signal?.throwIfAborted();
         if (this.access.storage === undefined)
             throw LlmError.fromFailure({
@@ -137,6 +137,7 @@ export class SessionControls {
             const intent = { bindingKey: modeIntentBindingKey(binding.binding), modeId };
             // Save before contacting the Agent: a disconnected write remains visible and is retried before the next prompt.
             signal?.throwIfAborted();
+            authorize?.();
             await this.access.storage.writeModeIntent(sessionId, intent);
             try {
                 if (current.freshness === 'live' && currentRuntime && !currentRuntime.isBusy) {
@@ -250,8 +251,14 @@ export class SessionControls {
             note: 'Last known Agent session state; supported modes may be saved for the next run. Other settings require a connection.',
         };
     }
-    async setAgentSessionOption(sessionId, request, signal) {
-        signal?.throwIfAborted();
+    async setAgentSessionOption(sessionId, request, signal, authorize) {
+        // The Host and the ACP connection each serialize changes. Recheck on both
+        // queues, then let the session owner settle any request already dispatched.
+        const checkAccess = () => {
+            signal?.throwIfAborted();
+            authorize?.();
+        };
+        checkAccess();
         if (this.access.runtime(sessionId) === undefined) {
             const owner = this.access.sessionOwner(sessionId);
             const snapshot = await this.agentSessionSnapshot(sessionId);
@@ -259,10 +266,14 @@ export class SessionControls {
             this.assertSessionOwner(sessionId, owner);
             const choice = teamModeChoices(snapshot).find(({ write }) => sameOptionWrite(write, request));
             if (choice !== undefined && snapshot.modeWritable)
-                return await this.setTeamMemberMode(sessionId, choice.id, { owner, write: request }, signal);
+                return await this.setTeamMemberMode(sessionId, choice.id, {
+                    expected: { owner, write: request },
+                    signal,
+                    authorize,
+                });
         }
-        return await this.serializeSessionControlWrite(sessionId, async () => {
-            signal?.throwIfAborted();
+        return await this.serializeSessionControlWrite(sessionId, async (owner) => {
+            checkAccess();
             const runtime = this.access.runtime(sessionId);
             if (runtime === undefined || this.access.handoffPending(sessionId))
                 throw LlmError.fromFailure({
@@ -280,7 +291,12 @@ export class SessionControls {
                     code: 'ACP_BINDING_UNAVAILABLE',
                 });
             this.assertRuntime(sessionId, runtime);
-            signal?.throwIfAborted();
+            checkAccess();
+            const beforeDispatch = () => {
+                checkAccess();
+                this.assertSessionOwner(sessionId, owner);
+                this.assertRuntimeOwner(sessionId, runtime);
+            };
             if (request.kind === 'mode') {
                 if (runtime.setMode === undefined)
                     throw LlmError.fromFailure({
@@ -292,7 +308,7 @@ export class SessionControls {
                         message: `Agent mode "${request.id}" is not available`,
                         code: 'ACP_CONFIG_UNSUPPORTED',
                     });
-                await runtime.setMode(request.id, undefined, signal);
+                await runtime.setMode(request.id, undefined, beforeDispatch);
             }
             else {
                 const option = runtime.configOptions?.find((candidate) => candidate.id === request.id);
@@ -318,7 +334,7 @@ export class SessionControls {
                         message: 'This Agent does not expose session controls',
                         code: 'ACP_CONFIG_UNSUPPORTED',
                     });
-                await runtime.setConfigOption(request.id, request.value, undefined, signal);
+                await runtime.setConfigOption(request.id, request.value, undefined, beforeDispatch);
             }
             this.assertRuntimeOwner(sessionId, runtime);
             await this.access.persistSnapshot(sessionId, runtime);

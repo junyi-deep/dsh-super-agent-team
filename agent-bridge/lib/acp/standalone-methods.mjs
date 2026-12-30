@@ -1,8 +1,9 @@
 export const prompt = {
-      file: "lib/runtime/session/session-runtime.js", type: 'AcpSessionRuntime', hash: '5bc7f5d49718975a75b4ac30f9780b637cb72ca8816477dbbeaa9f24f61574ca',
+      file: "lib/runtime/session/session-runtime.js", type: 'AcpSessionRuntime', hash: '880c6816d45f331c1e249c01f6b012d73575a8ebc107044d7094f957acc77c4a',
       async bind(original, load, commandPrompt) {
         const { isOpenCodePeer } = await load("../../agents/opencode.js")
-const { codexElicitationPolicyAvailable } = await load("../../agents/codex.js")
+const { codexElicitationMatchesCall, codexElicitationPolicyAvailable } = await load("../../agents/codex.js")
+const { codexOnceApproval } = await load("../../domain/policy/elicitation.js")
 const { mergeToolCallSnapshot, raceAbort, resolvePromptPermission, } = await load("./prompt-permission.js")
 const { AcpPromptForkPoints, AcpSessionForkCursors } = await load("./fork-point.js")
 const { CodexForkReplay } = await load("./codex-fork-replay.js")
@@ -44,6 +45,7 @@ const { ACP_CONFIG_IDENTIFIER_MAX } = await load("../../contract/config-options.
  * loop remains responsible for turns, history, cancellation and UI.
  */
 /// <reference types="node" />
+
 
 
 
@@ -173,18 +175,20 @@ function isAborted(signal) {
                         await new Promise(resolve => setTimeout(resolve, 25));
                     }
                     const blocks = command ? commandBlocks(command, content, this.nativeCommands, AcpPromptNotDispatchedError) : [...context, ...candidate.content];
+                    const recheck = promptOptions.recheckAccess;
                     const response = await connection.prompt(sessionId, blocks, (notification) => {
                         if (notification.sessionId === sessionId)
                             forkPoints.observe(notification);
                         deliver(notification);
                     }, {
                         beforeDispatchSignal: setupSignal,
+                        ...(recheck && { recheckAccess: () => raceAbort(recheck(setupSignal), setupSignal, () => undefined) }),
                         beforeDispatch: () => {
                             promptOptions.beforeDispatch?.();
                             // Host work has drained. Resolve ownership and consume the pending reasons
                             // here so a rejected local admission leaves them for the real next prompt.
                             if (setupSignal.aborted ||
-                                connection.isClosed ||
+                                !connection.isTransportAvailable ||
                                 this.connection !== connection ||
                                 this.sessionId !== sessionId)
                                 throw new AcpPromptNotDispatchedError();
@@ -300,7 +304,7 @@ function isAborted(signal) {
       }
     }
 export const executionStream = {
-      file: "lib/host/composition/profile-adapter.js", type: 'AcpProfileAdapter', hash: '1eaf34e18cc64f8389e522cdd72006174918e20c2da33325e2b669e684c2c64c',
+      file: "lib/host/composition/profile-adapter.js", type: 'AcpProfileAdapter', hash: '6d1409ae3057214c6953bfa7086b5cd16394bdcffb3b05338df8c3f9d52adc11',
       async bind(original, load, commandPrompt) {
         const { stagePlanReplay } = await load("./identified-plans.js")
 const { turnActivities } = await load("./turn-activities.js")
@@ -339,20 +343,21 @@ const { ManagedModelTurnObservation, assertManagedModelImageInput, clearManagedM
 const { firstTurnOptionsForModel, firstTurnOptionsSchema } = await load("../../domain/session/first-turn-options.js")
 const { confirmFirstTurnOptions, discoveredSessionOptions, confirmSessionOptions, offersFirstTurnOption, preselectionUnavailable, updatedPreselection, withPreselection, } = await load("./first-turn-options.js")
 const { captureDelegatedMode, delegatedModeUnavailable, memberModeError, hasDelegatedModePolicy, } = await load("./delegated-member-mode.js")
+const { isAutoResumeMessage } = await load("../../contract/message-source.js")
 const { admitCurrentStep } = await load("../../domain/session/current-step-admission.js")
-const { admitSessionReferences } = await load("./session-reference-guard.js")
+const { admitAcpInput } = await load("./session-reference-guard.js")
 const { AcpAdmissionError } = await load("../../domain/session/current-step-admission.js")
 const { acpCanonicalHash16, hasReconnectableDispatch, modeIntentBindingKey, permitsLaunchVerification, } = await load("../../persistence/sidecar.js")
 const { hostSystemPrompt } = await load("../../domain/session/host-system-prompt.js")
 const { AcpPromptContentError, prepareAcpPrompt, skillRouteForTools } = await load("../../domain/session/prompt-content.js")
 const { generatedContextBlock } = await load("../../runtime/text-block-boundary.js")
-const { createAcpFileSystemHandlers } = await load("../../runtime/client-capabilities/filesystem.js")
+const { createAcpFileSystemFactory } = await load("../../runtime/client-capabilities/filesystem.js")
+const { beginFileSession, localFileObservations } = await load("../tools/file-observations.js")
 const { createAcpTerminalHandlers } = await load("../../runtime/client-capabilities/terminal.js")
 const { HostTerminalOutcomes } = await load("./terminal-outcomes.js")
-const { activityHostToolControlOutcome } = await load("../../contract/tool-control-outcome.js")
 const { permissionCopy } = await load("../../domain/policy/permission-copy.js")
 const { verifyOpenCodeActorOrigin } = await load("../approval-review/opencode/review-config.js")
-const { approvalReviewAgent, supportsLocalApprovalReview, } = await load("../../contract/approval-review.js")
+const { approvalActor, approvalReviewAgent, supportsLocalApprovalReview, } = await load("../../contract/approval-review.js")
 const { SessionReviewActivity } = await load("../approval-review/session-activity.js")
 const { ApprovalReviewScope } = await load("../approval-review/scope.js")
 const { approvalReviewInput } = await load("../subagent/approval-intent.js")
@@ -363,12 +368,16 @@ const { hostLocale } = await load("./host-locale.js")
 const { acpDirectoryForkMessage } = await load("../../contract/fork-messages.js")
 const { forkReplayMatchesBinding, forkSourceHint, inheritedForkMessage } = await load("./native-fork.js")
 const { AcpClientError, AcpDisconnectedError } = await load("../../protocol/v1/errors.js")
+const { codeBuddyRefusalFailure, requestFailureMessage, signInFailureHint } = await load("../../protocol/v1/request-error.js")
+const { isCodeBuddyConnection } = await load("../../agents/codebuddy.js")
+const { antigravityVerificationNotice } = await load("../../agents/antigravity.js")
+const { codexUsageRetryClock } = await load("../../agents/codex.js")
 const { AcpHostContinuity, ensureHostContinuity } = await load("./host-continuity.js")
 const { AcpHostSettlementError } = await load("../../runtime/session/mcp-lease.js")
 const { AcpSteeringRequestError, supportsFork } = await load("../../protocol/v1/connection.js")
 const { ReplySegments } = await load("./reply-segments.js")
 const { AcpLocalSettlementError } = await load("./local-settlement.js")
-        function manualGoalResume(session, messages, proof) {
+        async function manualGoalResume(session, messages, proof) {
   if (proof?.step !== 1 || !Number.isSafeInteger(proof.turn)) return false
   const goals = messages.filter((m) => m.source.kind === 'goal')
   if (
@@ -387,8 +396,11 @@ const { AcpLocalSettlementError } = await load("./local-settlement.js")
     !Number.isSafeInteger(source.round)
   )
     return false
-  const events = session?.identity?.snapshotEvents?.()
-  if (!Array.isArray(events)) return false
+  const owner = session?.identity
+  const end = owner?.seq
+  if (!Number.isSafeInteger(end) || !owner.readEvents) return false
+  const events = await owner.readEvents(0, end)
+  if (owner.seq !== end || !Array.isArray(events) || events.length !== end) return false
   const start = events.findLastIndex((e) => e.type === 'turn/start' || e.type === 'turn/end')
   if (start < 1 || events[start].type !== 'turn/start' || events[start].data.turn !== proof.turn) return false
   const step = events.findLastIndex((e) => e.type === 'step/start' || e.type === 'step/end')
@@ -510,20 +522,47 @@ function pickedCommand(messages) {
 
 
 
+
+
+
+
+
 /** Prove the seed ends at a committed binding boundary, with an explicit position for older history. */
 function isExactForkCut(session, parentSessionId, parentBinding) {
     if (session === undefined || session.facts.inheritedRemaining !== 0)
         return false;
     return forkReplayMatchesBinding(session.facts.forkReplay, parentSessionId, parentBinding);
 }
-function finishReason(stopReason, locale) {
+function approvalFailureMessage(zh, failure) {
+    if (!failure)
+        return;
+    if (failure.kind === 'denied')
+        return zh
+            ? '部分操作未通过 Codex 自动审批。请展开本轮失败的步骤查看详情。'
+            : 'Some actions did not pass Codex auto-review. Expand the failed steps for details.';
+    const time = failure.retryAt;
+    return zh
+        ? 'Codex 自动审批提示额度已用完。' + (time ? `请在 ${time} 重试。` : '请在「套餐与额度」或 Codex 中查看用量。')
+        : 'Codex auto-review reported that your usage limit was reached. ' +
+            (time ? `Try again at ${time}.` : 'Check your usage in Plan and quota or in Codex.');
+}
+function emptyResponseMessage(isChinese, hasFailedTool) {
+    if (hasFailedTool)
+        return isChinese
+            ? '工具调用失败，ACP 智能体结束本轮时未返回可见回复。请查看失败步骤的详情。'
+            : 'A tool call failed, and the ACP agent ended this turn without a visible response. See the failed step for details.';
+    return isChinese ? 'ACP 智能体结束本轮时未返回可见回复。' : 'ACP agent completed without a visible response';
+}
+function finishReason(stopReason, locale, codeBuddyResponse) {
+    if (stopReason === 'end_turn')
+        return { kind: 'stop' };
     if (stopReason === 'max_tokens')
         return { kind: 'max-tokens' };
     const isChinese = locale !== undefined && /^zh(?:[-_]|$)/i.test(locale);
     if (stopReason === 'refusal')
         return {
             kind: 'error',
-            failure: {
+            failure: (codeBuddyResponse && codeBuddyRefusalFailure(codeBuddyResponse, isChinese)) ?? {
                 code: 'ACP_REFUSAL',
                 message: isChinese
                     ? 'ACP 智能体拒绝了此请求。继续对话时，它会跳过本轮内容。'
@@ -540,7 +579,15 @@ function finishReason(stopReason, locale) {
         };
     if (stopReason === 'cancelled')
         return { kind: 'aborted', failure: { code: 'ACP_ABORTED', message: 'ACP prompt was cancelled' } };
-    return { kind: 'stop' };
+    return {
+        kind: 'error',
+        failure: {
+            code: 'ACP_PROTOCOL_ERROR',
+            message: isChinese
+                ? '无法识别 Agent 返回的结束状态。请先核对已完成的操作，再决定是否继续。'
+                : 'The Agent returned an unrecognized stop reason. Check which actions finished before continuing.',
+        },
+    };
 }
 /** One independent adapter and runtime per configured ACP profile. */
 class DeferredWorkflows {
@@ -614,7 +661,7 @@ class DeferredWorkflows {
         return { executionStream(options, generation, handoff, contentOffset = 0, confirmedSwitch) {
         const self = this;
         return (async function* () {
-            assertConversationRequest(options);
+            assertConversationRequest(options, self.hostRoot);
             const sessionKey = String(options.sessionId ?? '');
             if (sessionKey.length === 0)
                 throw LlmError.fromFailure({ message: 'ACP requires a DSH session id', code: 'ACP_SESSION_UNAVAILABLE' });
@@ -648,7 +695,30 @@ class DeferredWorkflows {
                     throw LlmError.fromFailure({ message: error.message, code: error.code });
                 throw error;
             }
-            const references = admitSessionReferences(self.hostRoot, sessionKey, messages);
+            let references = admitAcpInput(self.hostRoot, sessionKey, messages);
+            // After a crash the dispatch guard can be the only durable evidence.
+            // A Host restart instruction cannot authorize reconnect or a new session.
+            // The ledger still checks for races atomically at the send boundary.
+            if (messages.some(isAutoResumeMessage) && (await durableSidecar.blockUnconfirmedAutoResume(sessionKey)))
+                throw LlmError.fromFailure({
+                    code: 'ACP_RECOVERY_REQUIRED',
+                    message: hostLocale(self.hostRoot)?.startsWith('zh')
+                        ? '上次请求的结果尚未确认。自动继续已暂停，请先核对上次操作。'
+                        : 'Automatic continuation paused. Check the outcome of the previous ACP request.',
+                });
+            // Our previous stream and its local settlement have drained at admission.
+            // A crash may have left a send guard without a recovery row. Do not start
+            // an Agent or overwrite that evidence with a generic load failure.
+            const prior = await durableSidecar.readRecoveryState(sessionKey, 'idle');
+            if (prior?.kind === 'outcome-unknown' &&
+                prior.cause === 'dispatch-unconfirmed' &&
+                !hasReconnectableDispatch(prior))
+                throw LlmError.fromFailure({
+                    code: 'ACP_RECOVERY_REQUIRED',
+                    message: hostLocale(self.hostRoot)?.startsWith('zh')
+                        ? '上次操作可能已经执行。请先核对结果，再重新连接原会话。本条消息尚未发送。'
+                        : 'The last action may have completed. Check the result and reconnect the original session. This message was not sent.',
+                });
             // The route ID can survive replacement of the CLI between pre-step and prepareCall.
             // Verify the immutable generation before acquiring a transport or sending any context.
             if (messages.some(({ source }) => (source.kind === 'acp-handoff' && source.launchIdentity !== generation?.id) ||
@@ -679,6 +749,7 @@ class DeferredWorkflows {
             const selectionRevision = sessionFacts?.preselectionRevision;
             const retries = messages.filter((message) => message.source.kind === managedModelResendSource);
             let originalInputSeq = session?.facts.openSteps.at(-1)?.directInput?.seq;
+            let confirmedRetry;
             if (retries.length) {
                 const retry = retries[0];
                 if (!(managedRoute || verifiedNamed || session?.firstTurnAcpRoute?.(options.provider)) ||
@@ -686,15 +757,24 @@ class DeferredWorkflows {
                     retry.source.kind !== managedModelResendSource ||
                     messages.some((message) => message.source.kind === 'user'))
                     throw managedModelUnavailable();
-                const recovered = await session?.readCommittedModelRetry?.(retry.source.failureSeq, options.signal);
+                const recovered = await session?.readCommittedModelRetry?.(retry.source.failureSeq, options.signal, retry.id);
                 const binding = await durableSidecar.readLatestBinding(sessionKey);
                 if (!recovered?.ticket.committed ||
                     binding?.status !== 'ok' ||
                     recovered.ticket.bindingKey !== acpCanonicalHash16(modeIntentBindingKey(binding.binding)) ||
                     (await durableSidecar.readDispatch(sessionKey, recovered.ticket.committed.dispatchKey)))
                     throw managedModelUnavailable();
+                const target = recovered.ticket.modelConfirmation;
+                if (target?.provider === options.provider && target.model === options.model) {
+                    // A persisted inbox notice cannot restore the user's one-use authority after a restart.
+                    confirmedRetry = recovered.confirmedModel ?? (() => false);
+                }
+                else if (recovered.confirmedModel)
+                    throw managedModelUnavailable();
                 originalInputSeq = recovered.ticket.committed.inputSeq;
                 messages = messages.map((input) => (input.id === retry.id ? recovered.input : input));
+                // The retry notice itself does not carry the sender of the original input.
+                references = admitAcpInput(self.hostRoot, sessionKey, messages);
             }
             const captureRemoteCancellationHook = (proof) => proof === undefined
                 ? undefined
@@ -732,7 +812,7 @@ class DeferredWorkflows {
                         if (!imProof?.(state.imDisconnect))
                             return;
                     }
-                    else if (!messages.some((message) => message.source.kind === 'user') && !manualGoalResume(session, messages, admissionProof))
+                    else if (!messages.some((message) => message.source.kind === 'user') && !(await manualGoalResume(session, messages, admissionProof)))
                         return;
                     return self.ledger.interruptedBefore(sessionKey, state.disconnectedDispatchKey, options.provider, admissionProof);
                 }
@@ -944,6 +1024,7 @@ class DeferredWorkflows {
                     generation: generation.id,
                     acceptedMessageIds: messages.map((message) => String(message.id)),
                 });
+                let needsModelConfirmation = false;
                 const recordUnsentModelInput = async () => {
                     if ((managedRoute || verifiedNamed || pendingFirstOptions || retries.length) &&
                         admissionProof &&
@@ -962,6 +1043,9 @@ class DeferredWorkflows {
                                 requestId: original.source.rpcId,
                                 bindingKey: acpCanonicalHash16(modeIntentBindingKey(bound)),
                                 committed: { inputSeq: originalInputSeq, dispatchKey },
+                                ...(needsModelConfirmation && {
+                                    modelConfirmation: { provider: options.provider, model: options.model },
+                                }),
                             });
                         }
                     }
@@ -989,6 +1073,8 @@ class DeferredWorkflows {
                     });
                 }
                 let binding = existingBinding?.status === 'ok' ? existingBinding.binding : undefined;
+                if (session && binding)
+                    beginFileSession(session.identity ?? session, true);
                 const interruptedDispatchKey = await interruptedBeforeThisInput(persistedRecovery, binding);
                 const deferredDirectoryHandoff = persistedRecovery?.kind === 'reconnect-required' &&
                     persistedRecovery.cause === 'cwd-handoff-pending' &&
@@ -1216,9 +1302,11 @@ class DeferredWorkflows {
                             if (reconnectLifetime?.signal.aborted || self.runtimes.get(runtimeKey) !== runtime)
                                 throw error;
                             await self.releaseRuntime(runtimeKey, runtime);
-                            const detail = `ACP session restore failed: ${error instanceof Error ? error.message : String(error)}`;
-                            if (interruptedDispatchKey !== undefined && options.signal?.aborted)
+                            // Original setup rethrows the signal reason when Stop interrupts restore, before any prompt.
+                            // A later Stop during teardown must not hide a failed idle restore or replace an uncertain dispatch.
+                            if (options.signal?.aborted && (error === options.signal.reason || interruptedDispatchKey !== undefined))
                                 throw abortReason(options.signal);
+                            const detail = `ACP session restore failed: ${error instanceof Error ? error.message : String(error)}`;
                             const recovery = classifyRestoreFailure(error, binding.agentSessionId);
                             const retryHint = recovery.kind === 'reconnect-required'
                                 ? retryableRestoreMessage(error, hostLocale(self.hostRoot), true)
@@ -1290,14 +1378,21 @@ class DeferredWorkflows {
                         }
                         else {
                             const parentRecovery = await self.sidecar.readRecoveryState(parentSessionId);
+                            // A crash can leave only a send guard. Look up the live parent after
+                            // both reads because the Host may dispose it during either await.
+                            const pending = await durableSidecar.hasUncertainDispatch(parentSessionId);
+                            const parent = self.sessionOf(parentSessionId);
                             if (parentRecovery !== undefined && parentRecovery.kind !== 'healthy') {
                                 forkReason = 'parent-recovery-required';
                             }
-                            else if (self.sessionOf(parentSessionId) === undefined) {
+                            else if (parent === undefined) {
                                 forkReason = 'parent-binding-unavailable';
                             }
-                            else if (self.sessionOf(parentSessionId)?.facts.turnOpen === true) {
+                            else if (parent.facts.turnOpen === true) {
                                 forkReason = 'parent-not-idle';
+                            }
+                            else if (pending) {
+                                forkReason = 'parent-recovery-required';
                             }
                             else if (!isExactForkCut(session, parentSessionId, parentBinding)) {
                                 forkReason = 'seed-not-latest-semantic-boundary';
@@ -1306,7 +1401,6 @@ class DeferredWorkflows {
                                 forkReason = 'candidate-not-available';
                             }
                             else {
-                                const parent = self.sessionOf(parentSessionId);
                                 const parentOwner = parent.identity ?? parent;
                                 const parentSeq = parent.seq;
                                 // Head forks use the negotiated native operation. Private positions are needed only for earlier turns.
@@ -1336,6 +1430,7 @@ class DeferredWorkflows {
                                         if (latest?.status !== 'ok' ||
                                             acpCanonicalHash16(latest.binding) !== acpCanonicalHash16(parentBinding) ||
                                             (recovery !== undefined && recovery.kind !== 'healthy') ||
+                                            (await durableSidecar.hasUncertainDispatch(parentSessionId)) ||
                                             !isExactForkCut(session, parentSessionId, latest.binding))
                                             throw new AcpForkPreDispatchError('ACP_FORK_PRECONDITION_FAILED');
                                         assertParentUnchanged();
@@ -1429,6 +1524,9 @@ class DeferredWorkflows {
                             code: delegated ? 'ACP_DELEGATED_FORK_UNAVAILABLE' : 'ACP_FORK_UNAVAILABLE',
                         });
                     }
+                    // A fork inherits Agent memory but no file versions from its parent.
+                    if (session)
+                        beginFileSession(session.identity ?? session, forked);
                     // Runtime startup has no prompt side effect; do it before the WAL so a
                     // missing executable/login/session creation does not poison recovery.
                     if (!forked) {
@@ -1537,22 +1635,45 @@ class DeferredWorkflows {
                 try {
                     if (!managedRoute) {
                         const bound = self.runtimeBindings.get(runtime);
-                        if (verifiedNamed &&
-                            (!bound ||
+                        if (verifiedNamed) {
+                            if (!bound ||
                                 bound.agentSessionId !== runtime.acpSessionId ||
-                                !sameSwitchableAgent(bound.agent.name, runtime.agentInfo?.name, profile) ||
-                                (bound.committedPromptOrdinal > 0 &&
-                                    acpModelConfigOption(runtime.configOptions)?.currentValue !== selection.value &&
-                                    (!confirmedSwitch?.matches(session?.identity ?? session, admissionProof, modeIntentBindingKey(bound), options) ||
-                                        (confirmedSwitch.kind === 'continuation' &&
-                                            !(await lastConfirmedBindingModel(durableSidecar, sessionKey, bound, selection.value)))))))
-                            throw managedModelUnavailable();
-                        await convergeConfig(runtime, options);
+                                !sameSwitchableAgent(bound.agent.name, runtime.agentInfo?.name, profile))
+                                throw managedModelUnavailable();
+                            const key = modeIntentBindingKey(bound);
+                            const ordinal = bound.committedPromptOrdinal;
+                            const mismatch = ordinal > 0 && acpModelConfigOption(runtime.configOptions)?.currentValue !== selection.value;
+                            if (mismatch) {
+                                needsModelConfirmation = confirmedSwitch?.kind === 'continuation';
+                                if (!confirmedSwitch?.matches(session?.identity ?? session, admissionProof, key, options))
+                                    throw managedModelUnavailable();
+                                if (needsModelConfirmation &&
+                                    !(confirmedRetry
+                                        ? confirmedRetry(key, ordinal) && !(await durableSidecar.hasUncertainDispatch(sessionKey))
+                                        : await lastConfirmedBindingModel(durableSidecar, sessionKey, bound, selection.value)))
+                                    throw managedModelUnavailable();
+                            }
+                            if (confirmedRetry && !confirmedRetry(key, ordinal)) {
+                                needsModelConfirmation = true;
+                                throw managedModelUnavailable();
+                            }
+                        }
+                        try {
+                            await convergeConfig(runtime, options);
+                        }
+                        finally {
+                            // A later effort or attachment rejection does not invalidate an acknowledged model.
+                            if (selection.kind === 'declared-model' &&
+                                acpModelConfigOption(runtime.configOptions)?.currentValue === selection.value)
+                                needsModelConfirmation = false;
+                        }
                         if (selection.kind === 'declared-model' && 'configOptions' in runtime) {
                             const sessionId = runtime.acpSessionId;
                             verifyDispatchModel = () => {
                                 if (runtime.acpSessionId !== sessionId ||
                                     self.runtimeBindings.get(runtime) !== bound ||
+                                    (confirmedRetry &&
+                                        (!bound || !confirmedRetry(modeIntentBindingKey(bound), bound.committedPromptOrdinal))) ||
                                     acpModelConfigOption(runtime.configOptions)?.currentValue !== selection.value)
                                     throw new AcpPromptNotDispatchedError();
                             };
@@ -1625,6 +1746,13 @@ class DeferredWorkflows {
                     await recordUnsentModelInput();
                     if (!restoreSavedMode && !retainHealthyRuntimeAfterNotDispatched)
                         await self.releaseRuntime(runtimeKey, runtime);
+                    if (needsModelConfirmation && error instanceof LlmError && error.code === 'ACP_MODEL_SWITCH_UNAVAILABLE')
+                        throw LlmError.fromFailure({
+                            code: error.code,
+                            message: hostLocale(self.hostRoot)?.startsWith('zh')
+                                ? '无法确认原会话的模型，消息未发送。'
+                                : 'Could not verify the original model. Message not sent.',
+                        }, { cause: error });
                     if (error instanceof LlmError)
                         throw error;
                     throw LlmError.fromFailure({
@@ -1708,7 +1836,9 @@ class DeferredWorkflows {
                     }
                     await self.releaseRuntime(runtimeKey, runtime);
                     throw LlmError.fromFailure({
-                        message: 'ACP dispatch is blocked by a durable recovery guard; review the session before continuing',
+                        message: hostLocale(self.hostRoot)?.startsWith('zh')
+                            ? '这条消息尚未发送。请先核对上次操作的结果和会话恢复状态，再继续。'
+                            : 'This message was not sent. Check the previous action and session recovery status before continuing.',
                         code: 'ACP_RECOVERY_REQUIRED',
                     });
                 }
@@ -1733,11 +1863,25 @@ class DeferredWorkflows {
                 let currentAnchor = admissionProof?.anchorMessageId ?? `prompt:${dispatchKey}`;
                 let activityIndexOffset = 0;
                 const profileKind = effectiveRuntimeOf(self.profileId, profile) ?? self.profileId;
+                const turnLocale = () => {
+                    try {
+                        return self.resolveQuestions?.(sessionKey)?.locale ?? hostLocale(self.hostRoot);
+                    }
+                    catch {
+                        // An unavailable presentation service must not change a settled prompt outcome.
+                        return hostLocale(self.hostRoot);
+                    }
+                };
                 let wake;
                 let done = false;
                 let failure;
                 let cancelledRuntimeRetirement;
                 let visibleContentEmitted = false;
+                const verification = profileKind === 'antigravity' &&
+                    runtime.agentInfo?.name === 'Antigravity ACP Server' &&
+                    !prompt.some((block) => block.type === 'text' && block.text.includes('Verification Required'))
+                    ? antigravityVerificationNotice()
+                    : undefined;
                 const blockedReasons = new Set();
                 // ACP has no final-vs-progress text marker. For the observed Devin
                 // preamble-only failure, retain ordering evidence rather than guessing
@@ -1756,7 +1900,15 @@ class DeferredWorkflows {
                     wake = undefined;
                 };
                 const reply = new ReplySegments(contentOffset, pushChunk);
+                let usageClock;
                 const emitAgentContent = async (content, observation, messageId) => {
+                    verification?.observe(content);
+                    if (profileKind === 'codex' && runtime.agentInfo?.name === '@agentclientprotocol/codex-acp') {
+                        usageClock =
+                            content.type === 'text'
+                                ? { anchor: observation.anchor, clock: codexUsageRetryClock(content.text) }
+                                : undefined;
+                    }
                     if (content.type === 'text') {
                         // DSH treats whitespace-only assistant content as non-visible. Keep
                         // the same terminal-response rule here so formatting whitespace
@@ -1909,7 +2061,7 @@ class DeferredWorkflows {
                         });
                         if (nextProof?.turn !== admissionProof?.turn)
                             return false;
-                        steeringReferences = admitSessionReferences(self.hostRoot, sessionKey, nextMessages);
+                        steeringReferences = admitAcpInput(self.hostRoot, sessionKey, nextMessages);
                         const modelContextSnapshots = session?.currentModelContextSnapshots?.();
                         nextSystem = hostSystemPrompt(nextOptions);
                         nextPrompt = await prepareAcpPrompt(nextMessages, {
@@ -2077,10 +2229,23 @@ class DeferredWorkflows {
                 }, {
                     onDelegationBlocked,
                     onReviewReply: activities.reviewReply,
-                    ...(approvalReviewAgent(self.profileId, profile) !== undefined ? { reviewInput: () => reviewInput } : {}),
+                    ...(approvalActor(self.profileId, profile) !== undefined ? { reviewInput: () => reviewInput } : {}),
                     satCommand,
                     projection: validatedPrompt.projection,
                     hostBodySignal,
+                    ...(references && {
+                        recheckAccess: async (signal) => {
+                            try {
+                                await references.checkAudience(signal);
+                            }
+                            catch (error) {
+                                // The dispatch ledger is armed by now. Retire exactly this unsent request.
+                                throw new AcpPromptNotDispatchedError(signal.aborted, error instanceof LlmError && error.code === 'ACP_SESSION_REFERENCE_DENIED'
+                                    ? { message: error.message }
+                                    : undefined);
+                            }
+                        },
+                    }),
                     ...(self.executionHost() === 'local' ||
                         references ||
                         verifyDispatchModel ||
@@ -2326,23 +2491,36 @@ class DeferredWorkflows {
                                 ...(receiptAnchor !== undefined && { activityAnchorMessageId: receiptAnchor }),
                                 ...(runtime.historyForkPoint === undefined ? {} : { historyForkPoint: runtime.historyForkPoint }),
                             };
-                        let responseLocale;
-                        if (response.stopReason === 'refusal' ||
-                            response.stopReason === 'max_turn_requests' ||
-                            (response.stopReason === 'end_turn' && (!visibleContentEmitted || profileKind === 'devin'))) {
-                            try {
-                                responseLocale = self.resolveQuestions?.(sessionKey)?.locale;
-                            }
-                            catch {
-                                /* locale lookup is presentation-only and cannot change a settled prompt outcome */
-                            }
-                        }
-                        const responseFinish = interruptedForInput &&
-                            options.signal?.aborted !== true &&
-                            response.stopReason !== 'refusal' &&
-                            response.stopReason !== 'max_turn_requests'
+                        const responseLocale = response.stopReason !== 'end_turn' ||
+                            !visibleContentEmitted ||
+                            profileKind === 'devin' ||
+                            verification?.matches()
+                            ? turnLocale()
+                            : undefined;
+                        const reportedFinish = finishReason(response.stopReason, responseLocale, response.stopReason === 'refusal' && isCodeBuddyConnection(profile, runtime.agentInfo?.name)
+                            ? response
+                            : undefined);
+                        let responseFinish = interruptedForInput && options.signal?.aborted !== true && reportedFinish.kind !== 'error'
                             ? { kind: 'stop' }
-                            : finishReason(String(response.stopReason), responseLocale);
+                            : reportedFinish;
+                        if (response.stopReason === 'end_turn' &&
+                            verification?.matches() &&
+                            !interruptedForInput &&
+                            !promptSignal.aborted &&
+                            !options.signal?.aborted &&
+                            !blockedReasons.size &&
+                            !teammateReportConfirmed &&
+                            !turnConclusionConfirmed) {
+                            responseFinish = {
+                                kind: 'error',
+                                failure: {
+                                    code: 'ACP_VERIFICATION_REQUIRED',
+                                    message: /^zh(?:[-_]|$)/i.test(responseLocale ?? '')
+                                        ? 'Antigravity 只返回了验证提示。请在 Antigravity 中完成验证，并在重试前检查已执行的操作。'
+                                        : 'Antigravity only returned a verification notice. Please verify in Antigravity and check for any completed actions before retrying.',
+                                },
+                            };
+                        }
                         // The subagent result uses the last assistant message. Include the Host's observed
                         // blocker even if the Agent returns partial work or claims the operation succeeded.
                         const delegationBlock = blockedReasons.size ? [...blockedReasons].join('\n') : undefined;
@@ -2383,26 +2561,7 @@ class DeferredWorkflows {
                         // A failed tool explains an empty reply, but cannot turn it into a
                         // successful answer or prove that a permission rule caused it.
                         // Use current typed activity state, never words in vendor output.
-                        const failedTools = [...activities.current()].filter((activity) => {
-                            if (activity.kind !== 'tool' || activity.status !== 'failed')
-                                return false;
-                            const anchor = activities.ownerOf(activity.activityId);
-                            if (anchor === undefined || activity.rawDetail === undefined)
-                                return true;
-                            try {
-                                // A Host-proven deferred wait is a control reply, not a tool
-                                // failure. It still cannot satisfy the visible-answer guard.
-                                return (activityHostToolControlOutcome(JSON.parse(activity.rawDetail), {
-                                    ownerDshSessionId: sessionKey,
-                                    promptAnchorMessageId: anchor,
-                                    activityId: `${anchor}:${activity.activityId}`,
-                                    status: activity.status,
-                                }) === undefined);
-                            }
-                            catch {
-                                return true;
-                            }
-                        });
+                        const failedTools = activities.failedTools();
                         const hasFailedTool = failedTools.length > 0;
                         const hasDeliveredPlan = response.stopReason === 'end_turn' &&
                             !hasIm &&
@@ -2440,13 +2599,10 @@ class DeferredWorkflows {
                                 failure: {
                                     code: delegationBlock ? 'ACP_DELEGATED_INPUT_REQUIRED' : 'ACP_NO_VISIBLE_RESPONSE',
                                     message: delegationBlock ??
-                                        (hasFailedTool
-                                            ? isChinese
-                                                ? '工具调用失败，ACP 智能体结束本轮时未返回可见回复。请查看失败步骤的详情。'
-                                                : 'A tool call failed, and the ACP agent ended this turn without a visible response. See the failed step for details.'
-                                            : isChinese
-                                                ? 'ACP 智能体结束本轮时未返回可见回复。'
-                                                : 'ACP agent completed without a visible response'),
+                                        (response.stopReason === 'end_turn'
+                                            ? approvalFailureMessage(isChinese, activities.approvalFailure(currentAnchor, failedTools))
+                                            : undefined) ??
+                                        emptyResponseMessage(isChinese, hasFailedTool),
                                 },
                             }
                             : responseFinish.kind === 'stop' && !interruptedForInput && hasMissingDevinFollowUp
@@ -2734,18 +2890,17 @@ class DeferredWorkflows {
                                 }
                             }
                             retainHealthyRuntimeAfterNotDispatched = true;
-                            // DSH shows the message verbatim. The typed cause and the ACP trace retain the RPC details.
-                            let message = redactSecretText(error.cause.message.trim());
-                            if (!message || error.kind === 'resource-exhausted') {
-                                const zh = hostLocale(self.hostRoot)?.toLowerCase().startsWith('zh');
-                                if (error.kind === 'resource-exhausted') {
-                                    const limit = zh ? 'Agent 的资源或配额已耗尽。' : 'The Agent reached a resource or usage limit.';
-                                    message = message ? `${limit} ${message}` : limit;
-                                }
-                                else {
-                                    message = zh ? 'Agent 无法完成本次请求。' : 'The Agent could not complete this request.';
-                                }
-                            }
+                            const zh = turnLocale()?.toLowerCase().startsWith('zh') ?? false;
+                            const message = requestFailureMessage(error.cause, error.code, zh, {
+                                peer: runtime.agentInfo?.name,
+                                quotaWindow: error.quotaWindow,
+                                streamRetryAt: usageClock?.anchor === currentAnchor ? usageClock.clock : undefined,
+                                approvalRetryAt: () => {
+                                    const review = activities.approvalFailure(currentAnchor);
+                                    return review?.kind === 'usageLimit' ? review.retryAt : undefined;
+                                },
+                                internalFallback: () => approvalFailureMessage(zh, activities.approvalFailure(currentAnchor)),
+                            });
                             failure = LlmError.fromFailure({ message, code: error.code }, { cause: error });
                         }
                         catch (settlementError) {
@@ -2835,6 +2990,25 @@ class DeferredWorkflows {
                         // Agent-loop only persists structured provider codes from LlmError.
                         // Preserve the ACP taxonomy at that host boundary instead of letting
                         // a classified AcpClientError degrade to UNKNOWN in the turn UI.
+                        if (failure instanceof AcpDisconnectedError ||
+                            (failure instanceof AcpClientError &&
+                                failure.kind === 'auth_required' &&
+                                failure.cause instanceof RequestError)) {
+                            const zh = turnLocale()?.toLowerCase().startsWith('zh') ?? false;
+                            const why = failure instanceof AcpDisconnectedError
+                                ? zh
+                                    ? 'Agent 连接已中断。'
+                                    : 'The Agent disconnected.'
+                                : signInFailureHint(failure.cause, zh);
+                            const advice = failure instanceof AcpDisconnectedError
+                                ? zh
+                                    ? '本轮执行结果未知，请先核对已完成的操作，再决定是否重试。'
+                                    : ' The outcome is unknown. Check what ran before retrying.'
+                                : zh
+                                    ? '请求已发出，无法确认 Agent 在认证失败前做了哪些操作。不会自动重发，请先核对文件和任务记录。'
+                                    : ' The request was sent. The Agent may have acted before authentication failed. It will not be resent automatically. Check your files and task history first.';
+                            throw LlmError.fromFailure({ message: why + advice, code: failure.code }, { cause: failure });
+                        }
                         if (failure instanceof AcpClientError && failure.kind !== 'crash') {
                             throw LlmError.fromFailure({ message: failure.message, code: failure.code }, { cause: failure });
                         }
@@ -2882,7 +3056,7 @@ class DeferredWorkflows {
       }
     }
 export const probeAndCache = {
-      file: "lib/host/composition/llm-stub.js", type: 'AcpStubAdapter', hash: 'b0c2160600b3bc9f9355cb6661e6e14f6bf06f2f10a5c98b71a0215e28e1b360',
+      file: "lib/host/composition/llm-stub.js", type: 'AcpStubAdapter', hash: '929b8040f01d3dad7eb00a4861a05b9ea5c373df3bb677b7dcc73945397aa161',
       async bind(original, load, commandPrompt) {
         const { default: os } = await load("node:os")
 const { errorMessage } = await load("@deepseek-ai/dsh-error")
@@ -2890,14 +3064,15 @@ const { acpRouteNames, disambiguateModelLabels } = await load("../../contract/mo
 const { LlmAdapter, LlmError, ReasoningEffortId } = await load("@deepseek-ai/dsh-llm")
 const { acpProbeConfigKey, acpProbeFresh } = await load("../../domain/session/agent-config.js")
 const { effectiveRuntimeOf, retiredAgentReason } = await load("../../contract/agent-config.js")
-const { matchesAgentPeer } = await load("../../contract/agent-peer.js")
+const { matchesReviewer } = await load("../../contract/review-cli.js")
 const { modelProbeOptions, supportsAgentManagedModels } = await load("../../agents/compatibility.js")
-const { acpConfigOptionsSnapshot } = await load("../../domain/session/acp-config-options.js")
+const { acpConfigOptionsSnapshot } = await load("../../protocol/v1/config-options.js")
+const { optionsForModel, reasoningChoices } = await load("../../domain/session/acp-config-options.js")
 const { acpCanonicalHash16 } = await load("../../persistence/sidecar.js")
 const { AcpClientConnection } = await load("../../protocol/v1/connection.js")
 const { AcpClientError } = await load("../../protocol/v1/errors.js")
-const { acpSelectOption } = await load("../../contract/config-options.js")
-const { ACP_CURRENT_CONFIG_MODEL_ID, acpDeclaredModelRoute, acpModelConfigOption, acpModelSelection, isAcpAgentManagedModel, } = await load("../../contract/model-selection.js")
+const { providerFailureHint } = await load("../../protocol/v1/request-error.js")
+const { ACP_CURRENT_CONFIG_MODEL_ID, acpDeclaredModelRoute, acpModelConfigOption, acpModelSelection, } = await load("../../contract/model-selection.js")
 const { redactSecretText } = await load("../../domain/observability/redaction.js")
         /**
  * Model discovery for one configured Agent. AcpProfileAdapter delegates its
@@ -2919,28 +3094,18 @@ const { redactSecretText } = await load("../../domain/observability/redaction.js
 
 
 
+
 /** Resolve ACP thought-level metadata into DSH's adapter-owned reasoning shape. */
 function reasoningInfoFromConfigOptions(configOptions) {
-    const option = acpSelectOption(configOptions, 'reasoning');
-    if (!option)
+    const choices = reasoningChoices(configOptions);
+    if (!choices)
         return undefined;
-    const seen = new Set();
-    const efforts = option.options
-        .flatMap((entry) => ('options' in entry ? entry.options : [entry]))
-        .filter((entry) => {
-        if (seen.has(entry.value))
-            return false;
-        seen.add(entry.value);
-        return entry.value.length > 0 && entry.name.length > 0;
-    })
-        .map((entry) => ({
+    const efforts = choices.entries.map((entry) => ({
         id: ReasoningEffortId(entry.value),
         name: entry.name,
         ...(entry.description === undefined || entry.description === null ? {} : { description: entry.description }),
     }));
-    if (efforts.length === 0)
-        return undefined;
-    const current = String(option.currentValue);
+    const current = choices.current;
     return {
         efforts,
         ...(efforts.some((effort) => effort.id === current) ? { defaultEffort: ReasoningEffortId(current) } : {}),
@@ -2975,9 +3140,14 @@ function probeModels(provider, configOptions) {
 /** A missing model is conclusive only for a fresh catalog from the actual reviewer's verified launch. */
 function checkedReviewModels(agent, profile, snapshot) {
     if (snapshot?.result.kind === 'ok' &&
-        matchesAgentPeer(agent, snapshot.result.agentInfo) &&
+        matchesReviewer(agent, snapshot.result.agentInfo) &&
         acpProbeFresh(snapshot, acpProbeConfigKey(profile), Date.now()))
         return snapshot.result.models;
+    if (agent !== 'devin' &&
+        agent !== 'opencode' &&
+        snapshot?.result.kind === 'ok' &&
+        !matchesReviewer(agent, snapshot.result.agentInfo))
+        return [];
     return undefined;
 }
 function supportsNamedModelSwitch(result, profile) {
@@ -3004,6 +3174,8 @@ function acpProbeFailure(error, config) {
     });
     if (error instanceof AcpClientError) {
         const ref = ` [${error.correlationId}]`;
+        if (error.providerCode)
+            return wrap(error.providerCode, providerFailureHint(error.providerCode, false) + ref);
         switch (error.kind) {
             case 'spawn-failure':
                 return wrap(error.kind, `Cannot start ACP agent command "${config.command}" (not found or not executable). Check its command and arguments in ACP settings${ref}`);
@@ -3029,6 +3201,43 @@ function acpProbeFailure(error, config) {
         : '';
     return wrap('protocol-error', `ACP agent probe for "${config.command}" failed: ${boundedProbeDiagnostic(message) || 'invalid ACP response'}`);
 }
+/** A send can race background discovery. Its exact row has priority over
+ * passive picker metadata. Cancelling a send never cancels another session. */
+class ModelDiscoveryQueue {
+    rejected = new Set();
+    waiting = new Map();
+    first() {
+        return this.waiting.keys().next().value;
+    }
+    async wait(model, probe, caller) {
+        const signal = caller ? AbortSignal.any([probe, caller]) : probe;
+        signal.throwIfAborted();
+        const done = Promise.withResolvers();
+        const finish = () => done.resolve();
+        const group = this.waiting.get(model) ?? new Set();
+        this.waiting.set(model, group);
+        group.add(finish);
+        signal.addEventListener('abort', finish, { once: true });
+        try {
+            await done.promise;
+            signal.throwIfAborted();
+        }
+        finally {
+            signal.removeEventListener('abort', finish);
+            if (group.delete(finish) && group.size === 0)
+                this.waiting.delete(model);
+        }
+    }
+    resolve(model) {
+        for (const done of this.waiting.get(model) ?? [])
+            done();
+        this.waiting.delete(model);
+    }
+    finish() {
+        for (const id of this.waiting.keys())
+            this.resolve(id);
+    }
+}
 /**
  * Probe helper owned by one ACP profile adapter. `stream()` throws guidance;
  * `listModels` serves that profile's shared ModelPicker/Settings probe cache.
@@ -3037,7 +3246,48 @@ function acpProbeFailure(error, config) {
  * catalog after an automatic refresh failure for the same configuration.
  */
 
-        return { async probeAndCache(provider, config, key) {
+        return { async probeAndCache(provider, config, key, signal, queue, partial) {
+        const publish = (probe) => {
+            signal.throwIfAborted();
+            const models = probeModels(provider, probe.configOptions);
+            const entry = {
+                key,
+                at: Date.now(),
+                result: {
+                    kind: 'ok',
+                    models,
+                    authMethods: probe.authMethods,
+                    agentInfo: probe.agentInfo,
+                    agentCapabilities: probe.agentCapabilities,
+                    ...('cleanup' in probe ? { cleanup: probe.cleanup } : {}),
+                    capabilityHash: acpCanonicalHash16(probe.agentCapabilities ?? null),
+                    protocolVersion: probe.protocolVersion,
+                    ...(probe.modes ? { modes: probe.modes } : {}),
+                    configOptions: acpConfigOptionsSnapshot(probe.configOptions),
+                    ...(probe.modelConfigOptions === undefined
+                        ? {}
+                        : {
+                            modelConfigOptions: Object.fromEntries(Object.entries(probe.modelConfigOptions).map(([model, options]) => [
+                                model,
+                                acpConfigOptionsSnapshot(options) ?? [],
+                            ])),
+                        }),
+                },
+            };
+            this.cache.set(provider, entry);
+            const probed = probe.agentInfo?.name === 'OpenCode' && entry.result.modelConfigOptions === undefined
+                ? acpModelConfigOption(entry.result.configOptions)?.currentValue : undefined;
+            this.lastGoodCatalog.set(provider, {
+                key,
+                ...(probed ? { modelConfigOptions: { [probed]: entry.result.configOptions } } : {}),
+                models,
+                configOptions: entry.result.configOptions,
+                ...(entry.result.modelConfigOptions === undefined
+                    ? {}
+                    : { modelConfigOptions: entry.result.modelConfigOptions }),
+            });
+            return models;
+        };
         const warn = (message) => {
             const sink = this.options.onWarn;
             if (sink)
@@ -3053,6 +3303,7 @@ function acpProbeFailure(error, config) {
             const argv = [config.command, ...config.args];
             const preparer = this.options.prepareProbe;
             preparation = preparer === undefined ? undefined : await preparer({ provider, config, argv });
+            signal.throwIfAborted();
             const runtimeId = effectiveRuntimeOf(provider.replace(/^acp-/, ''), config);
             // Resolve reasoning choices on the selected model before offering them to the user.
             const modelDiscovery = modelProbeOptions(runtimeId, config);
@@ -3072,48 +3323,38 @@ function acpProbeFailure(error, config) {
                 ...this.probeOptions,
                 ...(preparation?.cwd === undefined ? {} : { cwd: preparation.cwd }),
                 ...modelDiscovery,
+                signal,
+                onModelCatalog: (probe) => partial(publish(probe)),
+                getPreferredModel: () => queue.first() ?? this.preferred.get(provider),
+                onModelRejected: (id) => {
+                    queue.rejected.add(id);
+                    queue.resolve(id);
+                },
+                onPreferredModelOptions: (model, options) => {
+                    const current = this.cache.get(provider);
+                    if (signal.aborted || current?.key !== key || current.result.kind !== 'ok')
+                        return;
+                    const result = current.result;
+                    const modelConfigOptions = {
+                        ...result.modelConfigOptions,
+                        [model]: acpConfigOptionsSnapshot(options) ?? [],
+                    };
+                    this.cache.set(provider, { ...current, result: { ...result, modelConfigOptions } });
+                    this.lastGoodCatalog.set(provider, {
+                        key,
+                        models: result.models,
+                        configOptions: result.configOptions,
+                        modelConfigOptions,
+                    });
+                    queue.resolve(model);
+                    partial(result.models);
+                },
                 ...(onProcessWarn === undefined ? {} : { onProcessWarn }),
             });
-            const models = probeModels(provider, probe.configOptions);
-            const entry = {
-                key,
-                at: Date.now(),
-                result: {
-                    kind: 'ok',
-                    models,
-                    authMethods: probe.authMethods,
-                    agentInfo: probe.agentInfo,
-                    agentCapabilities: probe.agentCapabilities,
-                    cleanup: probe.cleanup,
-                    capabilityHash: acpCanonicalHash16(probe.agentCapabilities ?? null),
-                    protocolVersion: probe.protocolVersion,
-                    ...(probe.modes ? { modes: probe.modes } : {}),
-                    configOptions: acpConfigOptionsSnapshot(probe.configOptions),
-                    ...(probe.modelConfigOptions === undefined
-                        ? {}
-                        : {
-                            modelConfigOptions: Object.fromEntries(Object.entries(probe.modelConfigOptions).map(([model, options]) => [
-                                model,
-                                acpConfigOptionsSnapshot(options) ?? [],
-                            ])),
-                        }),
-                },
-            };
-            this.cache.set(provider, entry);
-            const probed = probe.agentInfo?.name === 'OpenCode' && entry.result.modelConfigOptions === undefined
-                ? acpModelConfigOption(entry.result.configOptions)?.currentValue : undefined;
-            this.lastGoodCatalog.set(provider, {
-                ...(probed ? { modelConfigOptions: { [probed]: entry.result.configOptions } } : {}),
-                key,
-                models,
-                configOptions: entry.result.configOptions,
-                ...(entry.result.modelConfigOptions === undefined
-                    ? {}
-                    : { modelConfigOptions: entry.result.modelConfigOptions }),
-            });
-            return models;
+            return publish(probe);
         }
         catch (error) {
+            signal.throwIfAborted();
             const failure = acpProbeFailure(error, config);
             if (failure.kind === 'auth_required' && this.lastGoodCatalog.get(provider)?.key === key)
                 this.lastGoodCatalog.delete(provider);
@@ -3143,7 +3384,7 @@ function acpProbeFailure(error, config) {
       }
     }
 export const acceptNotification = {
-      file: "lib/domain/subagent/external-delegation.js", type: 'ExternalDelegationNormalizer', hash: '3bdbc66ed797a78a1b96c34f728362c195520045ccfe77c64b569f393c028e7a',
+      file: "lib/domain/subagent/external-delegation.js", type: 'ExternalDelegationNormalizer', hash: 'b340b37826054a1fdbcf57d569da3913299ec42d2fa4fed5b0c2049c742cc95f',
       async bind(original, load, commandPrompt) {
         const { nonTextContentFallback } = await load("../session/assistant-content.js")
         /** Provider-specific ACP delegation evidence normalized without creating UI or DSH sessions. */
@@ -3164,7 +3405,7 @@ function contentText(value) {
     if (!Array.isArray(value))
         return '';
     return value
-        .flatMap((item) => (record(item) && text(item.text) !== undefined ? [item.text] : []))
+        .flatMap((item) => record(item) && item.type === 'text' && text(item.text) !== undefined ? [item.text] : [])
         .join('\n');
 }
 /** Keep native child output in protocol order while matching the root turn's
@@ -3199,9 +3440,9 @@ function nativeChildResultChunk(value) {
         if (update.sessionUpdate === 'subagent_spawned') {
             const childId = text(update.subagentSessionId);
             const task = text(update.task);
-            if (childId === undefined || task === undefined)
+            if (childId === undefined || childId === sessionId || task === undefined)
                 return undefined;
-            this.track(childId, {
+            this.track(`session:${childId}`, {
                 startedAt: observedAt,
                 label: text(update.name) ?? 'Agent delegation',
                 task,
@@ -3210,45 +3451,49 @@ function nativeChildResultChunk(value) {
             });
             return undefined;
         }
-        if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') &&
-            sessionId !== undefined) {
-            const pending = this.pending.get(sessionId);
+        if (update.sessionUpdate === 'agent_thought_chunk')
+            return undefined;
+        if (update.sessionUpdate === 'agent_message_chunk' && sessionId !== undefined) {
+            const pending = this.pending.get(`session:${sessionId}`);
+            if (!pending || pending.resultTruncated)
+                return undefined;
             const chunk = nativeChildResultChunk(update.content);
-            if (pending !== undefined && chunk !== undefined && update.sessionUpdate === 'agent_message_chunk') {
-                // Suppress only the exact Claude tool handback of a streamed child reply.
-                if (update.content?.type === 'text') {
-                    if (record(update._meta?.claudeCode))
-                        pending.hasClaudeText = true;
-                    else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
-                        typeof update.messageId === 'string' &&
-                        (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
-                        pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
-                        return undefined;
-                }
-                // Keep the existing presentation budget before redaction. Once the
-                // limit is exceeded, discard the whole preview: slicing raw text here
-                // could split a secret token and make later redaction ineffective.
-                if (pending.resultTruncated !== true) {
-                    const nextChars = (pending.resultChars ?? 0) + chunk.length;
-                    if (nextChars > EXTERNAL_CHILD_RESULT_PREVIEW_LIMIT) {
-                        pending.resultChunks?.splice(0);
-                        pending.resultChars = 0;
-                        pending.resultTruncated = true;
-                    }
-                    else {
-                        pending.resultChunks?.push(chunk);
-                        pending.resultChars = nextChars;
-                    }
-                }
+            if (chunk === undefined)
+                return undefined;
+            // Discard the whole preview on overflow. Slicing unredacted text can
+            // split a secret and defeat the redaction applied before persistence.
+            // Suppress only the exact Claude tool handback of a streamed child reply.
+            if (update.content?.type === 'text') {
+                if (record(update._meta?.claudeCode))
+                    pending.hasClaudeText = true;
+                else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
+                    typeof update.messageId === 'string' &&
+                    (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
+                    pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
+                    return undefined;
+            }
+            const nextChars = (pending.resultChars ?? 0) + chunk.length;
+            if (nextChars > EXTERNAL_CHILD_RESULT_PREVIEW_LIMIT) {
+                pending.resultChunks?.splice(0);
+                pending.resultChars = 0;
+                pending.resultTruncated = true;
+            }
+            else {
+                pending.resultChunks?.push(chunk);
+                pending.resultChars = nextChars;
             }
             return undefined;
         }
         if (update.sessionUpdate === 'subagent_state_update') {
             const childId = text(update.subagentSessionId);
-            const pending = childId === undefined ? undefined : this.pending.get(childId);
-            if (childId === undefined || pending === undefined)
+            if (childId === undefined)
                 return undefined;
-            this.pending.delete(childId);
+            const key = `session:${childId}`;
+            const pending = this.pending.get(key);
+            if (pending === undefined)
+                return undefined;
+            this.pending.delete(key);
+            const result = pending.resultTruncated === true ? NATIVE_CHILD_OMITTED_RESULT : (pending.resultChunks?.join('') ?? '');
             const state = text(update.state);
             const status = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'failed';
             return {
@@ -3260,13 +3505,13 @@ function nativeChildResultChunk(value) {
                 result: {
                     // This is a synthesized projection from live child notifications;
                     // ACP does not provide or persist the child's original DSH history.
-                    text: pending.resultTruncated === true ? NATIVE_CHILD_OMITTED_RESULT : (pending.resultChunks?.join('') ?? ''),
+                    text: result,
                     source: 'verbatim-child-final',
                     completeness: 'final-output',
                 },
                 status,
                 timing: { observedStartedAt: pending.startedAt, observedCompletedAt: observedAt, source: 'client-observed' },
-                projectionEligible: status === 'completed',
+                projectionEligible: status === 'completed' && result.trim().length > 0,
             };
         }
         return this.accept(update, observedAt);

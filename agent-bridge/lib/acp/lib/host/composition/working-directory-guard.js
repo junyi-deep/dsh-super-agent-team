@@ -1,9 +1,9 @@
-import { symbols } from '@deepseek-ai/cordis';
 import { registerNonFileGuard } from "../tools/native-file-routing.js";
 import { HarnessError } from '@deepseek-ai/dsh-llm';
 import { acpForkMessage } from "../../contract/fork-messages.js";
 import { hostLocale } from "./host-locale.js";
 import { acpAgentIdFromRoute } from "../../domain/session/agent-config.js";
+import { serviceIdentity } from "./service-identity.js";
 /** Guard Git effects early and use native directory admission for every direct caller. */
 export function installWorkingDirectoryGuard(ctx, adapterFor, isForeignProvider, readBinding) {
     const profileOf = (agent) => {
@@ -53,18 +53,17 @@ export function installWorkingDirectoryGuard(ctx, adapterFor, isForeignProvider,
                 return next();
             const registry = child.get('agents', false);
             const initialEntry = registry?.get(agent.id);
-            const registryIdentity = registry === undefined ? undefined : (Reflect.get(registry, symbols.original) ?? registry);
+            const registryIdentity = serviceIdentity(registry);
             const assertOwner = (allowUnpublished = false) => {
                 signal.throwIfAborted();
                 child.fiber.assertActive();
                 agent.ctx.fiber.assertActive();
                 const activeRegistry = child.get('agents', false);
-                const activeIdentity = activeRegistry === undefined ? undefined : (Reflect.get(activeRegistry, symbols.original) ?? activeRegistry);
                 const registered = activeRegistry?.get(agent.id);
                 // Native child setup sets its initial directory before agents.enter().
                 const unpublished = allowUnpublished && initialEntry === undefined && registered === undefined && beforeOwnRequest(agent);
                 if (profileOf(agent) !== profileId ||
-                    activeIdentity !== registryIdentity ||
+                    serviceIdentity(activeRegistry) !== registryIdentity ||
                     (registry !== undefined && registered !== agent && !unpublished))
                     throw new HarnessError(acpForkMessage(hostLocale(child), 'directoryOwnerChanged'), 'ACP_WORKING_DIRECTORY_UNAVAILABLE');
             };

@@ -16,7 +16,7 @@ function contentText(value) {
     if (!Array.isArray(value))
         return '';
     return value
-        .flatMap((item) => (record(item) && text(item.text) !== undefined ? [item.text] : []))
+        .flatMap((item) => record(item) && item.type === 'text' && text(item.text) !== undefined ? [item.text] : [])
         .join('\n');
 }
 /** Keep native child output in protocol order while matching the root turn's
@@ -73,7 +73,7 @@ export class ExternalDelegationNormalizer {
     liveFact(key, pending, status, observedAt, sourceToolStatus) {
         return {
             profileKind: this.profileKind,
-            vendorDelegationKey: key,
+            vendorDelegationKey: pending.vendorChildId ?? key,
             ...(pending.vendorChildId === undefined ? {} : { vendorChildId: pending.vendorChildId }),
             ...(pending.toolCallId === undefined ? {} : { sourceToolCallId: pending.toolCallId }),
             label: pending.label,
@@ -103,9 +103,9 @@ export class ExternalDelegationNormalizer {
         if (update.sessionUpdate === 'subagent_spawned') {
             const childId = text(update.subagentSessionId);
             const task = text(update.task);
-            if (childId === undefined || task === undefined)
+            if (childId === undefined || childId === sessionId || task === undefined)
                 return undefined;
-            this.track(childId, {
+            this.track(`session:${childId}`, {
                 startedAt: observedAt,
                 label: text(update.name) ?? 'Agent delegation',
                 task,
@@ -114,45 +114,49 @@ export class ExternalDelegationNormalizer {
             });
             return undefined;
         }
-        if ((update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'agent_thought_chunk') &&
-            sessionId !== undefined) {
-            const pending = this.pending.get(sessionId);
+        if (update.sessionUpdate === 'agent_thought_chunk')
+            return undefined;
+        if (update.sessionUpdate === 'agent_message_chunk' && sessionId !== undefined) {
+            const pending = this.pending.get(`session:${sessionId}`);
+            if (!pending || pending.resultTruncated)
+                return undefined;
             const chunk = nativeChildResultChunk(update.content);
-            if (pending !== undefined && chunk !== undefined && update.sessionUpdate === 'agent_message_chunk') {
-                // Suppress only the exact Claude tool handback of a streamed child reply.
-                if (update.content?.type === 'text') {
-                    if (record(update._meta?.claudeCode))
-                        pending.hasClaudeText = true;
-                    else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
-                        typeof update.messageId === 'string' &&
-                        (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
-                        pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
-                        return undefined;
-                }
-                // Keep the existing presentation budget before redaction. Once the
-                // limit is exceeded, discard the whole preview: slicing raw text here
-                // could split a secret token and make later redaction ineffective.
-                if (pending.resultTruncated !== true) {
-                    const nextChars = (pending.resultChars ?? 0) + chunk.length;
-                    if (nextChars > EXTERNAL_CHILD_RESULT_PREVIEW_LIMIT) {
-                        pending.resultChunks?.splice(0);
-                        pending.resultChars = 0;
-                        pending.resultTruncated = true;
-                    }
-                    else {
-                        pending.resultChunks?.push(chunk);
-                        pending.resultChars = nextChars;
-                    }
-                }
+            if (chunk === undefined)
+                return undefined;
+            // Discard the whole preview on overflow. Slicing unredacted text can
+            // split a secret and defeat the redaction applied before persistence.
+            // Suppress only the exact Claude tool handback of a streamed child reply.
+            if (update.content?.type === 'text') {
+                if (record(update._meta?.claudeCode))
+                    pending.hasClaudeText = true;
+                else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
+                    typeof update.messageId === 'string' &&
+                    (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
+                    pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
+                    return undefined;
+            }
+            const nextChars = (pending.resultChars ?? 0) + chunk.length;
+            if (nextChars > EXTERNAL_CHILD_RESULT_PREVIEW_LIMIT) {
+                pending.resultChunks?.splice(0);
+                pending.resultChars = 0;
+                pending.resultTruncated = true;
+            }
+            else {
+                pending.resultChunks?.push(chunk);
+                pending.resultChars = nextChars;
             }
             return undefined;
         }
         if (update.sessionUpdate === 'subagent_state_update') {
             const childId = text(update.subagentSessionId);
-            const pending = childId === undefined ? undefined : this.pending.get(childId);
-            if (childId === undefined || pending === undefined)
+            if (childId === undefined)
                 return undefined;
-            this.pending.delete(childId);
+            const key = `session:${childId}`;
+            const pending = this.pending.get(key);
+            if (pending === undefined)
+                return undefined;
+            this.pending.delete(key);
+            const result = pending.resultTruncated === true ? NATIVE_CHILD_OMITTED_RESULT : (pending.resultChunks?.join('') ?? '');
             const state = text(update.state);
             const status = state === 'completed' ? 'completed' : state === 'cancelled' ? 'cancelled' : 'failed';
             return {
@@ -164,13 +168,13 @@ export class ExternalDelegationNormalizer {
                 result: {
                     // This is a synthesized projection from live child notifications;
                     // ACP does not provide or persist the child's original DSH history.
-                    text: pending.resultTruncated === true ? NATIVE_CHILD_OMITTED_RESULT : (pending.resultChunks?.join('') ?? ''),
+                    text: result,
                     source: 'verbatim-child-final',
                     completeness: 'final-output',
                 },
                 status,
                 timing: { observedStartedAt: pending.startedAt, observedCompletedAt: observedAt, source: 'client-observed' },
-                projectionEligible: status === 'completed',
+                projectionEligible: status === 'completed' && result.trim().length > 0,
             };
         }
         return this.accept(update, observedAt);
@@ -212,7 +216,11 @@ export class ExternalDelegationNormalizer {
         const agentId = text(completed.agentId);
         const pending = agentId === undefined ? undefined : this.pending.get(agentId);
         const summary = text(completed.summary);
-        if (agentId === undefined || pending === undefined || (completed.success !== false && summary === undefined))
+        if (agentId === undefined || pending === undefined)
+            return undefined;
+        if (completed.success !== undefined && typeof completed.success !== 'boolean')
+            return undefined;
+        if (completed.success !== false && !summary?.trim())
             return undefined;
         this.pending.delete(agentId);
         return {
@@ -232,26 +240,38 @@ export class ExternalDelegationNormalizer {
         const meta = record(update._meta) ? update._meta : undefined;
         const claude = record(meta?.claudeCode) ? meta?.claudeCode : undefined;
         const callId = text(update.toolCallId);
-        const rawInput = record(update.rawInput) ? update.rawInput : undefined;
-        if (claude?.subagent === true && callId !== undefined && text(rawInput?.prompt) !== undefined) {
-            this.track(callId, {
-                startedAt: this.pending.get(callId)?.startedAt ?? observedAt,
-                toolCallId: callId,
-                label: text(rawInput?.description) ?? text(update.title) ?? 'Agent delegation',
-                task: text(rawInput?.prompt),
-            });
+        if (callId === undefined || claude === undefined)
+            return undefined;
+        // The same Agent can accept multiple tasks. One tool invocation owns one
+        // activity throughout. Its id and a native child session id may be equal.
+        const key = `tool:${callId}`;
+        const response = record(claude.toolResponse) ? claude.toolResponse : undefined;
+        if (response === undefined) {
+            const rawInput = record(update.rawInput) ? update.rawInput : undefined;
+            const task = text(rawInput?.prompt);
+            if (claude.subagent === true && task !== undefined)
+                this.track(key, {
+                    startedAt: observedAt,
+                    toolCallId: callId,
+                    label: text(rawInput?.description) ?? text(update.title) ?? 'Agent delegation',
+                    task,
+                });
             return undefined;
         }
-        const response = record(claude?.toolResponse) ? claude?.toolResponse : undefined;
-        if (response === undefined || callId === undefined)
+        // async_launched and remote_launched acknowledge startup only. Retain
+        // the pending call for a terminal report or the prompt's unfinished row.
+        const status = response.status;
+        if (status !== 'completed' && status !== 'failed' && status !== 'cancelled')
             return undefined;
-        const pending = this.pending.get(callId);
+        const pending = this.pending.get(key);
         const agentId = text(response.agentId);
-        const task = text(response.prompt) ?? pending?.task;
-        const result = contentText(response.content);
-        if (pending === undefined || agentId === undefined || task === undefined || result.length === 0)
+        if (pending === undefined || agentId === undefined)
             return undefined;
-        this.pending.delete(callId);
+        const result = contentText(response.content);
+        // A sparse success can precede the actual result. Keep its start available.
+        if (status === 'completed' && !result.trim())
+            return undefined;
+        this.pending.delete(key);
         const usage = record(response.usage) ? response.usage : undefined;
         const duration = number(response.totalDurationMs);
         const inputTokens = number(usage?.input_tokens);
@@ -261,13 +281,13 @@ export class ExternalDelegationNormalizer {
         const totalTokens = number(response.totalTokens);
         return {
             profileKind: 'claude',
-            vendorDelegationKey: agentId,
+            vendorDelegationKey: key,
             sourceToolCallId: callId,
             vendorChildId: agentId,
             label: pending.label,
-            task: { text: task, source: 'structured-tool-input' },
+            task: { text: pending.task, source: 'structured-tool-input' },
             result: { text: result, source: 'verbatim-child-final', completeness: 'final-output' },
-            status: response.status === 'failed' ? 'failed' : response.status === 'cancelled' ? 'cancelled' : 'completed',
+            status,
             ...(text(response.resolvedModel) === undefined
                 ? {}
                 : { model: { id: text(response.resolvedModel), source: 'agent-structured-live' } }),
@@ -289,7 +309,7 @@ export class ExternalDelegationNormalizer {
                 ...(duration === undefined ? {} : { agentReportedDurationMs: duration }),
                 source: duration === undefined ? 'client-observed' : 'mixed',
             },
-            projectionEligible: response.status !== 'failed' && response.status !== 'cancelled',
+            projectionEligible: status === 'completed',
         };
     }
 }

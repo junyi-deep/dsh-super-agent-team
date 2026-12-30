@@ -83,20 +83,19 @@ export class ToolDirectoryOwner {
             if (!this.isDefinitionLive(definition, false))
                 this.toolLifetimes.get(name).abort(new Error('DSH tool withdrawn'));
     }
-    toolPermissionSignal(definition) {
-        if (this.promptSignal === undefined)
-            return undefined;
-        const target = this.toolLifetimes.get(definition.name);
-        if (!this.isDefinitionLive(definition))
-            target.abort(new Error('DSH tool withdrawn'));
-        return AbortSignal.any([this.options.lifetime, this.promptSignal, this.permissionGeneration.signal, target.signal]);
-    }
     clearPermission(request) {
         this.permissionFences.delete(request);
     }
-    capturePermission(request, prompt, definition, revocationOnly = false) {
-        const signal = this.toolPermissionSignal(definition);
-        this.permissionFences.set(request, { prompt, signal, definition, revocationOnly });
+    capturePermission(request, prompt, target) {
+        const signals = [this.options.lifetime, prompt.signal ?? AbortSignal.abort(), this.permissionGeneration.signal];
+        for (const definition of target instanceof Set ? target : [target]) {
+            const lifetime = this.toolLifetimes.get(definition.name);
+            if (!this.isDefinitionLive(definition))
+                lifetime.abort(new Error('DSH tool withdrawn'));
+            signals.push(lifetime.signal);
+        }
+        const signal = AbortSignal.any(signals);
+        this.permissionFences.set(request, { prompt, signal, target });
         return signal;
     }
     permissionSignal(request) {
@@ -106,8 +105,10 @@ export class ToolDirectoryOwner {
         const fence = this.permissionFences.get(request);
         if (fence === undefined || fence.signal.aborted || !this.isCurrent(fence.prompt))
             return false;
-        const { definition } = fence;
-        return (fence.revocationOnly || identify() === definition) && this.isDefinitionLive(definition);
+        const { target } = fence;
+        if (target instanceof Set)
+            return target.size > 0 && [...target].every((definition) => this.isDefinitionLive(definition));
+        return identify() === target && this.isDefinitionLive(target);
     }
 }
 //# sourceMappingURL=tool-directory-owner.js.map

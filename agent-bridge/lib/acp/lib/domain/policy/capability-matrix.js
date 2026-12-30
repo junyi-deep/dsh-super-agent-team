@@ -1,21 +1,3 @@
-/**
- * 端到端能力矩阵：Agent 在 initialize 握手广告的能力不等于
- * 产品端到端能力——图片输入还要求 DSH durable attachment seam。本模块把每行能力的三列事实（Agent advertisement / adapter path /
- * host seam）折成三值状态（supported | degraded | unsupported），host 侧计算
- * （src/remote/service.ts 的 health probe-ok 分支）、wire 传输
- * （src/contract/remote.ts `AcpCapabilityMatrixRow`）、client 渲染
- * （src/client/ui/AcpSection.ts 健康卡能力区）。
- *
- * 零 import 叶子（分层守卫见 test/contracts/architecture.spec.ts）：输入是 contract
- * `AcpCapabilityFacts` 的结构镜像（本模块自带源形状
- * 声明，TS 结构兼容，不反向 import contract）。note 是 host 侧事实陈述
- * （与 `AcpProbeCleanupView.message` 同款口径：原始英文事实文本过线，
- * client 只做次级展示，不过 locale）。
- *
- * 广告数据缺席（caps 为 null = 未 probe/未握手）时矩阵不空缺：每行
- * advertised=null，status 仍按 adapter/host 事实如实给出。
- * @module @zaimokuza/dsh-acp-adapter/domain/policy/capability-matrix
- */
 /** caps 为 null（无握手数据）时广告门控行的统一说明。 */
 const UNKNOWN_ADVERTISEMENT_NOTE = 'agent capabilities unknown (no successful probe handshake)';
 /** session/close、session/delete 未广告时的兜底说明（既定降级口径）。 */
@@ -87,9 +69,17 @@ function imageRow(advertised, available) {
 export function acpCapabilityMatrix(caps, host = { imageInput: false }) {
     const advertised = (key) => (caps === null ? null : caps[key]);
     return [
-        // 对账恢复的前提（resume-staging）；resume 前的查重/列举消费 sessionList
         gatedRow('loadSession', advertised('loadSession'), 'resume-staging'),
-        gatedRow('sessionList', advertised('sessionList'), 'resume-precheck'),
+        {
+            id: 'sessionList',
+            advertised: advertised('sessionList'),
+            adapterPath: 'bound-session-id',
+            hostSeam: null,
+            status: 'unsupported',
+            note: caps === null
+                ? UNKNOWN_ADVERTISEMENT_NOTE
+                : 'The adapter resumes or loads a bound session by ID without listing Agent sessions.',
+        },
         // probe 会话清理；未广告 = 探测会话可能残留，进程拆除兜底
         gatedRow('sessionClose', advertised('sessionClose'), 'probe-cleanup', CLEANUP_FALLBACK_NOTE),
         gatedRow('sessionDelete', advertised('sessionDelete'), 'probe-cleanup', CLEANUP_FALLBACK_NOTE),

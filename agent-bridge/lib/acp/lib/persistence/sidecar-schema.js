@@ -1,6 +1,7 @@
 import { EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR } from "../contract/external-subagent.js";
 import { reviewHistoryIndexes } from "./review-history-reader.js";
 import { independentSessionSchema } from "./independent-session.js";
+import { sessionDeletionSchema } from "./session-deletion.js";
 import { activityDetailPackingEnabled, decodeActivityDetails, registerActivityCodec, setActivityPacking, } from "./activity-detail-codec.js";
 const activityWindowIndex = `CREATE INDEX IF NOT EXISTS activity_window_seq_id_revision
   ON activity_journal(dsh_session_id, owner_dsh_session_id, prompt_anchor_message_id, activity_seq, activity_id, revision_seq DESC)`;
@@ -9,6 +10,7 @@ const projectedActivityIndex = `CREATE INDEX IF NOT EXISTS activity_projected_su
   WHERE prompt_anchor_message_id = '${EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR}'`;
 const SCHEMA_SQL = `
 ${independentSessionSchema}
+${sessionDeletionSchema}
 CREATE TABLE IF NOT EXISTS audit (
   record_id TEXT NOT NULL,
   dsh_session_id TEXT NOT NULL,
@@ -195,6 +197,11 @@ function ensureActivityJournalIndexes(db) {
         {
             name: 'activity_session_anchor_id_revision_desc',
             create: 'CREATE INDEX IF NOT EXISTS activity_session_anchor_id_revision_desc ON activity_journal(dsh_session_id, prompt_anchor_message_id, activity_id, revision_seq DESC)',
+        },
+        // Avoid scanning large detail frames for the rare entry stored under another session.
+        {
+            name: 'activity_cross_session_owner',
+            create: 'CREATE INDEX IF NOT EXISTS activity_cross_session_owner ON activity_journal(owner_dsh_session_id) WHERE owner_dsh_session_id != dsh_session_id',
         },
         { name: 'activity_projected_subagents', create: projectedActivityIndex },
         { name: 'activity_window_seq_id_revision', create: activityWindowIndex },

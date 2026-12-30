@@ -1,7 +1,33 @@
+/** Public provider status and the additional diagnostics visible to Host settings managers. */
+import { optionsForModel, reasoningChoices } from "../domain/session/acp-config-options.js";
+import { isReasoningModelId, isReasoningPreferenceId } from "../contract/config-options.js";
 import { acpModelSelection } from "../contract/model-selection.js";
 import { acpCapabilityMatrix } from "../domain/policy/capability-matrix.js";
 import { acpVersionCompatibility } from "../domain/session/agent-config.js";
 import { publicAcpErrorMessage } from "../protocol/v1/errors.js";
+// A session-wide list can apply to thousands of models. Project it only once.
+export function reasoningGroups(result) {
+    const groups = new Map();
+    for (const model of result.models) {
+        const selected = acpModelSelection(model.id);
+        if (selected.kind !== 'declared-model' || !isReasoningModelId(selected.value))
+            continue;
+        const options = optionsForModel(result, model.id);
+        if (!options)
+            continue;
+        let group = groups.get(options);
+        if (!group) {
+            const efforts = reasoningChoices(options)
+                ?.entries.filter((entry) => isReasoningPreferenceId(entry.value))
+                .map((entry) => ({ id: entry.value, name: entry.name })) ?? [];
+            group = { models: [], efforts };
+            groups.set(options, group);
+        }
+        if (group.efforts.length)
+            group.models.push({ id: selected.value, name: model.name || selected.value });
+    }
+    return [...groups.values()].filter((group) => group.models.length);
+}
 // ---------- SDK → contract 收窄映射（数据最小化； strict boundary 前提） ----------
 /**
  * 把 initialize 响应的 `AgentCapabilities` 实际值归一化为展示事实；

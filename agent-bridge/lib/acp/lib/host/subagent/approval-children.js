@@ -24,7 +24,7 @@ export function createApprovalChildrenReader(ctx, owns, approvals) {
         const tree = root === undefined ? undefined : captureSubagentTree(ctx, root);
         if (agents === undefined || root === undefined || tree?.root !== root)
             return [];
-        const pathFor = subagentPaths(root.id, await tree.descendants());
+        const pathFor = subagentPaths(ctx, root.id, await tree.descendants());
         const result = [];
         for (const child of agents.list()) {
             const provider = child.session.requestHeader()?.config.provider ?? child.model.current()?.provider ?? child.options.provider;

@@ -1,5 +1,5 @@
 import { LlmError } from '@deepseek-ai/dsh-llm';
-import { acpLaunchEnvironment } from "../../domain/session/launch-fingerprint.js";
+import { acpLaunchEnvironment, profileLauncher } from "../../domain/session/launch-fingerprint.js";
 import { buildAcpSpawnPlan } from "../../domain/policy/sandbox.js";
 import { prepareAgyPreToolUseLaunch } from "../../runtime/process/agy-pre-tool-use.js";
 import { prepareOpenCodeProjectPermissions } from "../../runtime/process/opencode-project-permissions.js";
@@ -53,7 +53,8 @@ export async function prepareAgentLaunch(runtime, config, hook, host) {
     // settings: NO_PROXY alone would suppress that external proxy configuration.
     if (runtime === 'antigravity' && hasExplicitProxyEnvironment(env))
         env = loopbackEnvironment(env, ['localhost', '127.0.0.1']);
-    const prefix = await windowsAgentCommand(config.command, env, host?.subprocess, host?.signal);
+    const launcher = profileLauncher(runtime ?? '', config);
+    const prefix = await windowsAgentCommand(launcher, env, host?.subprocess, host?.signal);
     const plan = buildAcpSpawnPlan({
         mode: 'danger-full-access',
         argv: [...prefix, ...config.args],

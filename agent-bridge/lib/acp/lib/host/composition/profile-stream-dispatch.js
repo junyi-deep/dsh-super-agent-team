@@ -1,15 +1,38 @@
+import { hostLocale } from "./host-locale.js";
 import { isDeepStrictEqual } from 'node:util';
 import { LlmError } from '@deepseek-ai/dsh-llm';
 import { AcpLocalSettlementError } from "./local-settlement.js";
 import { StreamHandoff } from "./stream-handoff.js";
-// DSH also routes background requests (titles, reports and reviews) to model providers.
-// Reject them before reading a session and again before a queued call starts execution.
-export function assertConversationRequest(options) {
-    if (options.purpose !== undefined)
-        throw LlmError.fromFailure({
-            message: 'This ACP Agent cannot run auxiliary DSH model requests.',
-            code: 'ACP_AUXILIARY_CALL',
-        });
+function auxiliaryGuidance(purpose, zh) {
+    switch (purpose) {
+        case 'auto-review':
+            return zh
+                ? 'DSH 自动审查无法使用 ACP 模型。请改用人工审批，或在 DSH 辅助模型设置中为自动审查选择原生模型。'
+                : 'DSH Auto Review cannot use this ACP model. Use manual approval or select a non-ACP model for Auto review in DSH auxiliary model settings.';
+        case 'session-title':
+            return zh
+                ? '请在 DSH 辅助模型设置中为会话标题选择原生模型。服务商将收到用户提示词，可能产生费用。'
+                : 'For session titles, select a separate non-ACP provider and model in DSH auxiliary model settings. That provider receives user prompts and may charge for them.';
+        case 'timeline-report':
+            return zh
+                ? '请在 DSH 辅助模型设置中为时间线报告选择原生模型，也可以直接打开时间线查看任务树。'
+                : 'Select a non-ACP model for timeline reports in DSH auxiliary model settings or open Timeline to inspect the task tree.';
+        case 'translation':
+            return zh
+                ? '请在 DSH 辅助模型设置中为翻译选择原生模型。服务商将收到待翻译文本，可能产生费用。'
+                : 'Select a non-ACP model for translation in DSH auxiliary model settings. The provider receives text for translation and may charge for it.';
+        default:
+            return zh
+                ? 'ACP 无法处理 DSH 辅助请求，请使用原生模型。'
+                : 'This ACP Agent cannot run auxiliary DSH model requests.';
+    }
+}
+// Reject before looking up a conversation and again when a queued request starts.
+export function assertConversationRequest(options, ctx) {
+    if (options.purpose === undefined)
+        return;
+    const message = auxiliaryGuidance(options.purpose, hostLocale(ctx)?.toLowerCase().startsWith('zh') === true);
+    throw LlmError.fromFailure({ message, code: 'ACP_AUXILIARY_CALL' });
 }
 export class SteeringFailure extends Error {
     cause;
@@ -65,7 +88,7 @@ export class ProfileStreamDispatch {
         this.host = host;
     }
     async *stream(options, generation, confirmedSwitch) {
-        assertConversationRequest(options);
+        assertConversationRequest(options, this.host.root);
         const key = String(options.sessionId ?? '');
         if (key.length > 0) {
             const session = this.host.session(key);

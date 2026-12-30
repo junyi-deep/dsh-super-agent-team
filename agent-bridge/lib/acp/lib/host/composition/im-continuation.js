@@ -50,9 +50,10 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { observedLength, readObservedEvents } from "./observation-events.js";
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { symbols } from '@deepseek-ai/cordis';
+import { serviceIdentity } from "./service-identity.js";
 function digest(value) {
     return createHash('sha256').update(value).digest('hex');
 }
@@ -100,23 +101,39 @@ function admittedDelivery(ctx, sessionId, key) {
     const im = ctx.get('im', false);
     const session = im?.sessions.get(sessionId);
     const msg = im?.history.get(key);
-    const binding = msg &&
-        session?.bindings.find((b) => b.chat === msg.chat.key && (b.thread === undefined || b.thread === msg.thread?.id));
+    if (!im || !msg || !session)
+        return;
+    // DSH 0.4 stores a default chat on the dispatcher, not a list of grants.
+    // A thread is a chat in its own right. Parent admission must not collapse
+    // sibling threads into the same recovery scope.
+    const { ref } = msg.chat;
+    const thread = ref.type === 'thread';
+    if (thread && (!ref.parent?.id || ref.parent.type === 'thread' || !ref.rootMessageId))
+        return;
+    const parent = thread ? ref.parent?.id : undefined;
+    const current = im.chat(msg.chat.key);
+    if (!current ||
+        current.key !== msg.chat.key ||
+        current.source !== msg.chat.source ||
+        current.bot !== msg.chat.bot ||
+        current.ref.id !== ref.id ||
+        current.ref.type !== ref.type ||
+        current.ref.parent?.id !== ref.parent?.id ||
+        current.ref.rootMessageId !== ref.rootMessageId)
+        return;
     // The original chat survives rule withdrawal. Match the live source registry
     // in the same order as IM intake, including rules without a dispatcher.
     const allows = (list, id) => list === undefined || list.length === 0 || list.includes(id);
-    const source = msg &&
-        im?.sources
-            .list()
-            .find((rule) => (rule.bot === '*' || rule.bot === msg.chat.bot) &&
-            allows(rule.chats, msg.chat.ref.id) &&
-            allows(rule.users, msg.sender.id));
-    const routed = im?.store.state(key);
+    const source = im.sources
+        .list()
+        .find((rule) => (rule.bot === '*' || rule.bot === msg.chat.bot) &&
+        (allows(rule.chats, ref.id) || (parent !== undefined && allows(rule.chats, parent))) &&
+        allows(rule.users, msg.sender.id));
+    const routed = im.store.state(key);
     // Another IM strategy can call sessions.deliver with the same canonical ID.
     // Only the completed platform waterfall attests who handled that message.
-    if (!im ||
-        !source?.dispatch ||
-        session?.sessionId !== sessionId ||
+    if (!source?.dispatch ||
+        session.sessionId !== sessionId ||
         session.key !== `im:dispatcher:${source.id}` ||
         session.owner !== 'dispatcher' ||
         routed?.dispatch !== 'done' ||
@@ -124,7 +141,6 @@ function admittedDelivery(ctx, sessionId, key) {
         routed.outcome.by !== 'dispatcher' ||
         routed.outcome.sessions?.length !== 1 ||
         routed.outcome.sessions[0] !== sessionId ||
-        !msg ||
         msg.key !== key ||
         msg.via !== 'platform' ||
         msg.sender.self !== false ||
@@ -133,10 +149,8 @@ function admittedDelivery(ctx, sessionId, key) {
         msg.seq < 1 ||
         !Number.isSafeInteger(session.generation) ||
         !msg.chat.source ||
-        im.chat(msg.chat.key)?.source !== msg.chat.source ||
-        !binding ||
         source.id !== msg.chat.source ||
-        source.writable !== binding.writable ||
+        typeof source.writable !== 'boolean' ||
         // The dispatcher resets this generation on its next delivery if its
         // configured composition changed. Do not send into the old one meanwhile.
         session.composition.agentPreset !== source.dispatch.agentPreset ||
@@ -151,11 +165,13 @@ function admittedDelivery(ctx, sessionId, key) {
         session.generation,
         msg.chat.key,
         msg.chat.source,
-        msg.thread?.id ?? null,
-        binding.thread ?? null,
-        binding.writable,
+        ref.type,
+        parent ?? null,
+        ref.rootMessageId ?? null,
+        session.chat ?? null,
+        source.writable,
     ]));
-    return { im, msg, scope, owner: Reflect.get(im, symbols.original) ?? im };
+    return { im, msg, session, scope, owner: serviceIdentity(im) };
 }
 export function captureImDisconnect(ctx, sessionId, key) {
     if (!ctx || !key)
@@ -189,6 +205,19 @@ export async function proveImContinuation(ctx, sessionId, messages, fence, signa
             const delivery = admittedDelivery(ctx, sessionId, key);
             if (!delivery || delivery.scope !== fence.scope || delivery.msg.seq <= fence.seq)
                 return;
+            // Respect the live im/resolve-chat policy, including third-party restrictions.
+            // Resolve the exact triggering chat rather than the dispatcher's default.
+            if (signal?.aborted)
+                return;
+            const resolved = await delivery.im.resolveChat({
+                session: delivery.session,
+                kind: 'read',
+                purpose: 'dsh-acp-continuation',
+                requested: delivery.msg.chat.key,
+                trigger: delivery.msg,
+            });
+            if (resolved.key !== delivery.msg.chat.key || resolved.source !== delivery.msg.chat.source)
+                return;
             // IM assigns seq after asynchronous media reads. A pre-disconnect frame can therefore
             // have a newer seq. Only intake's own receivedAt establishes arrival order.
             const receipts = () => ctx.get('storageDomain', false)?.get('im_messages')?.table('events');
@@ -217,7 +246,12 @@ export async function proveImContinuation(ctx, sessionId, messages, fence, signa
             const clockIds = new Set(messages.filter(isClockSnapshot).map((message) => message.id));
             let insertions = 0;
             let consumptions = 0;
-            for (const event of observation.events) {
+            if (signal?.aborted)
+                return;
+            const history = await readObservedEvents(observation);
+            if (signal?.aborted || observation.data.seq !== observedLength(observation))
+                return;
+            for (const event of history) {
                 if (event.type === 'agent/inbox/spliced') {
                     for (const item of event.data.inserted) {
                         // The native clock contributes at pre-step, never through a queued task.
@@ -240,7 +274,8 @@ export async function proveImContinuation(ctx, sessionId, messages, fence, signa
                 try {
                     const liveKey = imInputKey(ctx, sessionId, messages);
                     const live = liveKey === key && admittedDelivery(ctx, sessionId, key);
-                    return (!!live &&
+                    return (!signal?.aborted &&
+                        !!live &&
                         live.owner === delivery.owner &&
                         live.scope === current.scope &&
                         current.scope === fence.scope &&

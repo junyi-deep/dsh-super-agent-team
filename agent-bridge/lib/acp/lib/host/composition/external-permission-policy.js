@@ -1,5 +1,5 @@
 import { Service } from '@deepseek-ai/cordis';
-import { agentCarrier } from '@deepseek-ai/dsh-agent';
+import { scopeTarget } from '@deepseek-ai/dsh-scope';
 import { readExternalPolicyDecision, } from "../../contract/permission-policy.js";
 function freezeFacts(value) {
     if (value === null || typeof value !== 'object' || Object.isFrozen(value))
@@ -55,7 +55,7 @@ export default class AcpPermissionPolicy extends Service {
                 toolCall: snapshot(request.toolCall),
                 signal,
             });
-            return () => this.ctx.waterfall(agentCarrier(input.agent), 'dsh-acp/elicitation-permission-policy', input, async () => {
+            return () => this.ctx.waterfall(scopeTarget(input.agent, input.agent), 'dsh-acp/elicitation-permission-policy', input, async () => {
                 onChainEnd?.();
                 return 'not-applicable';
             });
@@ -63,7 +63,7 @@ export default class AcpPermissionPolicy extends Service {
     }
     hasPreToolPolicy(agent) {
         return (this.accepting &&
-            this.ctx.events.dispatch('waterfall', [agentCarrier(agent), 'dsh-acp/pre-tool-policy']).length > 0);
+            this.ctx.events.dispatch('waterfall', [scopeTarget(agent, agent), 'dsh-acp/pre-tool-policy']).length > 0);
     }
     async evaluatePreTool(request) {
         const result = await this.run(request.signal, (signal) => {
@@ -73,7 +73,7 @@ export default class AcpPermissionPolicy extends Service {
                 params: snapshot(request.params),
                 signal,
             });
-            return () => this.ctx.waterfall(agentCarrier(input.agent), 'dsh-acp/pre-tool-policy', input, async () => 'not-applicable');
+            return () => this.ctx.waterfall(scopeTarget(input.agent, input.agent), 'dsh-acp/pre-tool-policy', input, async () => 'not-applicable');
         });
         if (result === 'not-applicable' || result === 'cancelled')
             return result;
@@ -99,7 +99,7 @@ export default class AcpPermissionPolicy extends Service {
                 params: snapshot(request.params),
                 signal,
             });
-            return () => this.ctx.waterfall(agentCarrier(input.agent), event, input, async () => {
+            return () => this.ctx.waterfall(scopeTarget(input.agent, input.agent), event, input, async () => {
                 // Public next() consumers continue to receive the documented literal.
                 onChainEnd?.();
                 return 'not-applicable';

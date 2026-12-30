@@ -1,5 +1,6 @@
+import { isDeepStrictEqual } from 'node:util';
 import { LlmError } from '@deepseek-ai/dsh-llm';
-import { acpLaunchEnvironment } from "../../domain/session/launch-fingerprint.js";
+import { acpLaunchEnvironment, profileLauncher } from "../../domain/session/launch-fingerprint.js";
 import { windowsAgentCommand } from "../../runtime/process/windows-npm-launch.js";
 import { buildAcpSpawnPlan } from "../../domain/policy/sandbox.js";
 import { acpModelConfigOption, acpModelSelection, isAcpAgentManagedModel, isAcpCurrentConfigModel, } from "../../contract/model-selection.js";
@@ -8,7 +9,38 @@ import { acpRouteNames } from "../../contract/model-labels.js";
 import { AcpStubAdapter, supportsNamedModelSwitch, reasoningInfoFromConfigOptions, } from "./llm-stub.js";
 import { acpSelectValues } from "./session-controls.js";
 export function snapshotProfile(profile) {
-    return profile === undefined ? undefined : { ...profile, args: [...profile.args], env: { ...profile.env } };
+    if (profile === undefined)
+        return undefined;
+    return {
+        ...profile,
+        args: [...profile.args],
+        env: { ...profile.env },
+        ...(profile.modelDefaultReasoningEfforts && {
+            modelDefaultReasoningEfforts: { ...profile.modelDefaultReasoningEfforts },
+        }),
+    };
+}
+/** Changes to picker defaults refresh DSH metadata without replacing a probe or a live runtime. */
+export function sameReasoningDefaults(a, b) {
+    return (a.defaultReasoningEffort === b.defaultReasoningEffort &&
+        isDeepStrictEqual(a.modelDefaultReasoningEfforts, b.modelDefaultReasoningEfforts));
+}
+function reasoningDefaults(config, listedModel, reasoning) {
+    if (!reasoning || listedModel === undefined)
+        return reasoning;
+    const selection = acpModelSelection(listedModel);
+    if (selection.kind !== 'declared-model')
+        return reasoning;
+    const overrides = config.modelDefaultReasoningEfforts;
+    const modelDefault = overrides && Object.hasOwn(overrides, selection.value) ? overrides[selection.value] : undefined;
+    for (const preferred of [modelDefault, config.defaultReasoningEffort]) {
+        if (preferred === undefined)
+            continue;
+        const match = reasoning.efforts.find((effort) => effort.id === preferred);
+        if (match)
+            return { ...reasoning, defaultEffort: match.id };
+    }
+    return reasoning;
 }
 /**
  * Build the model-directory probe with the same native launch environment as
@@ -28,7 +60,8 @@ export function createNativeProfileProbe(profileId, subprocess, config, log) {
             }),
         prepareProbe: async ({ config: probeConfig, argv }) => {
             const env = await acpLaunchEnvironment({ config: probeConfig });
-            const prefix = await windowsAgentCommand(probeConfig.command, env, subprocess.ok ? subprocess.seam : undefined);
+            const launcher = profileLauncher(profileId, probeConfig);
+            const prefix = await windowsAgentCommand(launcher, env, subprocess.ok ? subprocess.seam : undefined);
             const plan = buildAcpSpawnPlan({
                 mode: 'danger-full-access',
                 argv: [...prefix, ...argv.slice(1)],
@@ -49,15 +82,19 @@ export class ProfileModelCatalog {
     locale;
     currentInputModalities;
     launchIdentity;
+    onModelsChanged;
     probeGeneration;
+    retiringProbes = new Set();
+    closed = false;
     discoveryListeners = new Set();
-    constructor(profileId, readConfig, probeFactory, locale, currentInputModalities, launchIdentity) {
+    constructor(profileId, readConfig, probeFactory, locale, currentInputModalities, launchIdentity, onModelsChanged) {
         this.profileId = profileId;
         this.readConfig = readConfig;
         this.probeFactory = probeFactory;
         this.locale = locale;
         this.currentInputModalities = currentInputModalities;
         this.launchIdentity = launchIdentity;
+        this.onModelsChanged = onModelsChanged;
         this.probeGeneration = this.generationOfSnapshot(snapshotProfile(readConfig()));
     }
     async listModels(provider) {
@@ -85,10 +122,16 @@ export class ProfileModelCatalog {
     async readModelCatalog(generation, provider) {
         const before = generation.probe.probeSnapshot?.(provider);
         try {
-            return await generation.probe.listModels(provider);
+            return await generation.probe.listModels(provider, () => {
+                if (this.probeGeneration?.probe !== generation.probe)
+                    return;
+                for (const listener of this.discoveryListeners)
+                    listener();
+                this.onModelsChanged(provider);
+            });
         }
         finally {
-            if (this.probeGeneration === generation && generation.probe.probeSnapshot?.(provider) !== before)
+            if (this.probeGeneration?.probe === generation.probe && generation.probe.probeSnapshot?.(provider) !== before)
                 for (const listener of this.discoveryListeners)
                     listener();
         }
@@ -106,6 +149,34 @@ export class ProfileModelCatalog {
         for (const listener of this.discoveryListeners)
             listener();
     }
+    /** A replacement can start immediately. The adapter still owns the old
+     * process until its pending discovery RPCs and session cleanup settle. */
+    retire(probe) {
+        const dispose = async () => {
+            if (probe.close)
+                await probe.close();
+            else
+                probe.invalidateProbe?.(`acp-${this.profileId}`);
+        };
+        const pending = dispose();
+        this.retiringProbes.add(pending);
+        void pending.then(() => this.retiringProbes.delete(pending), () => {
+            // Keep the rejection for close() to report after all siblings settle.
+        });
+    }
+    async close() {
+        this.closed = true;
+        const generation = this.probeGeneration;
+        this.probeGeneration = undefined;
+        this.discoveryListeners.clear();
+        if (generation)
+            this.retire(generation.probe);
+        const settled = await Promise.allSettled(this.retiringProbes);
+        this.retiringProbes.clear();
+        const failures = settled.filter((result) => result.status === 'rejected');
+        if (failures.length)
+            throw new AggregateError(failures.map((result) => result.reason), 'ACP probe cleanup failed');
+    }
     async resolveModel(provider, model, signal) {
         const generation = this.currentProbeGeneration();
         if (generation === undefined)
@@ -113,19 +184,26 @@ export class ProfileModelCatalog {
                 message: `ACP profile "${this.profileId}" is no longer configured`,
                 code: 'ACP_UNKNOWN_PROFILE',
             });
-        return this.resolveModelForGeneration(provider, model, generation, signal);
+        return this.resolveModelForGeneration(provider, model, generation, signal, false);
     }
     generationOf(profile) {
-        if (profile === undefined)
+        if (this.closed || profile === undefined)
             return undefined;
         // The runtime key is deliberately secret-free.  Keep the immutable launch
         // config in the generation value, but only expose a canonical fingerprint
         // hash in maps/errors so credentials can never become an index or log.
         const id = this.launchIdentity(profile);
-        if (this.probeGeneration?.id === id)
+        if (this.probeGeneration?.id === id) {
+            // Keep an already prepared call's snapshot intact, including during discovery.
+            if (!sameReasoningDefaults(this.probeGeneration.config, profile))
+                this.probeGeneration = { ...this.probeGeneration, config: profile };
             return this.probeGeneration;
+        }
         const generation = this.generationOfSnapshot(profile);
+        const previous = this.probeGeneration;
         this.probeGeneration = generation;
+        if (previous && previous.probe !== generation?.probe)
+            this.retire(previous.probe);
         return generation;
     }
     /** Resolve the picker/probe catalogue against the latest saved profile.
@@ -143,18 +221,22 @@ export class ProfileModelCatalog {
             probe: this.probeFactory(profile),
         };
     }
-    async resolveModelForGeneration(provider, model, generation, signal) {
+    async resolveModelForGeneration(provider, model, generation, signal, preparing = true) {
         const models = await this.readModelCatalog(generation, provider);
         if (signal?.aborted)
             signal.throwIfAborted();
         const found = models.find((entry) => entry.id === model);
+        if (found)
+            await generation.probe.waitForModel?.(provider, model, preparing, signal);
+        signal?.throwIfAborted();
         // Reasoning on a managed route belongs to the selected model's live
         // session controls. A provider-wide probe describes a different session.
-        const reasoning = isAcpAgentManagedModel(model)
+        const advertised = isAcpAgentManagedModel(model)
             ? undefined
             : reasoningInfoFromConfigOptions(generation.probe.configOptionsForModel === undefined
                 ? generation.probe.configOptions?.(provider)
                 : generation.probe.configOptionsForModel(provider, model));
+        const reasoning = reasoningDefaults(generation.config, found?.id, advertised);
         const { inputModalities: _probeModalities, ...identity } = found ?? { provider, id: model, name: model };
         const inputModalities = this.currentInputModalities(provider, model, generation);
         return {
@@ -169,7 +251,7 @@ export class ProfileModelCatalog {
  * dispatch WAL. This is intentionally a narrow session-scoped adapter seam:
  * it never changes native routes or DSH permission presets.
  */
-export async function convergeConfig(runtime, options) {
+export async function convergeConfig(runtime, options, beforeDispatch) {
     // Legacy embedding fakes without the new runtime property are not an ACP
     // session implementation. Keep their existing contract; the real runtime
     // always declares configOptions, including an explicit undefined value.
@@ -209,9 +291,11 @@ export async function convergeConfig(runtime, options) {
                 code: 'ACP_CONFIG_UNSUPPORTED',
             });
         try {
-            await runtime.setConfigOption(option.id, value, options.signal);
+            await runtime.setConfigOption(option.id, value, options.signal, beforeDispatch);
         }
         catch (error) {
+            if (error instanceof LlmError && error.code === 'ACP_MODEL_SWITCH_UNAVAILABLE')
+                throw error;
             throw LlmError.fromFailure({
                 ...(error instanceof LlmError ? error.failure : {}),
                 message: `ACP configuration could not be applied: ${error instanceof Error ? error.message : String(error)}`,

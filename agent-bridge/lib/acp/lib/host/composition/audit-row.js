@@ -1,4 +1,5 @@
 /** Convert bounded sidecar facts into the client-facing ACP audit row. */
+import { reviewSourceVia } from "../../contract/review-source.js";
 import { redactSecretText } from "../../domain/policy/events.js";
 function boundedAuditSubject(value) {
     if (typeof value !== 'string')
@@ -83,7 +84,7 @@ export function auditTimelineRowOf(entry) {
                 summaryCode = 'permission.bridge';
                 subject = boundedAuditSubject(data['toolName'] ?? data['toolCallId']);
                 status = boundedAuditSubject(data['reason']);
-                if (status === 'invalid-patch')
+                if (status === 'invalid-patch' || status === 'worktree-unsupported')
                     severity = 'warning';
                 break;
             }
@@ -98,8 +99,10 @@ export function auditTimelineRowOf(entry) {
             if (status === 'selected') {
                 if (data['decisionVia'] === 'devin-ai')
                     summaryCode = 'permission.ai-decided';
-                if (data['decisionVia'] === 'opencode-ai')
+                else if (data['decisionVia'] === 'opencode-ai')
                     summaryCode = 'permission.opencode-ai-decided';
+                else if (reviewSourceVia(data['decisionVia']))
+                    summaryCode = 'permission.review-decided';
                 if (data['decisionVia'] === 'native-question')
                     summaryCode = 'permission.card-decided';
                 const option = data['selectedOptionKind'];

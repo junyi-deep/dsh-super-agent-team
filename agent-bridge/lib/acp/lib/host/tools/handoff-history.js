@@ -50,60 +50,50 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { observedLength, readObservedEvents } from "../composition/observation-events.js";
 import { AgentToolRegistry } from '@deepseek-ai/dsh-tools/pipeline';
 import { HarnessError } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { defineTool } from '@deepseek-ai/dsh-tools';
-import { handoffWorkspaces, observedWorkingDirectory, transferLocation } from "../handoff/destination.js";
+import { hasLocalToolHost } from "../handoff/execution-host.js";
+import { executionLocation, handoffPlacement, transferLocation, matchesTransferSource } from "../handoff/destination.js";
 import { sameTransferLocation } from "../../contract/handoff.js";
+import { sessionAudience } from "../composition/session-audience.js";
 import { handoffHistoryPage, handoffHistoryUnavailable as unavailable } from "./handoff-history-page.js";
-/** On declaration, check the live project and directories. On execution, a cold
- * source must also match its latest observed directory before returning any text. */
+/** Use the current placement without reading messages beyond the approved cut.
+ * ACP tracks environment changes even without DSH's optional environment plugin. */
+function coldLocation(source) {
+    const cut = source.data.getStates(['workingDirectory', 'acpExecution']);
+    if (cut.asOfSeq !== source.cursor)
+        throw unavailable();
+    for (const key of ['workingDirectory', 'acpExecution']) {
+        const meta = cut.meta[key];
+        if (!meta?.registered || meta.error || meta.seq !== cut.asOfSeq)
+            throw unavailable();
+    }
+    const cwd = cut.states.workingDirectory;
+    const facts = cut.states.acpExecution;
+    if (typeof cwd !== 'string' || facts?.ownerSessionId !== source.header.id)
+        throw unavailable();
+    return { cwd, environmentId: facts.followedEnvironmentId };
+}
 function sharesLocation(ctx, targetSession, grant, observed) {
-    const registry = handoffWorkspaces(ctx);
-    const target = targetSession.header;
-    const sourceId = SessionId(grant.sourceSessionId);
-    const liveSource = ctx.get('sessions', false)?.get(sourceId);
-    if (!registry ||
-        sourceId === target.id ||
-        liveSource?.header.origin === 'subagent' ||
-        observed?.header.origin === 'subagent' ||
-        target.origin === 'subagent')
+    const live = ctx.get('sessions', false)?.get(SessionId(grant.sourceSessionId));
+    if (grant.sourceSessionId === targetSession.id ||
+        (observed && (observed.header.id !== grant.sourceSessionId || observed.header.origin === 'subagent')) ||
+        targetSession.header.origin === 'subagent' ||
+        !hasLocalToolHost(ctx, targetSession) ||
+        ((live || observed) && !hasLocalToolHost(ctx, grant.sourceSessionId, observed?.data)))
         return false;
-    const expected = { workspaceId: grant.workspaceId ?? null, cwd: grant.destinationWorktree ?? grant.sourceCwd };
+    const placement = handoffPlacement(grant);
+    const expected = executionLocation(placement, grant.destinationWorktree);
     if (!sameTransferLocation(transferLocation(ctx, targetSession, 'execution'), expected))
         return false;
-    if ([sourceId, target.id].some((id) => registry.archivedSessionIds.includes(id)))
-        return false;
-    const sourceCwd = grant.sourceExecutionCwd ?? grant.sourceCwd;
-    if (liveSource) {
-        if (transferLocation(ctx, liveSource, 'execution')?.cwd !== sourceCwd)
-            return false;
-    }
-    else if (observed && observedWorkingDirectory(observed.header, observed.events) !== sourceCwd)
-        return false;
-    const memberships = registry
-        .list()
-        .filter((workspace) => workspace.sessionIds.includes(sourceId) || workspace.sessionIds.includes(target.id));
-    if (memberships.length || grant.workspaceId !== undefined)
-        return memberships.some((workspace) => workspace.id === grant.workspaceId &&
-            workspace.path === grant.sourceCwd &&
-            workspace.sessionIds.includes(sourceId) &&
-            workspace.sessionIds.includes(target.id));
-    return true;
+    return matchesTransferSource(ctx, grant.sourceSessionId, placement, grant.sourceExecutionCwd ?? grant.sourceCwd, !live && observed ? coldLocation(observed) : undefined);
 }
 function recordPrincipal(principals, message) {
     if ('principal' in message.source && message.source.principal && message.source.principal.kind !== 'owner')
         principals.add(message.source.principal);
-}
-/** A tool result becomes part of the shared destination transcript. Every share
- * that publishes it must also publish the source, including on an owner's turn. */
-async function audienceCanRead(ctx, destination, source) {
-    const shares = ctx.get('liveshareShares');
-    if (!shares)
-        return true;
-    const list = await shares.list();
-    return list.shares.every((row) => !row.sessionIds.includes(destination) || row.sessionIds.includes(source));
 }
 function historyAuthority(scope) {
     const entering = new WeakMap();
@@ -117,14 +107,15 @@ function historyAuthority(scope) {
         }
         recordPrincipal(active.principals, message);
     }, { global: true });
-    return async (agent, source, signal, requireTurn) => {
+    return async (agent, source, signal, requireTurn, audience = sessionAudience(scope, agent.id, new Set([source]))) => {
         const env_1 = { stack: [], error: void 0, hasError: false };
         try {
             const destination = __addDisposableResource(env_1, await scope.sessionQuery.observeSession(agent.id, { signal, projectionMode: 'none' }), false);
+            const events = await readObservedEvents(destination);
             signal.throwIfAborted();
             if (destination.header.id !== agent.id)
                 throw unavailable();
-            const events = destination.events;
+            const length = observedLength(destination);
             const boundary = events.findLastIndex((event) => event.type === 'turn/start' || event.type === 'turn/end');
             const start = events[boundary];
             if (requireTurn && start?.type !== 'turn/start')
@@ -141,6 +132,10 @@ function historyAuthority(scope) {
                 }
             }
             const checkActors = () => {
+                if (!audience.current() || scope.agents.get(agent.id) !== agent)
+                    throw unavailable();
+                if (requireTurn && Number(agent.session.seq) !== length)
+                    throw unavailable();
                 const live = entering.get(agent.session);
                 if (start?.type === 'turn/start' && live?.turn === start.data.turn)
                     live.principals.forEach((principal) => principals.add(principal));
@@ -154,7 +149,7 @@ function historyAuthority(scope) {
                         throw unavailable();
                 }
             };
-            if (!(await audienceCanRead(scope, agent.id, source)))
+            if (!(await audience.canRead()))
                 throw unavailable();
             checkActors();
             return checkActors;
@@ -188,37 +183,51 @@ export function installHandoffHistory(ctx, currentActivation = () => true) {
                 cursor: { type: 'string', description: 'Copy nextCursor to continue with the same filters.' },
             },
             output: { schema: { type: 'string' }, render: (_, value) => [{ type: 'text', text: value }] },
-            isConcurrencySafe: () => true,
+            // Parallel siblings append tool/call and tool/result while we await the
+            // grant. Keep this read exclusive so its destination log stays stable.
+            isConcurrencySafe: () => false,
             execute: async (read, { agent, signal }) => {
                 const env_2 = { stack: [], error: void 0, hasError: false };
                 try {
                     if (!active() || !agent || scope.agents.get(agent.id) !== agent)
                         throw unavailable();
+                    // The initial grant can itself read a queued delivery receipt. Do not
+                    // authorize an earlier call against a turn that started during that read.
+                    const session = agent.session;
+                    const entrySeq = session.seq;
+                    const stillCurrent = () => active() && scope.agents.get(agent.id) === agent && agent.session === session && session.seq === entrySeq;
                     const grant = await scope.acpHandoffs.historyFor(agent.id);
-                    if (!grant)
+                    if (!grant || !stillCurrent())
                         throw unavailable();
-                    await requireAuthority(agent, grant.sourceSessionId, signal, true);
+                    const audience = sessionAudience(scope, agent.id, new Set([grant.sourceSessionId]));
+                    const checkActors = await requireAuthority(agent, grant.sourceSessionId, signal, true, audience);
+                    if (!stillCurrent())
+                        throw unavailable();
                     const source = __addDisposableResource(env_2, await scope.sessionQuery.observeSession(SessionId(grant.sourceSessionId), {
                         signal,
                         projectionMode: 'none',
                     }), false);
+                    if (!stillCurrent() || grant.throughSeq > source.cursor || !sharesLocation(scope, session, grant, source))
+                        throw unavailable();
+                    const events = await readObservedEvents(source, 0, grant.throughSeq + 1);
                     const current = await scope.acpHandoffs.historyCandidateFor(agent.id);
                     if (!current ||
                         current.grant.sourceSessionId !== grant.sourceSessionId ||
                         current.grant.throughSeq !== grant.throughSeq)
                         throw unavailable();
-                    // Delivery can await storage. Check the destination audience afterwards,
-                    // then revalidate the receipt synchronously before producing any source text.
-                    const checkActors = await requireAuthority(agent, grant.sourceSessionId, signal, true);
+                    // Recheck sharing after all storage reads. Keep the original turn's
+                    // fence: a fresh observation could silently authorize a later turn.
+                    if (!(await audience.canRead()))
+                        throw unavailable();
                     checkActors();
                     signal.throwIfAborted();
-                    if (scope.agents.get(agent.id) !== agent ||
-                        !active() ||
+                    if (!stillCurrent() ||
                         !current.isCurrent() ||
-                        source.header.id !== grant.sourceSessionId ||
-                        !sharesLocation(scope, agent.session, current.grant, source))
+                        Number(source.data.seq) !== observedLength(source) ||
+                        !sharesLocation(scope, session, current.grant, source))
                         throw unavailable();
-                    return JSON.stringify(handoffHistoryPage(source.events, grant.throughSeq, read));
+                    const projections = scope.get('sessions', false)?.messageProjections;
+                    return JSON.stringify(handoffHistoryPage(events, grant.throughSeq, read, projections));
                 }
                 catch (e_2) {
                     env_2.error = e_2;
@@ -246,6 +255,22 @@ export function installHandoffHistory(ctx, currentActivation = () => true) {
                 if (candidate) {
                     candidates.add(agent);
                     const checkActors = await requireAuthority(agent, candidate.grant.sourceSessionId, signal, false);
+                    const id = SessionId(candidate.grant.sourceSessionId);
+                    if (!scope.get('sessions', false)?.get(id)) {
+                        const env_3 = { stack: [], error: void 0, hasError: false };
+                        try {
+                            const source = __addDisposableResource(env_3, await scope.sessionQuery.observeSession(id, { signal, projectionMode: 'none' }), false);
+                            if (!sharesLocation(scope, agent.session, candidate.grant, source))
+                                throw unavailable();
+                        }
+                        catch (e_3) {
+                            env_3.error = e_3;
+                            env_3.hasError = true;
+                        }
+                        finally {
+                            __disposeResources(env_3);
+                        }
+                    }
                     const check = () => {
                         checkActors();
                         return candidate.isCurrent() && sharesLocation(scope, agent.session, candidate.grant);

@@ -23,13 +23,16 @@ export function modeIntentBindingKey(binding) {
     ]);
 }
 /** A launch edit cannot acknowledge an uncertain dispatch or supersede another recovery decision. */
-export function permitsLaunchVerification(state, id, binding, disconnectedDispatchKey) {
+export function permitsLaunchVerification(state, id, binding, disconnectedDispatchKey, explicitRetry) {
     if (state === undefined)
         return disconnectedDispatchKey === undefined;
     if (state.dshSessionId !== id || state.lastUserAction === 'rebind-blank')
         return false;
     if (disconnectedDispatchKey !== undefined)
-        return (hasReconnectableDispatch(state) &&
+        return ((hasReconnectableDispatch(state) ||
+            (explicitRetry === 'retry-original' &&
+                state.kind === 'outcome-unknown' &&
+                state.cause === 'dispatch-unconfirmed')) &&
             state.disconnectedDispatchKey === disconnectedDispatchKey &&
             state.provider === binding.provider &&
             state.acpSessionId === binding.agentSessionId &&

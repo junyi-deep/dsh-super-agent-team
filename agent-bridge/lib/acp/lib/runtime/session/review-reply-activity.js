@@ -1,4 +1,5 @@
 import { readReviewOperationDetail, safeReviewExplanation } from "../../contract/review-operation-detail.js";
+import { isReviewDecision } from "../../domain/policy/events.js";
 /** Correlate the audit commit with the response that passed this exact request's final runtime guards. */
 export function observeReviewReply(publish) {
     let review;
@@ -47,7 +48,7 @@ export function observeReviewReply(publish) {
                 return;
             selected =
                 data.outcome === 'selected' &&
-                    (data.decisionVia === 'devin-ai' || data.decisionVia === 'opencode-ai') &&
+                    isReviewDecision(data.decisionVia) &&
                     typeof data.optionId === 'string' &&
                     (data.selectedOptionKind === 'allow_once' || data.selectedOptionKind === 'reject_once')
                     ? { optionId: data.optionId, kind: data.selectedOptionKind }

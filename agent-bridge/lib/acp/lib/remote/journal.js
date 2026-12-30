@@ -1,3 +1,55 @@
+var __addDisposableResource = (this && this.__addDisposableResource) || function (env, value, async) {
+    if (value !== null && value !== void 0) {
+        if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
+        var dispose, inner;
+        if (async) {
+            if (!Symbol.asyncDispose) throw new TypeError("Symbol.asyncDispose is not defined.");
+            dispose = value[Symbol.asyncDispose];
+        }
+        if (dispose === void 0) {
+            if (!Symbol.dispose) throw new TypeError("Symbol.dispose is not defined.");
+            dispose = value[Symbol.dispose];
+            if (async) inner = dispose;
+        }
+        if (typeof dispose !== "function") throw new TypeError("Object not disposable.");
+        if (inner) dispose = function() { try { inner.call(this); } catch (e) { return Promise.reject(e); } };
+        env.stack.push({ value: value, dispose: dispose, async: async });
+    }
+    else if (async) {
+        env.stack.push({ async: true });
+    }
+    return value;
+};
+var __disposeResources = (this && this.__disposeResources) || (function (SuppressedError) {
+    return function (env) {
+        function fail(e) {
+            env.error = env.hasError ? new SuppressedError(e, env.error, "An error was suppressed during disposal.") : e;
+            env.hasError = true;
+        }
+        var r, s = 0;
+        function next() {
+            while (r = env.stack.pop()) {
+                try {
+                    if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
+                    if (r.dispose) {
+                        var result = r.dispose.call(r.value);
+                        if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) { fail(e); return next(); });
+                    }
+                    else s |= 1;
+                }
+                catch (e) {
+                    fail(e);
+                }
+            }
+            if (s === 1) return env.hasError ? Promise.reject(env.error) : Promise.resolve();
+            if (env.hasError) throw env.error;
+        }
+        return next();
+    };
+})(typeof SuppressedError === "function" ? SuppressedError : function (error, suppressed, message) {
+    var e = new Error(message);
+    return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+});
 /** Owned session audit and activity reads, including resumable streams. */
 import { ACP_ACTIVITY_WINDOW_BATCH_LIMIT } from "../contract/remote.js";
 import { setImmediate } from 'node:timers/promises';
@@ -97,45 +149,56 @@ export class SessionJournal {
                 hasMore,
             };
         }
-        if (snapshotHead !== null) {
-            if (request?.recent) {
-                if (!source.recentStart)
-                    throw acpRemoteFailure('config', 'Recent audit export is unavailable');
-                afterSeq = source.recentStart(sessionId, snapshotHead);
-            }
-            const page = await source.scanPage(sessionId, afterSeq, limit, snapshotHead);
-            if (page.scannedThrough < afterSeq ||
-                page.scannedThrough > snapshotHead ||
-                page.unreadableRecords > page.scannedRecords ||
-                page.entries.length + page.unreadableRecords !== page.scannedRecords ||
-                page.scannedRecords > limit ||
-                (page.hasMore && page.scannedRecords === 0))
-                throw badRequest('ACP audit snapshot page is invalid');
-            return {
-                sessionId,
-                entries: page.entries,
-                ...(request?.recent ? { omittedEarlier: afterSeq > 0 } : {}),
-                snapshotHead,
-                scannedThrough: page.scannedThrough,
-                scannedRecords: page.scannedRecords,
-                unreadableRecords: page.unreadableRecords,
-                nextCursor: page.hasMore ? page.scannedThrough : null,
-                hasMore: page.hasMore,
-            };
+        if (request?.recent && snapshotHead !== null) {
+            if (!source.recentStart)
+                throw acpRemoteFailure('config', 'Recent audit export is unavailable');
+            afterSeq = source.recentStart(sessionId, snapshotHead);
         }
-        const entries = await source.list(sessionId, afterSeq, limit, snapshotHead ?? undefined);
-        const lastSeq = entries.at(-1)?.seq ?? afterSeq;
-        const hasMore = entries.length === limit && (await source.hasMore(sessionId, lastSeq, snapshotHead ?? undefined));
+        // A malformed record is still a physical row, including when it is the lookahead.
+        // Live reads share the export scanner but do not pin the head across requests.
+        const upper = snapshotHead ?? Number.MAX_SAFE_INTEGER;
+        const page = await source.scanPage(sessionId, afterSeq, limit, upper);
+        if (page.scannedThrough < afterSeq ||
+            page.scannedThrough > upper ||
+            page.unreadableRecords > page.scannedRecords ||
+            page.entries.length + page.unreadableRecords !== page.scannedRecords ||
+            page.scannedRecords > limit ||
+            (page.hasMore && (page.scannedRecords === 0 || page.scannedThrough === afterSeq)))
+            throw badRequest('ACP audit page is invalid');
         return {
             sessionId,
-            entries,
+            entries: page.entries,
+            ...(request?.recent ? { omittedEarlier: afterSeq > 0 } : {}),
             snapshotHead,
-            scannedThrough: lastSeq,
-            scannedRecords: null,
-            unreadableRecords: 0,
-            nextCursor: hasMore ? lastSeq : null,
-            hasMore,
+            scannedThrough: page.scannedThrough,
+            scannedRecords: snapshotHead === null ? null : page.scannedRecords,
+            unreadableRecords: page.unreadableRecords,
+            nextCursor: page.hasMore ? page.scannedThrough : null,
+            hasMore: page.hasMore,
         };
+    }
+    /** Current activity lives in its own journal. A migrated row may name a
+     * different original owner. Never let one session grant stand in for both. */
+    requireOwner(sessionId, owner) {
+        if (owner === undefined || owner === sessionId)
+            return;
+        validateSessionId(owner);
+        this.access.requireReadable(owner);
+    }
+    requireRows(sessionId, rows, requestedOwner) {
+        this.access.requireReadable(sessionId);
+        // An empty filtered page still carries its owner's watermark.
+        this.requireOwner(sessionId, requestedOwner);
+        let checked = requestedOwner ?? sessionId;
+        for (const row of rows) {
+            const owner = row.ownerDshSessionId;
+            if (row.dshSessionId !== sessionId || !owner)
+                throw badRequest('ACP activity journal identity is invalid');
+            if (owner === sessionId || owner === checked)
+                continue;
+            this.requireOwner(sessionId, owner);
+            checked = owner;
+        }
     }
     /** Opening snapshot for the activity panel. Authorization is deliberately
      * separate from the sidecar query: a caller cannot turn an arbitrary string
@@ -147,8 +210,10 @@ export class SessionJournal {
             throw acpRemoteFailure('config', 'ACP activity history is unavailable on this host');
         const limit = request?.limit ?? 100;
         validateActivityReadRequest(limit, request?.filter);
+        this.requireOwner(sessionId, request?.filter?.ownerDshSessionId);
         const activities = await source.snapshot(sessionId, limit, request?.filter);
         const head = await source.head(sessionId, request?.filter);
+        this.requireRows(sessionId, activities, request?.filter?.ownerDshSessionId);
         return { sessionId, activities: activities.map(activitySummary), head };
     }
     async activityCurrentPage(sessionId, request, signal) {
@@ -164,6 +229,7 @@ export class SessionJournal {
         };
         const limit = request.limit ?? 100;
         validateActivityReadRequest(limit, filter);
+        this.requireOwner(sessionId, filter.ownerDshSessionId);
         if (!request.ownerDshSessionId || !request.promptAnchorMessageId)
             throw badRequest('ACP activity window identity is invalid');
         const after = request.afterActivitySeq ?? 0;
@@ -177,6 +243,7 @@ export class SessionJournal {
             throw badRequest('ACP activity window cursor is invalid');
         const rows = await source.currentPage(sessionId, after, limit + 1, filter, head, afterId);
         signal?.throwIfAborted();
+        this.requireRows(sessionId, rows, filter.ownerDshSessionId);
         return { sessionId, head, ...windowPage(rows, limit) };
     }
     async activityCurrentWindows(sessionId, request, signal) {
@@ -201,6 +268,7 @@ export class SessionJournal {
                 throw badRequest('ACP activity window identity is invalid');
             validateActivityReadRequest(limit, { ownerDshSessionId, promptAnchorMessageId });
         }
+        this.requireOwner(sessionId, ownerDshSessionId);
         const head = await source.head(sessionId);
         const windows = [];
         for (const promptAnchorMessageId of anchors) {
@@ -209,6 +277,7 @@ export class SessionJournal {
             windows.push({ promptAnchorMessageId, ...windowPage(rows, limit) });
         }
         signal?.throwIfAborted();
+        this.requireRows(sessionId, windows.flatMap((window) => window.activities), ownerDshSessionId);
         return { sessionId, head, windows };
     }
     /** Exact immutable revision; use the same ownership gate as journal reads. */
@@ -223,6 +292,7 @@ export class SessionJournal {
             !request.activityId ||
             !request.ownerDshSessionId)
             throw badRequest('ACP activity detail identity is invalid');
+        this.requireOwner(sessionId, request.ownerDshSessionId);
         const [row] = await source.page(sessionId, request.revisionSeq - 1, 1);
         signal?.throwIfAborted();
         if (row === undefined ||
@@ -232,6 +302,7 @@ export class SessionJournal {
             row.ownerDshSessionId !== request.ownerDshSessionId) {
             throw badRequest('ACP activity detail revision is unavailable');
         }
+        this.requireRows(sessionId, [row]);
         return row;
     }
     /** Revision-cursor page used for reconnect/gap repair. The page contains
@@ -247,6 +318,7 @@ export class SessionJournal {
         if (!Number.isSafeInteger(afterRevision) || afterRevision < 0)
             throw badRequest('ACP activity cursor is invalid');
         validateActivityReadRequest(limit, request?.filter);
+        this.requireOwner(sessionId, request?.filter?.ownerDshSessionId);
         const requestedHead = request?.snapshotHead;
         if (requestedHead !== undefined && (!Number.isSafeInteger(requestedHead) || requestedHead < 0))
             throw badRequest('ACP activity snapshot head is invalid');
@@ -273,6 +345,7 @@ export class SessionJournal {
         const lastRevision = scan?.scannedThrough ?? activities.at(-1)?.revisionSeq ?? afterRevision;
         const head = snapshotHead ?? (await source.head(sessionId, request?.filter));
         const hasMore = snapshotHead === undefined ? activities.length === limit && lastRevision < head : lastRevision < snapshotHead;
+        this.requireRows(sessionId, activities, request?.filter?.ownerDshSessionId);
         return {
             sessionId,
             activities: activities.map(activitySummary),
@@ -291,104 +364,123 @@ export class SessionJournal {
      * locally while retaining a contiguous reconnect cursor.
      */
     async *activityFollow(sessionId, request, signal) {
-        validateSessionId(sessionId);
-        if (this.resolved.activityReadStatus !== null) {
-            let status;
-            try {
-                status = await this.resolved.activityReadStatus(sessionId);
-            }
-            catch (cause) {
-                throw acpRemoteFailure('activity-owner-unavailable', 'ACP activity ownership could not be read', cause);
-            }
-            if (status === 'binding-pending')
-                throw acpRemoteFailure('activity-binding-pending', 'ACP activity is waiting for the session binding');
-            if (status !== 'owned')
-                throw acpRemoteFailure('user-rejected', 'ACP activity access is not authorized for this DSH session');
-        }
-        else if (!(await this.access.hasOwnedSessionAccess(sessionId))) {
-            throw acpRemoteFailure('user-rejected', 'ACP activity access is not authorized for this DSH session');
-        }
-        const source = this.resolved.activityTimeline;
-        if (source === null || source.subscribe === undefined)
-            throw acpRemoteFailure('config', 'ACP activity live stream is unavailable on this host');
-        const limit = request?.limit ?? 100;
-        validateActivityReadRequest(limit, request?.filter);
-        const queue = [];
-        let wake;
-        let closed = false;
-        // The production sidecar commits each revision under one synchronous
-        // transaction and notifies subscribers immediately after commit. Those
-        // notifications therefore arrive once, in strictly increasing revision
-        // order. A high-water mark handles duplicate/stale delivery without
-        // retaining every revision for the lifetime of this stream.
-        let lastDeliveredRevision = 0;
-        const wakeWaiter = () => {
-            const resolve = wake;
-            wake = undefined;
-            resolve?.();
-        };
-        const onAbort = () => wakeWaiter();
-        let unsubscribe;
+        const env_1 = { stack: [], error: void 0, hasError: false };
         try {
-            if (signal.aborted)
-                return;
-            signal.addEventListener('abort', onAbort);
-            unsubscribe = source.subscribe(sessionId, undefined, (activity) => {
-                if (closed)
-                    return;
-                queue.push(activitySummary(activity));
-                wakeWaiter();
-            });
-            // Fix the watermark after subscribing. Page by stable identity so a patch
-            // committed during the opening cannot replace its predecessor at that watermark.
-            const openingHead = await source.head(sessionId);
-            if (signal.aborted)
-                return;
-            lastDeliveredRevision = openingHead;
-            const activities = [];
-            let afterActivityId;
-            while (request?.liveOnly !== true && openingHead > 0) {
-                const page = await source.snapshotPage(sessionId, openingHead, afterActivityId, limit);
-                if (signal.aborted)
-                    return;
-                for (const activity of page)
-                    activities.push(activitySummary(activity));
-                if (page.length < limit)
-                    break;
-                afterActivityId = page[page.length - 1].activityId;
-                // SQLite reads are synchronous. Let the Host service other sessions between pages.
-                await setImmediate();
-                if (signal.aborted)
-                    return;
-            }
-            activities.sort((left, right) => left.activitySeq - right.activitySeq);
-            yield { type: 'opened', cursor: openingHead, activities, head: openingHead };
-            while (!signal.aborted) {
-                while (queue.length > 0) {
-                    const activity = queue.shift();
-                    if (activity.revisionSeq <= lastDeliveredRevision)
-                        continue;
-                    lastDeliveredRevision = activity.revisionSeq;
-                    yield { type: 'entry', activity };
+            validateSessionId(sessionId);
+            this.access.requireReadable(sessionId);
+            if (this.resolved.activityReadStatus !== null) {
+                let status;
+                try {
+                    status = await this.resolved.activityReadStatus(sessionId);
                 }
-                if (signal.aborted)
-                    break;
-                await new Promise((resolve) => {
-                    wake = resolve;
-                    if (signal.aborted)
-                        wakeWaiter();
-                });
+                catch (cause) {
+                    throw acpRemoteFailure('activity-owner-unavailable', 'ACP activity ownership could not be read', cause);
+                }
+                if (status === 'binding-pending')
+                    throw acpRemoteFailure('activity-binding-pending', 'ACP activity is waiting for the session binding');
+                if (status !== 'owned')
+                    throw acpRemoteFailure('user-rejected', 'ACP activity access is not authorized for this DSH session');
             }
-        }
-        finally {
-            closed = true;
-            signal.removeEventListener('abort', onAbort);
+            else if (!(await this.access.hasOwnedSessionAccess(sessionId))) {
+                throw acpRemoteFailure('user-rejected', 'ACP activity access is not authorized for this DSH session');
+            }
+            const source = this.resolved.activityTimeline;
+            if (source === null || source.subscribe === undefined)
+                throw acpRemoteFailure('config', 'ACP activity live stream is unavailable on this host');
+            const limit = request?.limit ?? 100;
+            validateActivityReadRequest(limit, request?.filter);
+            this.requireOwner(sessionId, request?.filter?.ownerDshSessionId);
+            const observer = __addDisposableResource(env_1, this.resolved.sessionDeletion?.observe(sessionId), false);
+            if (observer)
+                signal = AbortSignal.any([signal, observer.signal]);
+            const queue = [];
+            let wake;
+            let closed = false;
+            // The production sidecar commits each revision under one synchronous
+            // transaction and notifies subscribers immediately after commit. Those
+            // notifications therefore arrive once, in strictly increasing revision
+            // order. A high-water mark handles duplicate/stale delivery without
+            // retaining every revision for the lifetime of this stream.
+            let lastDeliveredRevision = 0;
+            const wakeWaiter = () => {
+                const resolve = wake;
+                wake = undefined;
+                resolve?.();
+            };
+            const onAbort = () => wakeWaiter();
+            let unsubscribe;
             try {
-                unsubscribe?.();
+                if (signal.aborted)
+                    return;
+                signal.addEventListener('abort', onAbort);
+                unsubscribe = source.subscribe(sessionId, undefined, (activity) => {
+                    if (closed)
+                        return;
+                    queue.push(activitySummary(activity));
+                    wakeWaiter();
+                });
+                // Fix the watermark after subscribing. Page by stable identity so a patch
+                // committed during the opening cannot replace its predecessor at that watermark.
+                const openingHead = await source.head(sessionId);
+                if (signal.aborted)
+                    return;
+                lastDeliveredRevision = openingHead;
+                const activities = [];
+                let afterActivityId;
+                while (request?.liveOnly !== true && openingHead > 0) {
+                    const page = await source.snapshotPage(sessionId, openingHead, afterActivityId, limit);
+                    if (signal.aborted)
+                        return;
+                    for (const activity of page)
+                        activities.push(activitySummary(activity));
+                    if (page.length < limit)
+                        break;
+                    afterActivityId = page[page.length - 1].activityId;
+                    // SQLite reads are synchronous. Let the Host service other sessions between pages.
+                    await setImmediate();
+                    if (signal.aborted)
+                        return;
+                }
+                activities.sort((left, right) => left.activitySeq - right.activitySeq);
+                if (signal.aborted)
+                    return;
+                this.requireRows(sessionId, activities, request?.filter?.ownerDshSessionId);
+                yield { type: 'opened', cursor: openingHead, activities, head: openingHead };
+                while (!signal.aborted) {
+                    while (queue.length > 0 && !signal.aborted) {
+                        const activity = queue.shift();
+                        if (activity.revisionSeq <= lastDeliveredRevision)
+                            continue;
+                        lastDeliveredRevision = activity.revisionSeq;
+                        this.requireRows(sessionId, [activity], request?.filter?.ownerDshSessionId);
+                        yield { type: 'entry', activity };
+                    }
+                    if (signal.aborted)
+                        break;
+                    await new Promise((resolve) => {
+                        wake = resolve;
+                        if (signal.aborted)
+                            wakeWaiter();
+                    });
+                }
             }
             finally {
-                wakeWaiter();
+                closed = true;
+                signal.removeEventListener('abort', onAbort);
+                try {
+                    unsubscribe?.();
+                }
+                finally {
+                    wakeWaiter();
+                }
             }
+        }
+        catch (e_1) {
+            env_1.error = e_1;
+            env_1.hasError = true;
+        }
+        finally {
+            __disposeResources(env_1);
         }
     }
 }

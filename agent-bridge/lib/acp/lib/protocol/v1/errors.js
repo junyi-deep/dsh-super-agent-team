@@ -45,7 +45,9 @@ export function publicAcpErrorMessage(message) {
 }
 export class AcpClientError extends Error {
     kind;
-    /** 稳定 code（`ACP_*`；kind → code 的唯一映射表 {@link ACP_ERROR_CODES}）。 */
+    quotaWindow;
+    providerCode;
+    /** Stable ACP code. Provider rejections refine the generic protocol code. */
     code;
     /** taxonomy 分类（默认按 kind 映射；构造点可经 details.category 覆盖）。 */
     category;
@@ -59,7 +61,10 @@ export class AcpClientError extends Error {
         super(publicAcpErrorMessage(message), details.cause !== undefined ? { cause: details.cause } : undefined);
         this.name = 'AcpClientError';
         this.kind = kind;
-        this.code = ACP_ERROR_CODES[kind];
+        if (kind === 'resource-exhausted')
+            this.quotaWindow = details.quotaWindow;
+        this.providerCode = kind === 'protocol-error' ? details.providerCode : undefined;
+        this.code = this.providerCode ?? ACP_ERROR_CODES[kind];
         this.category = details.category ?? ACP_ERROR_KIND_CATEGORY[kind];
         this.correlationId = details.correlationId ?? newAcpCorrelationId();
         this.exit = details.exit;

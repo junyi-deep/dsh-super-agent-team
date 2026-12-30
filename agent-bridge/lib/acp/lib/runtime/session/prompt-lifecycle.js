@@ -1,7 +1,9 @@
 import { performance } from 'node:perf_hooks';
 import { AcpClientError } from "../../protocol/v1/errors.js";
+import { isDevinResourceError, providerErrorCodes } from "../../protocol/v1/request-error.js";
 import { waitWithin } from "../process/timeout.js";
 const safeAcpErrorCodes = new Set([
+    ...providerErrorCodes,
     'ACP_ABORTED',
     'ACP_AUTH_REQUIRED',
     'ACP_BINDING_PERSIST_FAILED',
@@ -54,9 +56,7 @@ function structuredProviderErrorKind(error) {
         if (typeof cause !== 'object' || cause === null || !('data' in cause))
             return 'unavailable';
         const data = cause.data;
-        return typeof data === 'object' && data !== null && 'errorKind' in data && data.errorKind === 'resource_exhausted'
-            ? 'resource_exhausted'
-            : 'unavailable';
+        return isDevinResourceError(data) ? 'resource_exhausted' : 'unavailable';
     }
     catch {
         return 'unavailable';

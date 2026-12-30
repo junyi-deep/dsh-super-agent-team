@@ -3,9 +3,11 @@ import { SessionId } from '@deepseek-ai/dsh-session';
 export class RemoteAccess {
     ctx;
     ownedSessionReadGate;
-    constructor(ctx, ownedSessionReadGate) {
+    deletion;
+    constructor(ctx, ownedSessionReadGate, deletion) {
         this.ctx = ctx;
         this.ownedSessionReadGate = ownedSessionReadGate;
+        this.deletion = deletion;
     }
     canManageSettings(principal) {
         return (principal === undefined ||
@@ -28,12 +30,23 @@ export class RemoteAccess {
         // Direct in-process consumers have no Remote caller. Gateway compositions
         // always mount remoteAccess; an invoked method without it fails closed.
         if (this.ctx.invocation === undefined)
-            return true;
+            return !this.deletion?.isDeleted(sessionId);
         const access = this.ctx.get('remoteAccess');
         return (access !== undefined &&
             'allows' in access &&
             typeof access.allows === 'function' &&
-            access.allows({ kind: 'session', id: SessionId(sessionId) }) === true);
+            access.allows({ kind: 'session', id: SessionId(sessionId) }) === true &&
+            !this.deletion?.isDeleted(sessionId));
+    }
+    requireReadable(sessionId) {
+        if (!this.callerCanReadSession(sessionId))
+            throw acpRemoteFailure('user-rejected', 'ACP activity access is not authorized for this DSH session');
+    }
+    /** Recheck revocable access at delivery, including reads racing permanent deletion. */
+    async deliver(sessionId, page) {
+        const value = await page;
+        this.requireReadable(sessionId);
+        return value;
     }
     /** Validate identity and ownership before touching either sidecar source. */
     async requireOwnedSessionAccess(sessionId) {
@@ -43,7 +56,7 @@ export class RemoteAccess {
     async hasOwnedSessionAccess(sessionId) {
         validateSessionId(sessionId);
         const access = this.ownedSessionReadGate;
-        return access !== null && (await access(sessionId));
+        return access !== null && this.callerCanReadSession(sessionId) && (await access(sessionId));
     }
 }
 export function validateSessionId(sessionId) {

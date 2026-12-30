@@ -50,14 +50,16 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { addAbortListener } from 'node:events';
 import { checkSessionLog, SessionId, SessionLogOffset, } from '@deepseek-ai/dsh-session';
 import { ArraySessionData, ReadonlyArraySessionData } from '@deepseek-ai/dsh-session-data';
 import { pluginRecordOf, Session as StoredSession } from '@deepseek-ai/dsh-session-store';
-import { SessionAlreadyOwnedError, SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence';
+import { SessionAlreadyOwnedError, SessionFormatUnsupportedError, SessionPersistenceCorruptionError, SessionPersistenceNotFoundError, } from '@deepseek-ai/dsh-session-persistence';
 import { currentProjections } from "./current-projections.js";
 import { handoffWorkspaces } from "../handoff/destination.js";
 import { firstTurnOptionsRecord } from "../../domain/session/first-turn-options.js";
 import { unsentModelSwitchRecord } from "../../domain/session/unsent-model-switch.js";
+import { acpCanonicalHash16 } from "../../persistence/sidecar-values.js";
 /**
  * Cache.write needs a Session. Its readonlyView and every state must end at the
  * physical log, even for an interrupted turn. Replay the surface in a separate
@@ -99,46 +101,134 @@ class HistoricalSession extends ReadonlyArraySessionData {
     }
 }
 const listKeys = ['sessionListMetadata'];
+// Directory enumeration and reads may outlive their signal. Drop late results,
+// including rejections. Never detach a write open, cache commit or lease close.
+async function readOnly(operation, signal) {
+    const stopped = Promise.withResolvers();
+    const listener = addAbortListener(signal, () => stopped.reject(signal.reason));
+    try {
+        const value = await Promise.race([operation, stopped.promise]);
+        signal.throwIfAborted();
+        return value;
+    }
+    finally {
+        listener[Symbol.dispose]();
+    }
+}
+// Native error messages can contain session paths or log fragments.
+export function historyRepairError(error) {
+    if (error instanceof SessionPersistenceCorruptionError)
+        return 'corrupt';
+    if (error instanceof SessionFormatUnsupportedError)
+        return 'unsupported-format';
+    if (error instanceof DOMException && error.name === 'TimeoutError')
+        return 'timeout';
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (typeof code === 'string' &&
+        ['EACCES', 'EPERM', 'ENOSPC', 'EIO', 'EROFS', 'EMFILE', 'SESSION_DATA_CORRUPT'].includes(code))
+        return code;
+    return 'unknown';
+}
 /** Older option and retry checkpoints could leave a completed ACP conversation listed as blank. */
 export async function repairHiddenAcpSessions(ctx, sidecar, signal) {
-    const storage = ctx.sessionPersistence;
-    const cache = ctx.sessionProjectionCache;
-    const projections = ctx.sessionProjections;
+    if (signal.aborted)
+        return;
     const workspaces = handoffWorkspaces(ctx);
     if (!workspaces)
         return;
-    const repaired = new Set();
+    // Resolve the optional peer separately so a failure inside an installed provider still surfaces.
+    try {
+        import.meta.resolve('@deepseek-ai/dsh-session-persistence-jsonl');
+    }
+    catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ERR_MODULE_NOT_FOUND')
+            return;
+        throw error;
+    }
+    const { JsonlSessionPersistence } = await import('@deepseek-ai/dsh-session-persistence-jsonl');
+    if (signal.aborted)
+        return;
+    // SQLite may migrate a JSONL on open, or rehydrate cold storage even for an existing SQLite row.
+    const storage = ctx.sessionPersistence;
+    if (!(storage instanceof JsonlSessionPersistence))
+        return;
     const bindings = await sidecar.listBindings();
     if (bindings.length === 0 || signal.aborted)
         return;
-    // SQLite may migrate a JSONL on open, or rehydrate cold storage even for an existing SQLite row.
-    const { JsonlSessionPersistence } = await import('@deepseek-ai/dsh-session-persistence-jsonl');
-    if (!(storage instanceof JsonlSessionPersistence))
-        return;
+    const cache = ctx.sessionProjectionCache;
+    const projections = ctx.sessionProjections;
+    const repaired = new Set();
+    const archived = new Set(workspaces.archivedSessionIds);
+    const candidates = new Set();
     for (const { dshSessionId } of bindings) {
+        const id = SessionId(dshSessionId);
+        if (!archived.has(id) && !ctx.sessions.get(id))
+            candidates.add(id);
+    }
+    if (candidates.size === 0)
+        return;
+    // JSONL stat searches every project for one ID. One concurrency-limited native
+    // listing instead skips deleted IDs across restarts, without pruning bindings
+    // or delaying the rediscovery of a restored log.
+    let records;
+    try {
+        const snapshots = await readOnly(storage.list({ signal }), signal);
+        records = new Map();
+        for (const record of snapshots) {
+            if (candidates.has(record.header.id))
+                records.set(record.header.id, record);
+        }
+    }
+    catch (error) {
         if (signal.aborted)
             return;
-        const id = SessionId(dshSessionId);
+        // Another project's broken directory must not hide healthy ACP sessions.
+        ctx.logger.warn(`Could not list historical ACP sessions [stage=list error=${historyRepairError(error)}]. Checking bound sessions individually.`);
+    }
+    const warned = new Set();
+    for (const id of records?.keys() ?? candidates) {
+        if (signal.aborted)
+            return;
         const unavailable = () => ctx.sessions.get(id) || workspaces.archivedSessionIds.includes(id);
         if (unavailable())
             continue;
+        let stage = 'stat';
         try {
-            const record = await storage.stat(id, { signal });
+            const record = records ? records.get(id) : await readOnly(storage.stat(id, { signal }), signal);
+            if (signal.aborted)
+                return;
             if (record?.formatStatus !== 'current' || record.location?.kind !== 'jsonl')
                 continue;
+            stage = 'metadata';
             const metadata = () => projections.getProjectionsFromCache(record.header, listKeys);
             const previous = metadata();
             const row = previous?.meta.sessionListMetadata;
             if (!row?.registered || row.error || previous?.values.sessionListMetadata?.blank !== true)
                 continue;
             const readSignal = AbortSignal.any([signal, AbortSignal.timeout(30_000)]);
-            const data = await ctx.sessionData.open(id, { mode: 'read', signal: readSignal });
+            const unchanged = async () => {
+                stage = 'stat';
+                const current = await readOnly(storage.stat(id, { signal: readSignal }), readSignal);
+                return (current?.formatStatus === 'current' &&
+                    current.revision === record.revision &&
+                    current.location?.path === record.location?.path &&
+                    !readSignal.aborted &&
+                    !unavailable());
+            };
+            // The listing can be older than an individual lookup by the time we
+            // reach this candidate. Revalidate before opening even a read handle.
+            if (records && !(await unchanged()))
+                continue;
+            if (readSignal.aborted)
+                continue;
+            stage = 'read';
+            const data = await readOnly(ctx.sessionData.open(id, { mode: 'read', signal: readSignal }), readSignal);
             // A read open can synthesize turn closers. Ignore those and refold without
             // the stale checkpoint that the persisted provider may have seeded.
             const end = data.persistedEventCount;
             if (end === undefined || end > data.seq || readSignal.aborted)
                 continue;
-            const events = await data.readEvents(SessionLogOffset(0), end);
+            const events = await readOnly(data.readEvents(SessionLogOffset(0), end), readSignal);
             const own = (event) => event.seq >= data.inheritedEventCount;
             const firstTurn = events.find((event) => own(event) && event.type === 'turn/start');
             if (!firstTurn ||
@@ -154,6 +244,7 @@ export async function repairHiddenAcpSessions(ctx, sidecar, signal) {
                 continue;
             if (readSignal.aborted || unavailable())
                 continue;
+            stage = 'replay';
             const log = checkSessionLog(id, data.header, events, data.inheritedEventCount, 'shared-frozen');
             const session = new HistoricalSession(ctx, log);
             if (session.seq !== end ||
@@ -163,22 +254,18 @@ export async function repairHiddenAcpSessions(ctx, sidecar, signal) {
             // JSONL. A sessionData write open would persist interrupted-turn closers.
             // Recheck before claiming ownership (a legacy artifact can migrate on open)
             // and again inside the lease to catch a concurrent writer.
-            const unchanged = async () => {
-                const current = await storage.stat(id, { signal: readSignal });
-                return (current?.formatStatus === 'current' &&
-                    current.revision === record.revision &&
-                    current.location?.path === record.location?.path &&
-                    !readSignal.aborted &&
-                    !unavailable());
-            };
-            if (!(await unchanged()))
+            if (!(await unchanged()) || readSignal.aborted)
                 continue;
             {
                 const env_1 = { stack: [], error: void 0, hasError: false };
                 try {
+                    stage = 'lease';
                     const lease = __addDisposableResource(env_1, await storage.open(id, 'write', { signal: readSignal }), true);
-                    if (lease.inheritedEventCount !== data.inheritedEventCount || !(await unchanged()))
+                    if (readSignal.aborted || lease.inheritedEventCount !== data.inheritedEventCount)
                         continue;
+                    if (!(await unchanged()) || readSignal.aborted)
+                        continue;
+                    stage = 'write';
                     const beforeWrite = metadata();
                     if (beforeWrite?.meta.sessionListMetadata?.seq !== row.seq ||
                         beforeWrite.values.sessionListMetadata?.blank !== true)
@@ -195,6 +282,8 @@ export async function repairHiddenAcpSessions(ctx, sidecar, signal) {
                         await result_1;
                 }
             }
+            if (signal.aborted)
+                return;
             const confirmed = metadata();
             if (confirmed?.meta.sessionListMetadata?.seq === end - 1 && confirmed.values.sessionListMetadata?.blank === false)
                 repaired.add(id);
@@ -204,12 +293,21 @@ export async function repairHiddenAcpSessions(ctx, sidecar, signal) {
                 return;
             if (error instanceof SessionAlreadyOwnedError || error instanceof SessionPersistenceNotFoundError)
                 continue;
-            ctx.logger.warn('Could not refresh a historical ACP session in the session list.');
+            const reason = `stage=${stage} error=${historyRepairError(error)}`;
+            if (warned.has(reason))
+                continue;
+            warned.add(reason);
+            ctx.logger.warn(`Could not refresh a historical ACP session [${reason} session=${acpCanonicalHash16(id)}].`);
         }
     }
     if (repaired.size === 0 || signal.aborted)
         return;
-    const listed = await ctx.sessionController.list({}, signal);
+    const listed = await readOnly(ctx.sessionController.list({}, signal), signal).catch((error) => {
+        if (!signal.aborted)
+            throw error;
+    });
+    if (!listed)
+        return;
     for (const summary of listed.items) {
         if (signal.aborted)
             return;

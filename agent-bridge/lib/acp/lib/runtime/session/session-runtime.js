@@ -34,7 +34,8 @@ function commandBlocks(text, content, directory, NotDispatched = Error) {
  */
 /// <reference types="node" />
 import { isOpenCodePeer } from "../../agents/opencode.js";
-import { codexElicitationPolicyAvailable } from "../../agents/codex.js";
+import { codexElicitationMatchesCall, codexElicitationPolicyAvailable } from "../../agents/codex.js";
+import { codexOnceApproval } from "../../domain/policy/elicitation.js";
 import { mergeToolCallSnapshot, raceAbort, resolvePromptPermission, } from "./prompt-permission.js";
 import { AcpPromptForkPoints, AcpSessionForkCursors } from "./fork-point.js";
 import { CodexForkReplay } from "./codex-fork-replay.js";
@@ -92,11 +93,13 @@ export class AcpPromptNotDispatchedError extends Error {
     constructor(cancelled = false, reason) {
         super(cancelled
             ? 'The ACP prompt was cancelled before it was sent.'
-            : reason === 'agent-settings'
-                ? 'The Agent settings changed before this request was sent. Review the settings and retry.'
-                : reason === 'working-location'
-                    ? 'The working location selected for this request changed. Restore it before retrying.'
-                    : 'The ACP connection changed before this request was sent. Retry to continue the original session.');
+            : typeof reason === 'object'
+                ? reason.message
+                : reason === 'agent-settings'
+                    ? 'The Agent settings changed before this request was sent. Review the settings and retry.'
+                    : reason === 'working-location'
+                        ? 'The working location selected for this request changed. Restore it before retrying.'
+                        : 'The ACP connection changed before this request was sent. Retry to continue the original session.');
         this.cancelled = cancelled;
         this.name = 'AcpPromptNotDispatchedError';
     }
@@ -760,11 +763,7 @@ export class AcpSessionRuntime {
                 throw new AcpForkPreDispatchError('ACP_FORK_INTENT_FAILED', error);
             }
             validateBeforeDispatch?.();
-            const response = await this.receiveSession(connection, () => connection.forkSession(parentSessionId, { cwd: this.options.cwd, mcpServers, ...(historyForkPoint === undefined ? {} : { historyForkPoint }) }, signal === undefined ? {} : { signal }), (response) => {
-                if (typeof response.sessionId !== 'string' || !response.sessionId || response.sessionId === parentSessionId)
-                    throw new Error('ACP_FORK_INVALID_RESPONSE');
-                return response.sessionId;
-            }, signal);
+            const response = await this.receiveSession(connection, () => connection.forkSession(parentSessionId, { cwd: this.options.cwd, mcpServers, ...(historyForkPoint === undefined ? {} : { historyForkPoint }) }, signal === undefined ? {} : { signal }), (response) => response.sessionId, signal);
             if (historyForkPoint?.kind === 'codex-message') {
                 try {
                     const actualPrefix = await this.readCodexForkReplay(response.sessionId, historyForkPoint.messageId, 'child', signal);
@@ -891,18 +890,20 @@ export class AcpSessionRuntime {
                         await new Promise(resolve => setTimeout(resolve, 25));
                     }
                     const blocks = command ? commandBlocks(command, content, this.nativeCommands, AcpPromptNotDispatchedError) : [...context, ...candidate.content];
+                    const recheck = promptOptions.recheckAccess;
                     const response = await connection.prompt(sessionId, blocks, (notification) => {
                         if (notification.sessionId === sessionId)
                             forkPoints.observe(notification);
                         deliver(notification);
                     }, {
                         beforeDispatchSignal: setupSignal,
+                        ...(recheck && { recheckAccess: () => raceAbort(recheck(setupSignal), setupSignal, () => undefined) }),
                         beforeDispatch: () => {
                             promptOptions.beforeDispatch?.();
                             // Host work has drained. Resolve ownership and consume the pending reasons
                             // here so a rejected local admission leaves them for the real next prompt.
                             if (setupSignal.aborted ||
-                                connection.isClosed ||
+                                !connection.isTransportAvailable ||
                                 this.connection !== connection ||
                                 this.sessionId !== sessionId)
                                 throw new AcpPromptNotDispatchedError();
@@ -1020,7 +1021,7 @@ export class AcpSessionRuntime {
         }
     }
     /** A caller can withdraw a queued change while leaving an already dispatched reply with the session owner. */
-    async setConfigOption(configId, value, signal, beforeDispatchSignal) {
+    async setConfigOption(configId, value, signal, beforeDispatch) {
         if (this.isBusy)
             throw new Error('ACP_CONFIG_CHANGE_DURING_PROMPT');
         const connection = this.connection;
@@ -1028,7 +1029,7 @@ export class AcpSessionRuntime {
         if (connection === undefined || sessionId === undefined)
             throw new Error('ACP session is not started');
         const run = this.configWrite.then(async () => {
-            beforeDispatchSignal?.throwIfAborted();
+            beforeDispatch?.();
             signal?.throwIfAborted();
             if (connection !== this.connection || sessionId !== this.sessionId)
                 throw new Error('ACP configuration connection changed');
@@ -1041,7 +1042,7 @@ export class AcpSessionRuntime {
         await run;
     }
     /** Set a legacy ACP mode for this runtime's session. */
-    async setMode(modeId, signal, beforeDispatchSignal) {
+    async setMode(modeId, signal, beforeDispatch) {
         if (this.isBusy)
             throw new Error('ACP_CONFIG_CHANGE_DURING_PROMPT');
         const connection = this.connection;
@@ -1049,7 +1050,7 @@ export class AcpSessionRuntime {
         if (connection === undefined || sessionId === undefined)
             throw new Error('ACP session is not started');
         const run = this.configWrite.then(async () => {
-            beforeDispatchSignal?.throwIfAborted();
+            beforeDispatch?.();
             signal?.throwIfAborted();
             if (connection !== this.connection || sessionId !== this.sessionId)
                 throw new Error('ACP configuration connection changed');
@@ -1368,9 +1369,14 @@ export class AcpSessionRuntime {
                             if (targetSignal !== undefined)
                                 signal = AbortSignal.any(signal === undefined ? [targetSignal] : [signal, targetSignal]);
                             const hostToolName = lease?.elicitationToolName?.(params, toolCall);
+                            // A conflicting target is unsafe to present as well as to approve
+                            // automatically. The lease also captures forms with extra wording.
+                            const captured = targetSignal !== undefined || hostToolName !== undefined;
+                            if (captured && (!toolCall || !codexElicitationMatchesCall(params, toolCall)))
+                                return { action: 'cancel' };
                             const decisionCurrent = () => !isAborted(signal) &&
                                 lease === this.mcpLease &&
-                                (hostToolName === undefined ||
+                                (!captured ||
                                     (toolCall !== undefined && snapshots?.get(toolCall.toolCallId) === toolCall)) &&
                                 lease?.signal.aborted !== true &&
                                 lease?.validateElicitationDecision?.(params, toolCall) !== false;
@@ -1379,10 +1385,30 @@ export class AcpSessionRuntime {
                             const policyForm = hostToolName !== undefined &&
                                 toolCall !== undefined &&
                                 codexElicitationPolicyAvailable(connection.agentInfo?.name, params, toolCall);
+                            // Codex asks for MCP authorization through a form instead of request_permission.
+                            if (policyForm && targetSignal && this.sessionId !== undefined) {
+                                const denial = this.worktreeRefusal(hostToolName, toolCall);
+                                if (denial && codexOnceApproval(params)) {
+                                    const sessionId = this.sessionId;
+                                    try {
+                                        await this.options.onPermissionCheck?.({ reason: 'worktree-unsupported', toolName: hostToolName, identitySource: 'codex-input' }, { sessionId, toolCall });
+                                    }
+                                    catch {
+                                        return { action: 'cancel' };
+                                    }
+                                    if (!decisionCurrent() || !denial.isCurrentOwner())
+                                        return { action: 'cancel' };
+                                    this.rememberFeedback(sessionId, denial);
+                                    denial.notify();
+                                    return { action: 'decline' };
+                                }
+                            }
                             if (!policyForm && this.declineUnattendedQuestion(hostToolName))
                                 return { action: 'cancel' };
-                            const check = () => raceAbort(this.options.onElicitationRequest(params, signal, hostToolName, hostToolName === undefined ? undefined : toolCall, connection.agentInfo != null && toolCall !== undefined
-                                ? { agentName: connection.agentInfo.name, toolCall }
+                            const check = () => raceAbort(this.options.onElicitationRequest(params, signal, hostToolName, hostToolName === undefined ? undefined : toolCall, 
+                            // Async user input belongs to the session even without a tool call.
+                            connection.agentInfo != null && this.sessionId !== undefined && scope.sessionId === this.sessionId
+                                ? { agentName: connection.agentInfo.name, ...(toolCall && { toolCall }) }
                                 : undefined, policyForm ? () => !this.declineUnattendedQuestion(hostToolName) : undefined), signal, () => ({ action: 'cancel' }));
                             const response = await (child ? this.options.bridgeChildren.requesting(params.sessionId, check) : check());
                             return decisionCurrent() ? response : { action: 'cancel' };
@@ -1652,6 +1678,20 @@ export class AcpSessionRuntime {
         this.activeReview?.onDelegationBlocked?.(reason);
         return true;
     }
+    worktreeRefusal(tool, call) {
+        if (tool !== 'enter_worktree' && tool !== 'exit_worktree')
+            return;
+        const capabilities = this.liveAgentCapabilities;
+        if (capabilities === undefined || supportsFork(capabilities))
+            return;
+        return this.mcpLease?.worktreeRefusal?.(tool, call);
+    }
+    rememberFeedback(sessionId, feedback) {
+        // Keep only recent context if an Agent makes many denied calls in one turn.
+        if (this.policyFeedback.length === POLICY_FEEDBACK_MAX)
+            this.policyFeedback.shift();
+        this.policyFeedback.push({ sessionId, feedback });
+    }
     async handlePermissionRequest(params, transportSignal) {
         const child = this.options.bridgeChildren?.child(params.sessionId);
         const cancelled = () => ({ outcome: { outcome: 'cancelled' } });
@@ -1673,17 +1713,13 @@ export class AcpSessionRuntime {
             reviewedOperations: this.reviewedOperations,
             onPermissionCheck: this.options.onPermissionCheck,
             lease: () => this.mcpLease,
+            worktreeRefusal: (name, call) => this.worktreeRefusal(name, call),
             agent: () => this.connection?.agentInfo,
             verifiedCwd: () => this.verifiedReviewConnection && this.connection === this.verifiedReviewConnection
                 ? this.options.cwd
                 : undefined,
             isCurrent: (input) => this.promptActive && (child ? !signal.aborted : this.promptToolSnapshots === snapshots) && this.activeReview?.reviewInput?.() === input,
-            rememberFeedback: (feedback) => {
-                // Keep only recent context if an Agent makes many denied calls in one turn.
-                if (this.policyFeedback.length === POLICY_FEEDBACK_MAX)
-                    this.policyFeedback.shift();
-                this.policyFeedback.push({ sessionId: params.sessionId, feedback });
-            },
+            rememberFeedback: (feedback) => this.rememberFeedback(params.sessionId, feedback),
         });
     }
 }

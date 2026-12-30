@@ -33,11 +33,18 @@ export class IndependentSessionRequests {
         if (change.changes !== 1)
             throw new Error('ACP_SESSION_CREATE_CHANGED: Check the existing creation request.');
     }
-    list(source) {
-        return this.open()
-            .prepare(`SELECT destination_id AS sessionId, profile_id AS agent, model
+    list(source, currentIdentity) {
+        const rows = this.open()
+            .prepare(`SELECT destination_id AS sessionId, profile_id AS agent, model, profile_identity AS identity
       FROM independent_session_requests WHERE source_id = ? AND phase != 'creating' ORDER BY rowid DESC`)
             .all(source);
+        // An ID can be reused after removal. Keep the original launch fingerprint on the Host.
+        return rows.map(({ sessionId, agent, model, identity }) => ({
+            sessionId,
+            agent,
+            model,
+            ...(currentIdentity?.(agent) === identity && { profileMatches: true }),
+        }));
     }
 }
 //# sourceMappingURL=independent-session.js.map

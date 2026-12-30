@@ -74,7 +74,7 @@ export async function queryExecutableVersion(seam, command, searchEnv, lifetime)
         const budget = __addDisposableResource(env_1, deadline(lifetime, 3000, 'ACP_VERSION_TIMEOUT'), false);
         let handle;
         try {
-            const prefix = await windowsAgentCommand(command, searchEnv, seam, budget.signal);
+            const prefix = Array.isArray(command) ? command : await windowsAgentCommand(command, searchEnv, seam, budget.signal);
             handle = seam.spawn({
                 argv: [...prefix, '--version'],
                 env: searchEnv,

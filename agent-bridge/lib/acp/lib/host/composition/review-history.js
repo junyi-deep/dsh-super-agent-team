@@ -1,3 +1,4 @@
+import { reviewSources, reviewSourceVia } from "../../contract/review-source.js";
 import { isApprovalReviewFailureCode } from "../../contract/approval-review.js";
 import { readReviewOperationDetail, reviewOperationDetail, safeReviewExplanation, } from "../../contract/review-operation-detail.js";
 import { reviewOperation, REVIEW_HISTORY_PAGE_SIZE, } from "../../contract/review-history.js";
@@ -14,7 +15,7 @@ const options = ['allow_once', 'allow_always', 'reject_once', 'reject_always'];
 const risks = ['not_high', 'high', 'unknown', 'error', 'timeout', 'cancelled'];
 const scopes = ['within_scope', 'conflicts', 'unclear'];
 function replySource(via) {
-    if (via === 'devin-ai' || via === 'opencode-ai')
+    if (reviewSourceVia(via))
         return 'ai';
     if (via === 'native-question' || via === 'native-approval' || via === 'acp-ui' || via === 'native-fallback')
         return 'approval';
@@ -57,13 +58,12 @@ export function projectApprovalReviews(entries, limit = REVIEW_HISTORY_PAGE_SIZE
                 started.delete(id);
             asked.delete(id);
             const model = typeof data.model === 'string' &&
-                /^[\w.:-]+(?:\/[\w.:-]+)*$/.test(data.model) &&
+                /^[\w.:+-]+(?:\/[\w.:+-]+)*(?:@[\w.+-]+)?(?:\[1m\])?$/i.test(data.model) &&
                 data.model.length <= 150 &&
                 redactSecretText(data.model) === data.model
                 ? data.model
                 : undefined;
-            const reviewer = member(data.reviewAgent, ['devin', 'opencode']) ??
-                (data.reviewAgent === undefined ? 'devin' : undefined);
+            const reviewer = member(data.reviewAgent, reviewSources) ?? (data.reviewAgent === undefined ? 'devin' : undefined);
             const judgment = data.phase === 'ai-review-result' ? member(data.status, risks) : undefined;
             const scope = data.phase === 'ai-review-result' ? member(data.taskScope, scopes) : undefined;
             const assessed = judgment === 'high' || judgment === 'not_high' || judgment === 'unknown';
@@ -109,7 +109,7 @@ export function projectApprovalReviews(entries, limit = REVIEW_HISTORY_PAGE_SIZE
                 reviewSeq: seq,
                 reviewTime: time,
                 judgment: 'unrecorded',
-                reviewer: data.decisionVia === 'opencode-ai' ? 'opencode' : 'devin',
+                reviewer: reviewSourceVia(data.decisionVia),
                 ...(question?.operation && { operation: question.operation }),
                 ...(question?.detail && { detail: question.detail }),
             };

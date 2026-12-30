@@ -32,16 +32,71 @@ var __esDecorate = (this && this.__esDecorate) || function (ctor, descriptorIn, 
     if (target) Object.defineProperty(target, contextIn.name, descriptor);
     done = true;
 };
+var __addDisposableResource = (this && this.__addDisposableResource) || function (env, value, async) {
+    if (value !== null && value !== void 0) {
+        if (typeof value !== "object" && typeof value !== "function") throw new TypeError("Object expected.");
+        var dispose, inner;
+        if (async) {
+            if (!Symbol.asyncDispose) throw new TypeError("Symbol.asyncDispose is not defined.");
+            dispose = value[Symbol.asyncDispose];
+        }
+        if (dispose === void 0) {
+            if (!Symbol.dispose) throw new TypeError("Symbol.dispose is not defined.");
+            dispose = value[Symbol.dispose];
+            if (async) inner = dispose;
+        }
+        if (typeof dispose !== "function") throw new TypeError("Object not disposable.");
+        if (inner) dispose = function() { try { inner.call(this); } catch (e) { return Promise.reject(e); } };
+        env.stack.push({ value: value, dispose: dispose, async: async });
+    }
+    else if (async) {
+        env.stack.push({ async: true });
+    }
+    return value;
+};
+var __disposeResources = (this && this.__disposeResources) || (function (SuppressedError) {
+    return function (env) {
+        function fail(e) {
+            env.error = env.hasError ? new SuppressedError(e, env.error, "An error was suppressed during disposal.") : e;
+            env.hasError = true;
+        }
+        var r, s = 0;
+        function next() {
+            while (r = env.stack.pop()) {
+                try {
+                    if (!r.async && s === 1) return s = 0, env.stack.push(r), Promise.resolve().then(next);
+                    if (r.dispose) {
+                        var result = r.dispose.call(r.value);
+                        if (r.async) return s |= 2, Promise.resolve(result).then(next, function(e) { fail(e); return next(); });
+                    }
+                    else s |= 1;
+                }
+                catch (e) {
+                    fail(e);
+                }
+            }
+            if (s === 1) return env.hasError ? Promise.reject(env.error) : Promise.resolve();
+            if (env.hasError) throw env.error;
+        }
+        return next();
+    };
+})(typeof SuppressedError === "function" ? SuppressedError : function (error, suppressed, message) {
+    var e = new Error(message);
+    return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
+});
 import { AgentHealth } from "./health.js";
+import { renameAgent } from "./rename-agent.js";
 import { SessionJournal } from "./journal.js";
 import { RemoteTeams } from "./teams.js";
 import { RemoteAccess, validateSessionId } from "./access.js";
+import { modelConfirmationSchema } from "../domain/session/unsent-model-switch.js";
 import { acpRemoteError, acpRemoteFailure, badRequest, preserveAcpFailure } from "./errors.js";
 import { resolveRemoteDependencies } from "./dependencies.js";
 import { AccountUsageService } from "./account/service.js";
+import { customAccountProtocol } from "../contract/account-usage.js";
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol';
 import { SessionId } from '@deepseek-ai/dsh-session';
-import { acpAgentIdFromRoute, acpRouteId, ACP_AGENT_ID_PATTERN } from "../domain/session/agent-config.js";
+import { acpAgentIdFromRoute, acpRouteId, ACP_AGENT_ID_PATTERN, ACP_SETTINGS_NS } from "../contract/agent-config.js";
 import { AcpClientError, publicAcpErrorMessage } from "../protocol/v1/errors.js";
 import { AcpNativeForkError } from "../domain/session/native-fork-error.js";
 let AcpRemoteService = (() => {
@@ -50,9 +105,11 @@ let AcpRemoteService = (() => {
     let _handoff_decorators;
     let _selectBlankSessionModel_decorators;
     let _restoreHandoffSource_decorators;
+    let _renameAgent_decorators;
     let _storageUsage_decorators;
     let _scheduleStorageCompaction_decorators;
     let _accountUsage_decorators;
+    let _confirmUnsentModel_decorators;
     let _retryModelSwitchInput_decorators;
     let _nativeForkScope_decorators;
     let _nativeForkUnsupported_decorators;
@@ -92,9 +149,11 @@ let AcpRemoteService = (() => {
             _handoff_decorators = [Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })];
             _selectBlankSessionModel_decorators = [Remote({ resources: { session: (id) => SessionId(id) } })];
             _restoreHandoffSource_decorators = [Remote({ resources: { session: (id) => SessionId(id) } })];
+            _renameAgent_decorators = [Remote];
             _storageUsage_decorators = [Remote];
             _scheduleStorageCompaction_decorators = [Remote];
             _accountUsage_decorators = [Remote];
+            _confirmUnsentModel_decorators = [Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })];
             _retryModelSwitchInput_decorators = [Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })];
             _nativeForkScope_decorators = [Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })];
             _nativeForkUnsupported_decorators = [Remote({ resources: { session: (sessionId) => SessionId(sessionId) } })];
@@ -136,9 +195,11 @@ let AcpRemoteService = (() => {
             __esDecorate(this, null, _handoff_decorators, { kind: "method", name: "handoff", static: false, private: false, access: { has: obj => "handoff" in obj, get: obj => obj.handoff }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _selectBlankSessionModel_decorators, { kind: "method", name: "selectBlankSessionModel", static: false, private: false, access: { has: obj => "selectBlankSessionModel" in obj, get: obj => obj.selectBlankSessionModel }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _restoreHandoffSource_decorators, { kind: "method", name: "restoreHandoffSource", static: false, private: false, access: { has: obj => "restoreHandoffSource" in obj, get: obj => obj.restoreHandoffSource }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _renameAgent_decorators, { kind: "method", name: "renameAgent", static: false, private: false, access: { has: obj => "renameAgent" in obj, get: obj => obj.renameAgent }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _storageUsage_decorators, { kind: "method", name: "storageUsage", static: false, private: false, access: { has: obj => "storageUsage" in obj, get: obj => obj.storageUsage }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _scheduleStorageCompaction_decorators, { kind: "method", name: "scheduleStorageCompaction", static: false, private: false, access: { has: obj => "scheduleStorageCompaction" in obj, get: obj => obj.scheduleStorageCompaction }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _accountUsage_decorators, { kind: "method", name: "accountUsage", static: false, private: false, access: { has: obj => "accountUsage" in obj, get: obj => obj.accountUsage }, metadata: _metadata }, null, _instanceExtraInitializers);
+            __esDecorate(this, null, _confirmUnsentModel_decorators, { kind: "method", name: "confirmUnsentModel", static: false, private: false, access: { has: obj => "confirmUnsentModel" in obj, get: obj => obj.confirmUnsentModel }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _retryModelSwitchInput_decorators, { kind: "method", name: "retryModelSwitchInput", static: false, private: false, access: { has: obj => "retryModelSwitchInput" in obj, get: obj => obj.retryModelSwitchInput }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _nativeForkScope_decorators, { kind: "method", name: "nativeForkScope", static: false, private: false, access: { has: obj => "nativeForkScope" in obj, get: obj => obj.nativeForkScope }, metadata: _metadata }, null, _instanceExtraInitializers);
             __esDecorate(this, null, _nativeForkUnsupported_decorators, { kind: "method", name: "nativeForkUnsupported", static: false, private: false, access: { has: obj => "nativeForkUnsupported" in obj, get: obj => obj.nativeForkUnsupported }, metadata: _metadata }, null, _instanceExtraInitializers);
@@ -187,7 +248,7 @@ let AcpRemoteService = (() => {
             this.storage = deps.storage;
             this.resolved = resolveRemoteDependencies(deps);
             this.createdSessions = deps.createdSessions;
-            this.accounts = new AccountUsageService(this.resolved.subprocess, () => deps.registry.agents(), process.platform, deps.registry.registeredProviderGenerations);
+            this.accounts = new AccountUsageService(this.resolved.subprocess, () => deps.registry.agents(true), process.platform, deps.registry.registeredProviderGenerations);
             ctx.effect(() => () => this.accounts.close());
             this.healthReader = new AgentHealth(this.resolved);
             this.recentReviews = deps.recentApprovalReviews;
@@ -195,7 +256,7 @@ let AcpRemoteService = (() => {
         }
         // Cordis scopes this.ctx to the active Gateway invocation; it must be read on the method receiver.
         get access() {
-            return new RemoteAccess(this.ctx, this.resolved.ownedSessionReadGate);
+            return new RemoteAccess(this.ctx, this.resolved.ownedSessionReadGate, this.resolved.sessionDeletion);
         }
         get journal() {
             return new SessionJournal(this.resolved, this.access);
@@ -237,7 +298,7 @@ let AcpRemoteService = (() => {
                 throw acpRemoteFailure('config', 'Session model selection is unavailable.');
             await this.resolved.selectBlankSessionModel(id, target, authorize);
         }
-        /** Restore the session after a provisional native cross-provider choice. */
+        /** Restore a provisional choice after a rejected model switch or a handoff. */
         async restoreHandoffSource(id, source, target) {
             validateSessionId(id);
             const principal = principalOf(this.ctx.invocation);
@@ -253,6 +314,21 @@ let AcpRemoteService = (() => {
             if (!this.resolved.restoreHandoffSource)
                 throw acpRemoteFailure('config', 'Session restoration is unavailable.');
             await this.resolved.restoreHandoffSource(id, source, target, authorize);
+        }
+        /** Move one profile and its saved environment without returning its values. */
+        async renameAgent(sourceId, targetId, expectedRevision, profile, remove) {
+            const principal = principalOf(this.ctx.invocation);
+            const authorize = () => {
+                if (!this.access.canManageSettings(principal) ||
+                    (principal !== undefined &&
+                        this.ctx.get('remoteAccess')?.decide({
+                            principal,
+                            action: 'dshAcp/renameAgent',
+                            resources: [{ kind: 'global' }],
+                        }).kind !== 'allow'))
+                    throw acpRemoteFailure('user-rejected', 'Host settings access is required to rename an Agent');
+            };
+            await renameAgent(this.ctx, authorize, sourceId, targetId, expectedRevision, profile, remove);
         }
         /** Report local storage totals only to a Host settings manager. */
         async storageUsage() {
@@ -270,7 +346,7 @@ let AcpRemoteService = (() => {
             return this.storage;
         }
         /** Global account metadata is visible only to a caller who can manage Host settings. */
-        async accountUsage(agentId, refresh, peek, automatic) {
+        async accountUsage(agentId, refresh, peek, automatic, expected) {
             const principal = principalOf(this.ctx.invocation);
             const requireSettingsAccess = () => {
                 if (!this.access.canManageSettings(principal) ||
@@ -285,6 +361,12 @@ let AcpRemoteService = (() => {
             requireSettingsAccess();
             if (!ACP_AGENT_ID_PATTERN.test(agentId))
                 throw badRequest('Invalid ACP Agent ID');
+            const profile = this.resolved.registry.agents().get(agentId);
+            if (expected !== undefined || (profile && customAccountProtocol(agentId, profile))) {
+                const forms = this.ctx.get('settings')?.describe({ redactSecrets: true });
+                if (!forms?.some(({ ns, revision }) => ns === ACP_SETTINGS_NS && revision === expected))
+                    throw badRequest('Account configuration changed');
+            }
             // Peeks remain side-effect free even if a caller supplies another flag.
             const result = peek
                 ? await this.accounts.read(agentId, false, true)
@@ -292,19 +374,43 @@ let AcpRemoteService = (() => {
             requireSettingsAccess();
             return result;
         }
+        /** Recheck the original Agent and its named model without enqueueing the input. */
+        async confirmUnsentModel(sessionId, failureSeq, signal) {
+            await this.handleUnsentInput(sessionId, failureSeq, signal, true);
+        }
         /** Resend one previously admitted message to its original ACP session. */
-        async retryModelSwitchInput(sessionId, failureSeq, signal) {
+        async retryModelSwitchInput(sessionId, 
+        // Typert uses the parameter name as the wire key, including for legacy numeric requests.
+        failureSeq, signal) {
+            if (typeof failureSeq === 'number')
+                return this.handleUnsentInput(sessionId, failureSeq, signal, false);
+            const route = modelConfirmationSchema.safeParse(failureSeq);
+            if (!route.success)
+                throw badRequest('Invalid resend destination');
+            await this.handleUnsentInput(sessionId, failureSeq.failureSeq, signal, false, route.data);
+        }
+        async handleUnsentInput(sessionId, failureSeq, signal, only, expected) {
             if (!Number.isSafeInteger(failureSeq) || failureSeq < 0)
                 throw badRequest('Invalid unsent input');
             const principal = principalOf(this.ctx.invocation);
-            const authorized = () => this.access.sessionActionAllowed(sessionId, principal, 'session/prompt');
+            const canSelect = () => this.access.sessionActionAllowed(sessionId, principal, 'session/selectModel') &&
+                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/setAgentSessionOption');
+            const allowed = () => canSelect() &&
+                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/confirmUnsentModel') &&
+                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/retryOriginal');
+            const authorized = () => this.access.sessionActionAllowed(sessionId, principal, 'session/prompt') &&
+                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/retryModelSwitchInput') &&
+                (!only || allowed());
             if (!authorized())
-                throw acpRemoteFailure('user-rejected', 'Sending input is not authorized for this session');
+                throw acpRemoteFailure('user-rejected', 'The unsent message is not accessible for this session');
             await this.access.requireOwnedSessionAccess(sessionId);
             if (this.resolved.retryModelSwitchInput === undefined)
                 throw acpRemoteFailure('config', 'ACP input retry is unavailable');
-            await this.resolved.retryModelSwitchInput(sessionId, failureSeq, principal, authorized, signal, () => this.access.sessionActionAllowed(sessionId, principal, 'session/selectModel') &&
-                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/setAgentSessionOption'));
+            await this.resolved.retryModelSwitchInput(sessionId, failureSeq, principal, authorized, signal, canSelect, {
+                only,
+                allowed,
+                ...(expected && { expected }),
+            });
         }
         /** Identify this Host's fork journal owner without exposing paths or granting access. */
         nativeForkScope(sessionId) {
@@ -354,7 +460,7 @@ let AcpRemoteService = (() => {
         }
         /** Read a bounded sidecar page. Raw payloads never cross the Remote boundary. */
         async auditTimeline(sessionId, request) {
-            return this.journal.auditTimeline(sessionId, request);
+            return this.access.deliver(sessionId, this.journal.auditTimeline(sessionId, request));
         }
         /** Opening snapshot for the activity panel. Authorization is deliberately
          * separate from the sidecar query: a caller cannot turn an arbitrary string
@@ -415,8 +521,10 @@ let AcpRemoteService = (() => {
         async ownedProviderRoutes() {
             const history = await this.resolved.bindingFacts?.listBoundProviders?.();
             const generations = this.resolved.registry.registeredProviderGenerations?.();
+            const reinstalled = this.resolved.registry.reinstalledProviders?.();
             return {
                 providers: [...(this.resolved.registry.registeredProviders?.() ?? [])].sort(),
+                ...(reinstalled?.length && { reinstalledProviders: [...reinstalled].sort() }),
                 ...(generations === undefined ? {} : { generations }),
                 ...(this.resolved.registry.switchableProviders
                     ? { switchableProviders: this.resolved.registry.switchableProviders() }
@@ -443,95 +551,115 @@ let AcpRemoteService = (() => {
         async agentSessionSnapshot(sessionId) {
             await this.access.requireOwnedSessionAccess(sessionId);
             const adapter = await this.agentSessionControlFor(sessionId);
-            return await preserveAcpFailure(() => adapter.agentSessionSnapshot(sessionId));
+            return this.access.deliver(sessionId, preserveAcpFailure(() => adapter.agentSessionSnapshot(sessionId)));
         }
         /** Subscribe before reading: creation or a config notification cannot fall into the opening gap. */
         async *agentSessionFollow(target, signal) {
-            const sessionId = typeof target === 'string' ? target : target.sessionId;
-            const changes = this.resolved.agentSessionChanges;
-            const facts = this.resolved.backendFacts;
-            const resolver = this.resolved.agentSessionControl;
-            if (changes === null || facts === null || resolver === null)
-                throw acpRemoteFailure('config', 'ACP Agent session stream is unavailable');
-            // Unlike the durable sidecar gate used by ACP-only controls, the stream
-            // permits a live session before its first ACP binding so the client can
-            // wait for the initial binding and receive a null baseline.
-            if (sessionId.length === 0 ||
-                sessionId.length > 256 ||
-                !this.access.callerCanReadSession(sessionId) ||
-                !(await changes.canRead(sessionId))) {
-                throw acpRemoteFailure('user-rejected', 'ACP Agent session access is not authorized');
-            }
-            let dirty = true;
-            let wake;
-            const notify = () => {
-                dirty = true;
-                wake?.();
-            };
-            const unsubscribe = changes.subscribe(sessionId, notify);
-            const unsubscribeDiscovery = typeof target === 'string' ? undefined : resolver(target.provider)?.subscribeDiscoveryChanges?.(notify);
-            signal.addEventListener('abort', notify, { once: true });
-            let previous;
+            const env_1 = { stack: [], error: void 0, hasError: false };
             try {
-                while (!signal.aborted) {
-                    if (!dirty)
-                        await new Promise((resolve) => {
-                            wake = resolve;
-                        });
-                    wake = undefined;
-                    if (signal.aborted)
-                        break;
-                    dirty = false;
-                    const bound = await facts.readBindingProvider(sessionId);
-                    // A pane can change its selected provider while the old binding still exists.
-                    const matches = typeof target === 'string' || !bound || target.provider === bound;
-                    const provider = matches ? bound : undefined;
-                    const adapter = provider === undefined ? undefined : resolver(provider);
-                    if (provider !== undefined && adapter === undefined)
-                        throw acpRemoteFailure('config', 'The ACP Agent profile is unavailable');
-                    const preview = typeof target !== 'string' && matches ? resolver(target.provider)?.firstTurnControls?.(sessionId) : undefined;
-                    const snapshot = preview ??
-                        (adapter === undefined ? null : await preserveAcpFailure(() => adapter.agentSessionSnapshot(sessionId)));
-                    if (signal.aborted)
-                        break;
-                    const key = JSON.stringify(snapshot);
-                    if (key === previous)
-                        continue;
-                    // A reconnected composer can release its pending send from this frame even
-                    // if the write RPC never returned. It needs the same checkpoint as the writer.
-                    if (snapshot?.preselection && snapshot.preselectionRevision) {
-                        await this.flushFirstTurnSelection(sessionId);
+                const sessionId = typeof target === 'string' ? target : target.sessionId;
+                const changes = this.resolved.agentSessionChanges;
+                const facts = this.resolved.backendFacts;
+                const resolver = this.resolved.agentSessionControl;
+                if (changes === null || facts === null || resolver === null)
+                    throw acpRemoteFailure('config', 'ACP Agent session stream is unavailable');
+                // Unlike the durable sidecar gate used by ACP-only controls, the stream
+                // permits a live session before its first ACP binding so the client can
+                // wait for the initial binding and receive a null baseline.
+                if (sessionId.length === 0 ||
+                    sessionId.length > 256 ||
+                    !this.access.callerCanReadSession(sessionId) ||
+                    !(await changes.canRead(sessionId))) {
+                    throw acpRemoteFailure('user-rejected', 'ACP Agent session access is not authorized');
+                }
+                const observer = __addDisposableResource(env_1, this.resolved.sessionDeletion?.observe(sessionId), false);
+                if (observer)
+                    signal = AbortSignal.any([signal, observer.signal]);
+                let dirty = true;
+                let wake;
+                const notify = () => {
+                    dirty = true;
+                    wake?.();
+                };
+                const unsubscribe = changes.subscribe(sessionId, notify);
+                const unsubscribeDiscovery = typeof target === 'string' ? undefined : resolver(target.provider)?.subscribeDiscoveryChanges?.(notify);
+                signal.addEventListener('abort', notify, { once: true });
+                let previous;
+                try {
+                    while (!signal.aborted) {
+                        if (!dirty)
+                            await new Promise((resolve) => {
+                                wake = resolve;
+                            });
+                        wake = undefined;
+                        if (signal.aborted)
+                            break;
+                        dirty = false;
+                        const bound = await facts.readBindingProvider(sessionId);
+                        // A pane can change its selected provider while the old binding still exists.
+                        const matches = typeof target === 'string' || !bound || target.provider === bound;
+                        const provider = matches ? bound : undefined;
+                        const adapter = provider === undefined ? undefined : resolver(provider);
+                        if (provider !== undefined && adapter === undefined)
+                            throw acpRemoteFailure('config', 'The ACP Agent profile is unavailable');
+                        const preview = typeof target !== 'string' && matches ? resolver(target.provider)?.firstTurnControls?.(sessionId) : undefined;
+                        const snapshot = preview ??
+                            (adapter === undefined ? null : await preserveAcpFailure(() => adapter.agentSessionSnapshot(sessionId)));
+                        if (signal.aborted)
+                            break;
+                        if (!this.access.callerCanReadSession(sessionId))
+                            break;
+                        const key = JSON.stringify(snapshot);
+                        if (key === previous)
+                            continue;
+                        // A reconnected composer can release its pending send from this frame even
+                        // if the write RPC never returned. It needs the same checkpoint as the writer.
+                        if (snapshot?.preselection && snapshot.preselectionRevision) {
+                            await this.flushFirstTurnSelection(sessionId);
+                        }
+                        if (signal.aborted)
+                            break;
+                        if (!(await changes.canRead(sessionId)) || !this.access.callerCanReadSession(sessionId))
+                            throw acpRemoteFailure('user-rejected', 'ACP Agent session access is not authorized');
+                        if (signal.aborted)
+                            break;
+                        // A disconnect, directory withdrawal or binding switch during the read supersedes this frame.
+                        if (dirty && snapshot?.nativeCommands)
+                            continue;
+                        yield { type: previous === undefined ? 'opened' : 'changed', snapshot };
+                        previous = key;
                     }
-                    if (signal.aborted)
-                        break;
-                    if (!this.access.callerCanReadSession(sessionId) || !(await changes.canRead(sessionId)))
-                        throw acpRemoteFailure('user-rejected', 'ACP Agent session access is not authorized');
-                    if (signal.aborted)
-                        break;
-                    // A disconnect, directory withdrawal or binding switch during the read supersedes this frame.
-                    if (dirty && snapshot?.nativeCommands)
-                        continue;
-                    yield { type: previous === undefined ? 'opened' : 'changed', snapshot };
-                    previous = key;
+                }
+                finally {
+                    unsubscribe();
+                    unsubscribeDiscovery?.();
+                    signal.removeEventListener('abort', notify);
                 }
             }
+            catch (e_1) {
+                env_1.error = e_1;
+                env_1.hasError = true;
+            }
             finally {
-                unsubscribe();
-                unsubscribeDiscovery?.();
-                signal.removeEventListener('abort', notify);
+                __disposeResources(env_1);
             }
         }
         async setAgentSessionOption(target, request, signal) {
-            const sessionId = typeof target === 'string' ? target : target.sessionId;
-            const principal = principalOf(this.ctx.invocation);
-            const canSelectModel = () => this.access.sessionActionAllowed(sessionId, principal, 'session/selectModel') &&
-                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/setAgentSessionOption');
             if (typeof target !== 'string') {
                 return await this.writeFirstTurnSelection(target, request, signal);
             }
+            const sessionId = target;
+            const principal = principalOf(this.ctx.invocation);
+            const currentSession = () => this.ctx.get('sessions', false)?.get(SessionId(sessionId));
+            const owner = currentSession();
+            const canWrite = (kind) => currentSession() === owner &&
+                this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/setAgentSessionOption') &&
+                (kind === 'option' || this.access.sessionActionAllowed(sessionId, principal, 'session/selectModel'));
             await this.access.requireOwnedSessionAccess(sessionId);
             const adapter = await this.agentSessionControlFor(sessionId);
-            return await preserveAcpFailure(() => adapter.setAgentSessionOption(sessionId, request, canSelectModel, signal));
+            if (!canWrite('option'))
+                throw acpRemoteFailure('user-rejected', 'The session setting cannot be changed');
+            return this.access.deliver(sessionId, preserveAcpFailure(() => adapter.setAgentSessionOption(sessionId, request, canWrite, signal)));
         }
         async clearAgentPreselection(target, signal) {
             await this.writeFirstTurnSelection(target, null, signal);
@@ -592,50 +720,67 @@ let AcpRemoteService = (() => {
             const persisted = this.resolved.recoveryStateStore === null ? undefined : await this.resolved.recoveryStateStore.read(sessionId);
             const view = persisted ?? healthyRecoveryView(sessionId);
             const waitStage = includeWaitStage === true ? this.resolved.recoveryStateStore?.waitStage?.(sessionId) : undefined;
+            this.access.requireReadable(sessionId);
             return waitStage ? { ...view, waitStage } : view;
         }
         /** Subscribe before reading volatile and durable recovery facts; reads stay side-effect-free. */
         async *recoveryFollow(sessionId, signal) {
-            const changes = this.resolved.agentSessionChanges;
-            if (changes === null ||
-                typeof sessionId !== 'string' ||
-                sessionId.length === 0 ||
-                sessionId.length > 256 ||
-                !(await changes.canRead(sessionId))) {
-                throw acpRemoteFailure('user-rejected', 'ACP recovery access is not authorized for this DSH session');
-            }
-            let dirty = true;
-            let wake;
-            const notify = () => {
-                dirty = true;
-                wake?.();
-            };
-            const unsubscribe = changes.subscribe(sessionId, notify);
-            signal.addEventListener('abort', notify, { once: true });
-            let previous;
+            const env_2 = { stack: [], error: void 0, hasError: false };
             try {
-                while (!signal.aborted) {
-                    if (!dirty)
-                        await new Promise((resolve) => {
-                            wake = resolve;
-                        });
-                    wake = undefined;
-                    if (signal.aborted)
-                        break;
-                    dirty = false;
-                    const snapshot = await this.recoverySnapshot(sessionId);
-                    if (signal.aborted)
-                        break;
-                    const key = JSON.stringify(snapshot);
-                    if (key === previous)
-                        continue;
-                    yield { type: previous === undefined ? 'opened' : 'changed', snapshot };
-                    previous = key;
+                const changes = this.resolved.agentSessionChanges;
+                if (changes === null ||
+                    typeof sessionId !== 'string' ||
+                    sessionId.length === 0 ||
+                    sessionId.length > 256 ||
+                    !this.access.callerCanReadSession(sessionId) ||
+                    !(await changes.canRead(sessionId))) {
+                    throw acpRemoteFailure('user-rejected', 'ACP recovery access is not authorized for this DSH session');
+                }
+                const observer = __addDisposableResource(env_2, this.resolved.sessionDeletion?.observe(sessionId), false);
+                if (observer)
+                    signal = AbortSignal.any([signal, observer.signal]);
+                let dirty = true;
+                let wake;
+                const notify = () => {
+                    dirty = true;
+                    wake?.();
+                };
+                const unsubscribe = changes.subscribe(sessionId, notify);
+                signal.addEventListener('abort', notify, { once: true });
+                let previous;
+                try {
+                    while (!signal.aborted) {
+                        if (!dirty)
+                            await new Promise((resolve) => {
+                                wake = resolve;
+                            });
+                        wake = undefined;
+                        if (signal.aborted)
+                            break;
+                        dirty = false;
+                        const snapshot = await this.recoverySnapshot(sessionId);
+                        if (signal.aborted)
+                            break;
+                        if (!this.access.callerCanReadSession(sessionId))
+                            break;
+                        const key = JSON.stringify(snapshot);
+                        if (key === previous)
+                            continue;
+                        yield { type: previous === undefined ? 'opened' : 'changed', snapshot };
+                        previous = key;
+                    }
+                }
+                finally {
+                    unsubscribe();
+                    signal.removeEventListener('abort', notify);
                 }
             }
+            catch (e_2) {
+                env_2.error = e_2;
+                env_2.hasError = true;
+            }
             finally {
-                unsubscribe();
-                signal.removeEventListener('abort', notify);
+                __disposeResources(env_2);
             }
         }
         async recoveryAdapterFor(sessionId) {
@@ -655,6 +800,7 @@ let AcpRemoteService = (() => {
             this.recoveryOperations.add(sessionId);
             try {
                 const adapter = await this.recoveryAdapterFor(sessionId);
+                this.access.requireReadable(sessionId);
                 await preserveAcpFailure(() => operation(adapter));
                 return await this.recoverySnapshot(sessionId);
             }
@@ -676,15 +822,27 @@ let AcpRemoteService = (() => {
          * session without live existence evidence is rejected rather than guessed.
          */
         async backendOf(sessionId) {
+            const access = this.access;
+            access.requireReadable(sessionId);
+            return access.deliver(sessionId, this.readBackend(sessionId));
+        }
+        async readBackend(sessionId) {
             // This query intentionally includes native/blank sessions so the model
             // picker can decide whether an ACP switch must create a new DSH session.
             const facts = this.resolved.backendFacts;
             if (facts === null) {
                 throw acpRemoteError(new AcpClientError('protocol-error', `dsh-acp: backend facts are not wired on this host; cannot determine the backend of session "${sessionId}"`, { category: 'config' }));
             }
-            const bound = await facts.readBindingProvider(sessionId);
-            if (bound !== undefined)
-                return { state: 'established', provider: bound, acpBinding: true };
+            const bound = facts.readBindingOwner
+                ? await facts.readBindingOwner(sessionId)
+                : { provider: await facts.readBindingProvider(sessionId), replacedAgent: undefined };
+            if (bound?.provider !== undefined)
+                return {
+                    state: 'established',
+                    provider: bound.provider,
+                    acpBinding: true,
+                    ...(bound.replacedAgent && { replacedAgent: true }),
+                };
             try {
                 const header = await facts.peekHeaderProvider(sessionId);
                 return header === undefined ? { state: 'blank' } : { state: 'established', provider: header };

@@ -405,7 +405,7 @@ export function createAcpTerminalHandlers(options) {
             if (options.startJob === undefined)
                 record = start();
             else {
-                const job = options.startJob([params.command, ...args].join(' '), (jobOutput) => {
+                const job = options.startJob(spawnSpec.argv, (jobOutput) => {
                     record = start(jobOutput);
                     return { cancel: () => requestKill(record), done: jobDone(record) };
                 });

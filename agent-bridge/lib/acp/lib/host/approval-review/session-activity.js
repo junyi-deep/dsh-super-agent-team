@@ -51,13 +51,15 @@ export class SessionReviewActivity {
         this.active.clear();
         this.unavailable.clear();
     }
-    snapshot(sessionId, connection, actor, local, model, reviewerUnavailable) {
+    snapshot(sessionId, connection, actor, local, model, reviewerUnavailable, includeClaude = false) {
         if (!local)
             return { state: 'manual', reason: 'environment' };
         if (!actor)
             return { state: 'manual', reason: 'agent' };
         if (!matchesAgentPeer(actor, connection.peer))
             return { state: 'manual', reason: 'agent' };
+        if (actor === 'claude' && !includeClaude)
+            return { state: 'manual', reason: 'claude-opt-in' };
         if (actor === 'opencode' && !connection.originVerified)
             return { state: 'manual', reason: 'reconnect' };
         if (reviewerUnavailable || !model)

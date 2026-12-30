@@ -1,6 +1,5 @@
-export function isReviewEnvironmentKey(key) {
-    return /^(?:PATH|LANG|LANGUAGE|LC_\w+|TZ|(?:HTTPS?|ALL|NO)_PROXY|SSL_CERT_FILE|SSL_CERT_DIR)$/i.test(key);
-}
+import { isReviewEnvironmentKey } from "../../contract/review-source.js";
+export { isReviewEnvironmentKey };
 /** Host subprocess merges a scrubbed parent environment. Remove inherited CLI, loader and config overrides too. */
 export function privateReviewSubprocess(host) {
     return {

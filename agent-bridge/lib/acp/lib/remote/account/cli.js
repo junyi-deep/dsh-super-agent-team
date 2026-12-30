@@ -1,3 +1,5 @@
+import { matchesCodexHome } from "./login.js";
+import { isStandardCodexLauncher } from "../../contract/account-usage.js";
 import { readDevinQuota } from "./devin.js";
 import { tmpdir } from 'node:os';
 import { windowsAgentCommand } from "../../runtime/process/windows-npm-launch.js";
@@ -26,9 +28,10 @@ export async function collect(stream, maxBytes) {
         text += line + '\n';
     return text;
 }
-async function codexAccount(stdin, stdout, request) {
+async function codexAccount(stdin, stdout, profile, request) {
     const input = lines(stdout);
     function send(method, id, params) {
+        request?.checkAccess?.();
         stdin.write(JSON.stringify({ method, id, params }) + '\n');
     }
     async function reply(id) {
@@ -48,10 +51,14 @@ async function codexAccount(stdin, stdout, request) {
         }
     }
     send('initialize', 1, { clientInfo: { name: 'dsh_acp_adapter', version: '1' } });
-    if (!(await reply(1)))
+    const initialized = await reply(1);
+    if (!initialized)
         throw new Error('Codex account query handshake failed');
     send('initialized');
     async function fileStore() {
+        const home = record(initialized).codexHome;
+        if (home === undefined ? !isStandardCodexLauncher(profile.command) : !matchesCodexHome(profile.env, home))
+            return false;
         // Keyring credentials can coexist with an abandoned auth.json. Keep only
         // the resolved enum, never raw configuration or diagnostics.
         try {
@@ -85,13 +92,16 @@ async function codexAccount(stdin, stdout, request) {
     }
 }
 /** Use the configured ACP wrapper's official CLI forwarding command, including its bundled Codex. */
-export async function readAccountCli(seam, profile, provider, signal, request) {
+export async function readAccountCli(seam, profile, provider, signal, request, platform = process.platform) {
     const args = {
         codex: ['cli', 'app-server'],
         devin: ['auth', 'status', '--process-model', 'in-process'],
         antigravity: ['usage', '--json'],
     }[provider];
-    const prefix = await windowsAgentCommand(profile.command, profile.env, seam, signal);
+    const pin = provider !== 'antigravity' &&
+        (provider === 'devin' || platform === 'win32' || !isStandardCodexLauncher(profile.command));
+    const prefix = await windowsAgentCommand({ command: profile.command, pin, provider }, profile.env, seam, signal, platform);
+    signal.throwIfAborted();
     const handle = seam.spawn({ argv: [...prefix, ...args], env: profile.env, cwd: tmpdir(), graceMs: 300, signal });
     const done = handle.done.catch(() => null);
     const { stdin, stdout, stderr } = handle;
@@ -126,11 +136,12 @@ export async function readAccountCli(seam, profile, provider, signal, request) {
         }
         stderr?.on('error', () => { }).resume();
         if (provider === 'codex')
-            return await codexAccount(stdin, stdout, request);
+            return await codexAccount(stdin, stdout, profile, request);
         stdin.end();
         const output = await collect(stdout);
         if ((await Promise.race([done, stopped.promise]))?.exitCode !== 0)
             throw new Error('Devin account unavailable');
+        profile = { ...profile, command: prefix[0] };
         if (request?.explicit || request?.automatic)
             return readDevinQuota(seam, profile, output, signal, request);
         if (request)

@@ -6,6 +6,7 @@ import { acpCanonicalHash16, modeIntentBindingKey } from "../../persistence/side
 import { unsentModelSwitchRecord } from "../../domain/session/unsent-model-switch.js";
 import { acpAgentIdFromRoute } from "../../domain/session/agent-config.js";
 import { isAcpSessionModelSwitch, requiresAcpModelSwitchExit } from "../../contract/model-transition.js";
+import { isAutoResumeMessage } from "../../contract/message-source.js";
 import { isAcpAgentManagedModel } from "../../contract/model-selection.js";
 import { managedModelResendSource, readCommittedModelRetry } from "./managed-model-resend.js";
 import { permitsManagedModelScope, managedModelUnavailable } from "./managed-model.js";
@@ -43,8 +44,61 @@ async function blockWithRecovery(sidecar, sessionId, provider, cause, detail, bi
 export function installAcpBackendGuard(ctx, options) {
     ctx.inject(['sessionProjections'], (projectionCtx) => {
         installMemberRouteGuard(projectionCtx, options.sidecar, options.ownsProvider);
-        projectionCtx.on('agent/pre-step', async ({ agent, modelSelection, signal }, next) => {
+        // DSH forks copy the pending inbox. Remove only foreign automatic wakeups
+        // from the child's queue before the driver can claim one ahead of a real
+        // input. Never consume the parent's inbox or drop the fork's own restart.
+        projectionCtx.on('agent/created', ({ agent }) => {
+            if (!agent.session.inheritedEventCount)
+                return;
+            const provider = agent.model.current()?.provider;
+            if (!provider || !options.ownsProvider(provider))
+                return;
+            const own = readSessionFacts(projectionCtx, agent.session).latestOwnResumeId;
+            for (const message of [...agent.inbox.nextTurn, ...agent.inbox.nextStep])
+                if (isAutoResumeMessage(message) && message.id !== own)
+                    agent.inbox.remove(message.id);
+        });
+        // An interrupted claim returns to the queue head before the restart
+        // worker appends its fresh message. Prefer manual input on either queue;
+        // otherwise keep only the latest wakeup before DSH claims the first step.
+        projectionCtx.on('agent/status', ({ agent, status }) => {
+            if (status !== 'running')
+                return;
+            const { nextTurn, nextStep } = agent.inbox;
+            if (!nextTurn.some(isAutoResumeMessage) && !nextStep.some(isAutoResumeMessage))
+                return;
+            const provider = agent.model.current()?.provider;
+            if (!provider || !options.ownsProvider(provider))
+                return;
+            const messages = [...nextStep, ...nextTurn];
+            const keep = messages.some((message) => message.source.kind === 'user')
+                ? undefined
+                : messages.findLast(isAutoResumeMessage);
+            for (const message of messages)
+                if (isAutoResumeMessage(message) && message !== keep)
+                    agent.inbox.remove(message.id);
+        });
+        // DSH does not emit another running transition between queued turns.
+        // An empty stale turn would stop the driver ahead of any new followup.
+        projectionCtx.on('agent/turn-stopping', ({ agent, signal }) => {
+            if (signal.aborted || !agent.inbox.nextTurn.some(isAutoResumeMessage))
+                return;
+            const provider = agent.model.current()?.provider;
+            if (provider && options.ownsProvider(provider))
+                for (const message of agent.inbox.nextTurn)
+                    if (isAutoResumeMessage(message))
+                        agent.inbox.remove(message.id);
+        });
+        projectionCtx.on('agent/pre-step', async ({ agent, modelSelection, signal, messages }, next) => {
             const session = agent.session;
+            // The Host checks for an interruption before enqueueing. If another
+            // queued turn already settled, consume a stale restart wakeup without
+            // making a model call or editing any other input in the inbox.
+            if (messages.length &&
+                messages.every(isAutoResumeMessage) &&
+                options.ownsProvider(modelSelection.provider) &&
+                readSessionFacts(projectionCtx, session).lastTurnSettled)
+                return { kind: 'enter', messages: [] };
             const previous = session.requestHeader()?.config.provider;
             // Compaction prices (and can prune) history for the step's fixed route.
             // An inherited header alone does not establish this session's backend.
@@ -75,7 +129,10 @@ export function installAcpBackendGuard(ctx, options) {
             else if (input?.source.kind === managedModelResendSource &&
                 decision.kind === 'enter' &&
                 decision.messages.some((m) => m.id === input.id)) {
-                const recovered = await readCommittedModelRetry(projectionCtx, agent.session, input.source.failureSeq, signal);
+                const recovered = await readCommittedModelRetry(projectionCtx, agent.session, input.source.failureSeq, signal, {
+                    id: input.id,
+                    stage: 'prepare',
+                });
                 if (recovered?.ticket.committed)
                     claims.set(signal, {
                         turn,
@@ -103,17 +160,13 @@ export function installAcpBackendGuard(ctx, options) {
             if (stableManaged || requiresAcpModelSwitchExit(previous, resolved, options.ownsProvider)) {
                 const presets = projectionCtx.get('agentPresets', false);
                 const preset = presets?.presetForSession(session);
-                const ordinary = preset !== 'acp-adapter';
                 const canSwitchNamed = options.canSwitchNamedModel?.(resolved.provider) === true && session.header.origin !== 'subagent';
                 if (targetProfile === undefined ||
                     options.confirmModelSwitch === undefined ||
                     presets === undefined ||
                     (!stableManaged &&
                         (!isAcpSessionModelSwitch(previous, resolved, preset, canSwitchNamed) ||
-                            presets.composedPreset(payload.agent.ctx) !== preset ||
-                            (!ordinary &&
-                                (presets.serviceFor(payload.agent, 'compaction') !== undefined ||
-                                    payload.agent.ctx.get('compaction', false) !== undefined)))))
+                            presets.composedPreset(payload.agent.ctx) !== preset)))
                     throw transitionError('ACP_MODEL_SWITCH_UNAVAILABLE', 'Keep the previous model or open a separate session with the selected model in this DSH mode.');
                 const lookup = await options.sidecar.readLatestBinding(session.id);
                 if (stableManaged &&
@@ -146,7 +199,7 @@ export function installAcpBackendGuard(ctx, options) {
                 const confirmModelSwitch = options.confirmModelSwitch;
                 const confirm = async () => {
                     try {
-                        const confirmedKey = await confirmModelSwitch(targetProfile, String(session.id), session, lookup.binding, resolved, payload.signal, !stableManaged && ordinary);
+                        const confirmedKey = await confirmModelSwitch(targetProfile, String(session.id), session, lookup.binding, resolved, payload.signal, !stableManaged);
                         payload.signal.throwIfAborted();
                         return confirmedKey ?? modeIntentBindingKey(lookup.binding);
                     }

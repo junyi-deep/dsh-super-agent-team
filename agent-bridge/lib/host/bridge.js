@@ -853,6 +853,16 @@ function mention(id8, title4) {
   return "@[" + label2 + "](dsh-session:" + payload + ")";
 }
 
+// src/host/workspace-directories.ts
+function workspaceDirectories(registry) {
+  return registry.list().map(({ id: id8, title: title4, sessionIds, defaultEnvironmentId }) => ({
+    id: id8,
+    title: title4,
+    sessionIds,
+    path: registry.environments.mainDirectory(defaultEnvironmentId)
+  }));
+}
+
 // src/host/runtime.ts
 import { createUserMessage } from "@deepseek-ai/dsh-llm";
 import { randomUUID } from "node:crypto";
@@ -1095,7 +1105,7 @@ var NativeHost = class {
   async catalog(includePending = true) {
     const { workspaceRegistry: ws, sessionController: ctrl } = this.ctx;
     const { items } = await ctrl.list({}, this.signal);
-    const dirs = ws.list();
+    const dirs = workspaceDirectories(ws);
     const owner2 = new Map(dirs.flatMap((w) => w.sessionIds.map((id8) => [id8, w.id])));
     const bridge = this.bridge();
     const providers = this.ctx.llm.listProviders().map((p) => {
@@ -2270,7 +2280,7 @@ var SessionHistory = class {
   inflight = /* @__PURE__ */ new Map();
   bound = /* @__PURE__ */ new Map();
   workspaces() {
-    return this.ctx.workspaceRegistry.list().filter((w) => !!w.path);
+    return workspaceDirectories(this.ctx.workspaceRegistry);
   }
   async available(kernel, id8) {
     const path = this.ctx.get(
@@ -2559,7 +2569,11 @@ var Threads = class {
     const events = session2.snapshotEvents();
     const turns2 = state2.kind === "healthy" && state2.acpSessionId && typeof journal.registerNativeFork === "function" ? nativeTurns(events, sid3, id8) : [];
     if (input.action === "native") {
-      const feed = kernel && await this.feed.read({ kernel, cwd: session2.header.cwd ?? space.path, id: id8 }).catch(() => void 0);
+      const feed = kernel && await this.feed.read({
+        kernel,
+        cwd: session2.header.cwd ?? this.ctx.workspaceRegistry.environments.mainDirectory(space.defaultEnvironmentId),
+        id: id8
+      }).catch(() => void 0);
       if (!current()) return invalid("\u4F1A\u8BDD\u5DF2\u5173\u95ED");
       return {
         ok: true,
@@ -4178,7 +4192,12 @@ var BridgeService = class extends TypertRemoteService {
     const home = this.ctx.get(
       "dshHomePath"
     );
-    return home ? localClaudeUsage(home("dsh-acp"), sid3, workspace2.id, agent2?.session.header.cwd ?? workspace2.path) : null;
+    return home ? localClaudeUsage(
+      home("dsh-acp"),
+      sid3,
+      workspace2.id,
+      agent2?.session.header.cwd ?? ws.environments.mainDirectory(workspace2.defaultEnvironmentId)
+    ) : null;
   }
   async commandPreview({ sid: sid3, provider: provider2 }) {
     this.owner();
@@ -4191,7 +4210,12 @@ var BridgeService = class extends TypertRemoteService {
     if (agent2?.session.header.origin === "subagent" || active && active !== provider2) return null;
     const scope2 = this.ctx.get("satLocalAgents", false)?.commandScope?.(provider2.slice(4));
     if (!scope2 || this.ctx.get("agentBridgeV1", false)?.describe(provider2)?.engine !== scope2.kernel) return [];
-    return localCommands(provider2, agent2?.session.header.cwd ?? workspace2.path, void 0, scope2);
+    return localCommands(
+      provider2,
+      agent2?.session.header.cwd ?? ws.environments.mainDirectory(workspace2.defaultEnvironmentId),
+      void 0,
+      scope2
+    );
   }
   async hostVersion() {
     this.owner();
@@ -4267,7 +4291,9 @@ async function apply(ctx) {
       if (!workspace2 || !id8 || registry.archivedSessionIds.includes(id8)) return;
       const agent2 = ctx.agents.get(id8);
       if (agent2?.session.header.origin === "subagent") return;
-      return { cwd: agent2?.session.header.cwd ?? workspace2.path };
+      return {
+        cwd: agent2?.session.header.cwd ?? registry.environments.mainDirectory(workspace2.defaultEnvironmentId)
+      };
     },
     async () => {
       const home = ctx.get(

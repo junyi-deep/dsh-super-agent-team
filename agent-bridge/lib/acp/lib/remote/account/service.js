@@ -1,14 +1,26 @@
-import { ACCOUNT_AUTO_REFRESH_MS, accountUsageProvider, accountPreviewExpiresAt, } from "../../contract/account-usage.js";
+import { randomUUID } from 'node:crypto';
+import { ACCOUNT_AUTO_REFRESH_MS, standardAccountEnvironment, supportsAccountPreview, customAccountProtocol, supportsCustomAccountRefresh, accountUsageProvider, accountPreviewExpiresAt, } from "../../contract/account-usage.js";
 import { profileLaunchIdentityHash } from "../../domain/session/launch-fingerprint.js";
-import { loginRevision, standardAccountEnvironment } from "./login.js";
+import { loginRevision } from "./login.js";
 import { acpRouteId } from "../../contract/agent-config.js";
 import { readClaudeAccount } from "./claude.js";
 import { readOpenCodeAccount } from "./opencode.js";
 import { readAccountCli } from "./cli.js";
 import { readAntigravityAccount } from "./antigravity.js";
 import { hasAccountFields } from "./fields.js";
+const SUPERSEDED = Symbol('new manual account check');
 const EMPTY = { checkedAt: null, plan: null, credits: null, windows: [] };
 const UNSUPPORTED = { ...EMPTY, provider: null, status: 'unsupported' };
+function manualCheck(entry, revision, now) {
+    const check = entry.manual;
+    if (!check)
+        return;
+    if (check.revision !== revision || now < check.checkedAt || now >= check.expires) {
+        delete entry.manual;
+        return;
+    }
+    return check.id;
+}
 function preview(entry, revision) {
     const snapshot = entry.snapshot;
     if (!snapshot)
@@ -42,7 +54,11 @@ export class AccountUsageService {
     async read(id, refresh, peek = false, automatic = false, authorize) {
         const profiles = this.profiles();
         const generations = this.generations?.();
-        const key = (agent, profile, versions = generations) => JSON.stringify([versions?.[acpRouteId(agent)], profileLaunchIdentityHash(agent, profile)]);
+        const key = (agent, profile, versions = generations) => JSON.stringify([
+            versions?.[acpRouteId(agent)],
+            profileLaunchIdentityHash(agent, profile),
+            profile.autoRefreshAccount === true,
+        ]);
         for (const [other, entry] of this.entries) {
             const config = profiles.get(other);
             if (!config ||
@@ -61,6 +77,19 @@ export class AccountUsageService {
         if (!this.subprocess.ok || this.subprocess.seam.localExecution !== true)
             return { ...UNSUPPORTED, provider, reason: 'local-only' };
         const empty = { ...EMPTY, status: 'available', provider };
+        const custom = customAccountProtocol(id, profile, this.platform);
+        const manualOnly = custom && !(profile.autoRefreshAccount === true && supportsCustomAccountRefresh(id, profile, this.platform));
+        if (custom) {
+            // A legacy ID, a passive read or a previous manual click cannot authorize a new process.
+            if ((!refresh && !automatic && !peek) || (manualOnly && (!refresh || automatic || peek)))
+                return empty;
+            // The launcher's own account can change without a new profile or login file.
+            // Never join an earlier request or fall back to its snapshot on an explicit click.
+            if (refresh && !automatic && !peek) {
+                this.entries.get(id)?.stop.abort(SUPERSEDED);
+                this.entries.delete(id);
+            }
+        }
         const entry = this.entries.get(id) ?? { key: key(id, profile), stop: new AbortController() };
         const current = () => {
             const active = this.profiles().get(id);
@@ -71,21 +100,26 @@ export class AccountUsageService {
         };
         // A preview never starts, joins or waits for a live account query.
         if (peek) {
-            if (!entry.snapshot)
+            if (!entry.snapshot && !entry.manual)
                 return empty;
             const revision = await loginRevision(provider, profile);
-            return current() ? (preview(entry, revision) ?? empty) : UNSUPPORTED;
+            if (!current())
+                return UNSUPPORTED;
+            const manualCheckId = manualCheck(entry, revision, Date.now());
+            if (manualCheckId)
+                return { ...empty, manualCheckId };
+            return preview(entry, revision) ?? empty;
         }
-        if (automatic && ((provider !== 'devin' && provider !== 'codex') || !standardAccountEnvironment(profile.env)))
+        if (automatic && (!supportsAccountPreview(provider) || !standardAccountEnvironment(profile.env, this.platform)))
             return empty;
         if (entry.pending) {
             const pending = entry.pending;
             // A manual read can show an uncacheable plan; a background caller may
             // only see the verified snapshot that survives it, never its raw result.
-            if (automatic && !pending.request.automatic) {
+            if (!pending.request.automatic && (automatic || (refresh && authorize && !pending.request.explicit))) {
                 await pending.promise;
                 authorize?.();
-                return current() ? this.read(id, false, false, true, authorize) : UNSUPPORTED;
+                return current() ? this.read(id, !automatic && refresh, false, automatic, authorize) : UNSUPPORTED;
             }
             if (!pending.request.automatic)
                 pending.request.explicit ||= refresh;
@@ -100,10 +134,17 @@ export class AccountUsageService {
                 return this.read(id, true, false, false, authorize);
             return value;
         }
-        if (!refresh && provider !== 'devin' && provider !== 'codex')
+        if (!refresh && !supportsAccountPreview(provider))
             return empty;
         this.entries.set(id, entry);
-        const request = { explicit: refresh, automatic };
+        const host = this.subprocess.seam;
+        const checked = () => {
+            if (!current())
+                throw new Error('Account launcher changed');
+            authorize?.();
+            return host;
+        };
+        const request = { explicit: refresh, automatic, checkAccess: checked };
         const run = async () => {
             const revision = await loginRevision(provider, profile);
             if (!current())
@@ -118,10 +159,15 @@ export class AccountUsageService {
             if (automatic) {
                 if (!revision)
                     return empty;
-                if (entry.failure || (previous && now - (previous.checkedAt ?? 0) < ACCOUNT_AUTO_REFRESH_MS)) {
+                // A sibling composer must not evict a manual check or inherit its values.
+                if (manualCheck(entry, revision, now) ||
+                    entry.failure ||
+                    (previous && now - (previous.checkedAt ?? 0) < ACCOUNT_AUTO_REFRESH_MS)) {
                     request.passive = true;
                     return previous ?? empty;
                 }
+            }
+            if (automatic || request.explicit) {
                 request.confirmLogin = async () => {
                     const latest = await loginRevision(provider, profile);
                     if (!current() || latest !== revision)
@@ -135,16 +181,23 @@ export class AccountUsageService {
             }
             authorize?.();
             request.checkFileStore = revision !== undefined;
-            const value = await this.query(profile, provider, entry.stop.signal, request);
+            const value = await this.query(profile, provider, entry.stop.signal, request, {
+                ...host,
+                spawn: (spec) => checked().spawn(spec),
+                ...(host.spawnTerminal && { spawnTerminal: (spec) => checked().spawnTerminal(spec) }),
+            });
             const latest = await loginRevision(provider, profile);
             if (!current())
                 return UNSUPPORTED;
+            delete entry.manual;
             if (revision !== latest) {
                 delete entry.snapshot;
                 delete entry.failure;
                 return automatic ? empty : { ...EMPTY, provider, status: 'unavailable', checkedAt: Date.now() };
             }
             authorize?.();
+            if (manualOnly)
+                return value;
             if (latest &&
                 request.fileBacked &&
                 hasAccountFields(value) &&
@@ -175,15 +228,25 @@ export class AccountUsageService {
             delete entry.snapshot;
             // Explicit requests can display the current CLI's diagnostics or plan
             // alone. Automatic reads require proven ownership of usable data.
-            return automatic ? empty : value;
+            if (automatic)
+                return empty;
+            if (request.explicit && supportsAccountPreview(provider) && hasAccountFields(value) && value.checkedAt !== null) {
+                const id = randomUUID();
+                entry.manual = { id, revision: latest, checkedAt: value.checkedAt, expires: accountPreviewExpiresAt(value) };
+                return { ...value, manualCheckId: id };
+            }
+            return value;
         };
         const operation = run().finally(() => {
             this.inFlight.delete(operation);
             delete entry.pending;
+            if (manualOnly && this.entries.get(id) === entry)
+                this.entries.delete(id);
         });
         this.inFlight.add(operation);
         entry.pending = { promise: operation, request };
-        return await operation;
+        const result = await operation;
+        return entry.stop.signal.reason === SUPERSEDED ? { ...empty, status: 'unavailable' } : result;
     }
     async close() {
         this.closed = true;
@@ -193,25 +256,22 @@ export class AccountUsageService {
             entry.stop.abort();
         await Promise.allSettled(this.inFlight);
     }
-    async query(profile, provider, lifetime, request) {
-        if (!this.subprocess.ok)
-            return UNSUPPORTED;
+    async query(profile, provider, lifetime, request, seam) {
         const signal = AbortSignal.any([
             lifetime,
             AbortSignal.timeout(provider === 'antigravity' || provider === 'opencode' ? 25_000 : 10_000),
         ]);
         try {
-            const seam = this.subprocess.seam;
             const query = async () => {
                 switch (provider) {
                     case 'antigravity':
                         return readAntigravityAccount(seam, profile, signal, this.platform);
                     case 'claude':
-                        return readClaudeAccount(seam, profile, signal, this.platform);
+                        return readClaudeAccount(seam, profile, signal, this.platform, request.checkAccess);
                     case 'opencode':
                         return readOpenCodeAccount(seam, profile, signal, this.platform);
                     default:
-                        return readAccountCli(seam, profile, provider, signal, request);
+                        return readAccountCli(seam, profile, provider, signal, request, this.platform);
                 }
             };
             const fields = await query();

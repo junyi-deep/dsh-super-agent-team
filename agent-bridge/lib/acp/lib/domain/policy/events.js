@@ -18,10 +18,15 @@
  * @module @zaimokuza/dsh-acp-adapter/domain/policy/events
  */
 import { readReviewOperationDetail, safeReviewExplanation, } from "../../contract/review-operation-detail.js";
+import { reviewSources } from "../../contract/review-source.js";
 import { createHash } from 'node:crypto';
-import { createSensitiveFieldMatcher, redactSecretText as redactCommonSecretText } from "../observability/redaction.js";
+import { createSensitiveFieldMatcher, isPublicTokenArgument, redactSecretText as redactCommonSecretText, } from "../observability/redaction.js";
 /** 审批审计 entry 在 sidecar 里的 `kind`（src/persistence/sidecar.ts entry 联合的判别值之一）。 */
 export const ACP_PERMISSION_AUDIT_KIND = 'permission';
+export const reviewDecisionVias = reviewSources.map((source) => `${source}-ai`);
+export function isReviewDecision(via) {
+    return reviewDecisionVias.some((value) => value === via);
+}
 const RAW_INPUT_SUMMARY_VERSION = 5;
 /** rawInput 审计摘要的截断上限（单行可读性；与审批 reason 摘要同口径）。 */
 const RAW_INPUT_AUDIT_SUMMARY_MAX_CHARS = 300;
@@ -32,7 +37,9 @@ const ACP_PERMISSION_AUDIT_FIELD_MAX_CHARS = 512;
 const REDACT_DEPTH_MAX = 6;
 const REDACT_ARRAY_MAX = 32;
 const REDACT_STRING_MAX = 200;
-const SHELL_SECRET_VALUE = `(?:"[^"]*"|'[^']*'|[^\\s'"]+)`;
+// The common redactor already delimited the shell word. Keep subsequent
+// commands in the approval evidence when normalizing options for audit.
+const SHELL_SECRET_VALUE = String.raw `(?:<redacted>(?=&&|[;|])|"[^"]*"|'[^']*'|[^\s'"]+)`;
 const SECRET_JSON_PROPERTY_PATTERN = new RegExp(`((?:["']?)(?:token|secret|password|passwd|api[-_]?key|authorization|credential|private[-_]?key)(?:["']?)\\s*[:=]\\s*)(?:"[^"]*"|'[^']*'|[^,\\s}\\]]+(?=\\s*[,}\\]]))`, 'gi');
 const SECRET_ENV_ASSIGNMENT_PATTERN = new RegExp(`(\\b(?:[A-Za-z][A-Za-z0-9_-]*(?:token|secret|password|passwd|api[-_]?key|authorization|credential|private[-_]?key)[A-Za-z0-9_-]*|token|secret|password|passwd|api[-_]?key|authorization|credential|private[-_]?key)\\b)\\s*=\\s*${SHELL_SECRET_VALUE}`, 'gi');
 const SECRET_OPTION_PATTERN = new RegExp(`(--?[A-Za-z0-9_-]*(?:token|secret|password|passwd|api[-_]?key|authorization|credential|private[-_]?key)[A-Za-z0-9_-]*)(?:\\s*=\\s*|\\s+)${SHELL_SECRET_VALUE}`, 'gi');
@@ -52,8 +59,11 @@ export function redactSecretText(value) {
         const quote = first === '"' || first === "'" ? first : '';
         return `${prefix}${quote}<redacted>${quote}`;
     })
-        .replace(SECRET_ENV_ASSIGNMENT_PATTERN, '$1=<redacted>')
-        .replace(SECRET_OPTION_PATTERN, '$1=<redacted>');
+        .replace(SECRET_ENV_ASSIGNMENT_PATTERN, maskAuditArgument)
+        .replace(SECRET_OPTION_PATTERN, maskAuditArgument);
+}
+function maskAuditArgument(match, key) {
+    return isPublicTokenArgument(match) ? match : `${key}=<redacted>`;
 }
 function isPlainObjectValue(value) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);

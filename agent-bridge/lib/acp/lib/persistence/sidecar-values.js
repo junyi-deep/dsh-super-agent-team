@@ -7,8 +7,11 @@ export { isPlainObject, stableStringify } from "../contract/json-values.js";
  * 白名单字符且排除 `.`/`..`，违例抛 TypeError。
  */
 const SAFE_SESSION_ID = /^[A-Za-z0-9._-]+$/;
+export function isSafeSessionId(id) {
+    return typeof id === 'string' && SAFE_SESSION_ID.test(id) && id !== '.' && id !== '..';
+}
 export function assertSafeSessionId(sessionId) {
-    if (!SAFE_SESSION_ID.test(sessionId) || sessionId === '.' || sessionId === '..') {
+    if (!isSafeSessionId(sessionId)) {
         throw new TypeError(`dsh-acp sidecar: session id is not safe for storage: ${JSON.stringify(sessionId)}`);
     }
 }

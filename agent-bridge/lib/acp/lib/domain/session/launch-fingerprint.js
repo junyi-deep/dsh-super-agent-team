@@ -23,6 +23,7 @@ import { createHash } from 'node:crypto';
 import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { effectiveRuntimeOf } from "./agent-config.js";
+import { accountUsageProvider } from "../../contract/account-usage.js";
 import { windowsPathForComparison } from "../../contract/windows-path.js";
 import { isLocalDevinReviewProfile } from "../../contract/devin-review.js";
 import { executableOverrideEnvFor } from "../../agents/compatibility.js";
@@ -53,6 +54,10 @@ export function profileLaunchIdentityHash(profileId, config, env = process.env, 
  */
 export async function acpLaunchEnvironment(input) {
     return { ...input.config.env };
+}
+export function profileLauncher(id, config) {
+    const provider = process.platform === 'win32' ? accountUsageProvider(id, config, 'win32', process.env, 'launch') : undefined;
+    return { command: config.command, pin: !!provider && provider !== 'opencode', provider };
 }
 // Persisted identity format: preserve the retired slot and original ordering so
 // existing bindings retain their hash. This grants no access or launch override.

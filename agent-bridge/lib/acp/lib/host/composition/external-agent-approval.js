@@ -1,4 +1,5 @@
 import { agentEvents } from '@deepseek-ai/dsh-agent';
+import { randomUUID } from 'node:crypto';
 import { createTeamToolContext } from "../teams/tool-context.js";
 import { NO_EXTERNAL_POLICY, } from "../../domain/policy/permissions.js";
 /**
@@ -68,15 +69,20 @@ export function externalAgentApproval(ctx, getAgent, pending) {
                     const result = await native.request({ agent, ...operation });
                     return signal?.aborted || getAgent() !== agent ? 'cancelled' : result;
                 }
+                // Only this external wait bypasses ApprovalService's pause notifications.
+                // Concurrent waits each own one id, including cancellation and failure.
+                const events = agentEvents(ctx, agent);
+                const id = `acp-${randomUUID()}`;
                 const { promise: cancelled, resolve: cancel } = Promise.withResolvers();
                 const onAbort = () => cancel('cancelled');
                 signal?.addEventListener('abort', onAbort, { once: true });
                 try {
+                    events.emit('agent/paused', { id });
                     const answer = Promise.resolve()
                         .then(() => {
                         if (signal?.aborted || getAgent() !== agent)
                             return 'cancelled';
-                        return agentEvents(ctx, agent).waterfall('approval/request', operation, async () => 'unavailable');
+                        return events.waterfall('approval/request', operation, async () => 'unavailable');
                     })
                         .catch(() => 'unavailable');
                     const result = await Promise.race([answer, cancelled]);
@@ -86,6 +92,7 @@ export function externalAgentApproval(ctx, getAgent, pending) {
                 }
                 finally {
                     signal?.removeEventListener('abort', onAbort);
+                    events.emit('agent/resumed', { id, ...(signal?.aborted && { cancelled: true }) });
                 }
             }
             finally {

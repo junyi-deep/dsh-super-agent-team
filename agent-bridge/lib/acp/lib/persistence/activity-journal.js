@@ -94,6 +94,18 @@ export class ActivityJournal {
     clearSubscribers() {
         this.activitySubscribers.clear();
     }
+    forgetDeleted(sessions) {
+        for (const [sessionId, listeners] of this.activitySubscribers) {
+            if (sessions.has(sessionId))
+                listeners.clear();
+            for (const entry of listeners) {
+                if (entry.filter.ownerDshSessionId && sessions.has(entry.filter.ownerDshSessionId))
+                    listeners.delete(entry);
+            }
+            if (!listeners.size)
+                this.activitySubscribers.delete(sessionId);
+        }
+    }
     async upsertActivity(record) {
         return (await this.writeActivity(record)).activity;
     }
@@ -381,19 +393,40 @@ export class ActivityJournal {
             .all(EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR);
         return rows.flatMap((row) => (typeof row.dsh_session_id === 'string' ? [row.dsh_session_id] : []));
     }
-    async listProjectedSubagentActivities() {
+    async listProjectedSubagentActivities(unpublishedOnly = false) {
         const db = this.openIfExists();
         if (db === undefined)
             return [];
+        // Select heads from the partial projection index before loading any detail frame.
         const rows = db
-            .prepare(`SELECT * FROM (
-        SELECT activity_journal.*, ROW_NUMBER() OVER (
-          PARTITION BY dsh_session_id, activity_id ORDER BY revision_seq DESC
-        ) AS latest_row
-        FROM activity_journal WHERE prompt_anchor_message_id = ?
-      ) WHERE latest_row = 1 ORDER BY dsh_session_id ASC, activity_seq ASC`)
+            .prepare(`SELECT a.* FROM (
+          SELECT dsh_session_id, MAX(revision_seq) AS revision_seq FROM activity_journal
+          WHERE prompt_anchor_message_id = ?
+          GROUP BY dsh_session_id, activity_id
+        ) heads JOIN activity_journal a USING(dsh_session_id, revision_seq)
+        ${unpublishedOnly ? "WHERE a.status IN ('running', 'failed')" : ''}
+        ORDER BY a.dsh_session_id, a.activity_seq`)
             .all(EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR);
         return rows.map((row) => rowToActivity(row)).filter((row) => row !== undefined);
+    }
+    /** Inside the caller's write transaction, remove only the exact unpublished
+     * projection. Another connection may have finished or replaced it during stat. */
+    discardUnpublishedProjection(db, row) {
+        const id = row.dshSessionId;
+        const revisions = db
+            .prepare('SELECT * FROM activity_journal WHERE dsh_session_id = ? AND activity_id = ? ORDER BY revision_seq DESC')
+            .all(id, EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR);
+        if (!row.rawDetail || revisions[0]?.revision_seq !== row.revisionSeq)
+            return;
+        for (const revision of revisions) {
+            if (revision.prompt_anchor_message_id !== EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR ||
+                revision.owner_dsh_session_id !== id ||
+                revision.kind !== 'delegated' ||
+                (revision.status !== 'running' && revision.status !== 'failed') ||
+                rowToActivity(revision)?.rawDetail !== row.rawDetail)
+                return;
+        }
+        db.prepare('DELETE FROM activity_journal WHERE dsh_session_id = ? AND activity_id = ?').run(id, EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR);
     }
     subscribeActivity(sessionId, filter, subscriber) {
         assertSafeSessionId(sessionId);
@@ -413,7 +446,7 @@ export class ActivityJournal {
                 return;
             disposed = true;
             listeners?.delete(entry);
-            if (listeners?.size === 0)
+            if (listeners?.size === 0 && this.activitySubscribers.get(sessionId) === listeners)
                 this.activitySubscribers.delete(sessionId);
         };
     }

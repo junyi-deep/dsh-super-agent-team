@@ -15,16 +15,34 @@ export class RemoteTeams {
         this.access = access;
         this.agentSessionControlFor = agentSessionControlFor;
     }
-    async teamMembers(lead) {
+    memberRows(lead) {
         if (typeof lead !== 'string' || lead.length === 0 || lead.length > 256)
             throw badRequest('Invalid lead session id');
         if (this.resolved.teamManagement === undefined)
             throw badRequest('ACP Teams is unavailable');
-        return (await this.resolved.teamManagement.members(lead, (id) => this.access.callerCanReadSession(id)))
-            .filter((member) => member.resourcePath[0] === lead &&
-            member.resourcePath.at(-1) === member.sessionId &&
-            member.resourcePath.every((id) => this.access.callerCanReadSession(id)))
+        return this.resolved.teamManagement.members(lead, (id) => this.access.callerCanReadSession(id));
+    }
+    pathAllowed(lead, sessionId, path) {
+        return path[0] === lead && path.at(-1) === sessionId && path.every((id) => this.access.callerCanReadSession(id));
+    }
+    async teamMembers(lead) {
+        return (await this.memberRows(lead))
+            .filter((member) => this.pathAllowed(lead, member.sessionId, member.resourcePath))
             .map(({ resourcePath: _resourcePath, ...member }) => member);
+    }
+    // Keep the creation path private and recheck it across asynchronous ownership,
+    // catalog and storage reads. The Gateway only knows the two endpoints.
+    async memberAccess(lead, sessionId) {
+        const member = (await this.memberRows(lead)).find((row) => row.sessionId === sessionId);
+        if (!member)
+            throw acpRemoteFailure('user-rejected', 'ACP member access is not authorized');
+        const authorize = () => {
+            if (!this.pathAllowed(lead, sessionId, member.resourcePath))
+                throw acpRemoteFailure('user-rejected', 'ACP member access is not authorized');
+        };
+        authorize();
+        await this.access.requireOwnedSessionAccess(sessionId);
+        return { member, authorize };
     }
     async teamInteraction(lead) {
         validateSessionId(lead);
@@ -54,20 +72,17 @@ export class RemoteTeams {
             child.path.every((entry) => this.access.callerCanReadSession(entry.sessionId)));
     }
     async teamMemberModels(lead, sessionId) {
-        const members = await this.teamMembers(lead);
-        if (!members.some((member) => member.sessionId === sessionId))
-            throw acpRemoteFailure('user-rejected', 'ACP member access is not authorized');
-        await this.access.requireOwnedSessionAccess(sessionId);
+        const { authorize } = await this.memberAccess(lead, sessionId);
+        authorize();
         const management = this.resolved.teamManagement;
         if (!management?.models)
             throw badRequest('Member models are unavailable');
-        return await preserveAcpFailure(() => management.models(lead, sessionId));
+        const view = await preserveAcpFailure(() => management.models(lead, sessionId));
+        authorize();
+        return view;
     }
     async setTeamMemberModel(lead, sessionId, model) {
-        const members = await this.teamMembers(lead);
-        if (!members.some((member) => member.sessionId === sessionId))
-            throw acpRemoteFailure('user-rejected', 'ACP member access is not authorized');
-        await this.access.requireOwnedSessionAccess(sessionId);
+        const { authorize: checkPath } = await this.memberAccess(lead, sessionId);
         if (typeof model !== 'string' || !isAcpModelRouteWithinBounds(model))
             throw badRequest('Invalid member model');
         const management = this.resolved.teamManagement;
@@ -75,26 +90,31 @@ export class RemoteTeams {
             throw badRequest('Member models are unavailable');
         const principal = principalOf(this.ctx.invocation);
         const authorize = () => {
+            checkPath();
             if (!this.access.sessionActionAllowed(lead, principal, 'dshAcp/setTeamMemberModel') ||
                 !this.access.sessionActionAllowed(sessionId, principal, 'dshAcp/setTeamMemberModel') ||
                 !this.access.sessionActionAllowed(sessionId, principal, 'subagents/selectModelByUser'))
                 throw acpRemoteFailure('user-rejected', 'Selecting a member model requires access to the member and its native model action.');
         };
         authorize();
-        return await preserveAcpFailure(() => management.selectModel(lead, sessionId, model, authorize));
+        const view = await preserveAcpFailure(() => management.selectModel(lead, sessionId, model, authorize));
+        authorize();
+        return view;
     }
     async setTeamMemberMode(lead, sessionId, modeId) {
-        const members = await this.teamMembers(lead);
-        const member = members.find((member) => member.sessionId === sessionId);
-        if (member?.profileId === null || member === undefined || member.status !== 'inactive')
+        const { member, authorize } = await this.memberAccess(lead, sessionId);
+        authorize();
+        if (member.profileId === null || member.status !== 'inactive')
             throw badRequest('The ACP member must be inactive');
         if (typeof modeId !== 'string' || !modeId || modeId.length > ACP_CONFIG_IDENTIFIER_MAX)
             throw badRequest('Invalid member mode');
-        await this.access.requireOwnedSessionAccess(sessionId);
         const adapter = await this.agentSessionControlFor(sessionId);
+        authorize();
         if (!adapter.setTeamMemberMode)
             throw badRequest('Member modes are unavailable');
-        return await preserveAcpFailure(() => adapter.setTeamMemberMode(sessionId, modeId));
+        const view = await preserveAcpFailure(() => adapter.setTeamMemberMode(sessionId, modeId, authorize));
+        authorize();
+        return view;
     }
 }
 //# sourceMappingURL=teams.js.map

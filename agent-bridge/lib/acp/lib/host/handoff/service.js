@@ -50,14 +50,15 @@ var __disposeResources = (this && this.__disposeResources) || (function (Suppres
     var e = new Error(message);
     return e.name = "SuppressedError", e.error = error, e.suppressed = suppressed, e;
 });
+import { observedLength, readObservedEvents } from "../composition/observation-events.js";
 import { randomUUID } from 'node:crypto';
-import { hasLocalToolHost, transferHostError } from "./execution-host.js";
+import { hasLocalToolHost, observeColdSources, transferHostError } from "./execution-host.js";
 import { Service } from '@deepseek-ai/cordis';
 import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm';
 import { SessionId } from '@deepseek-ai/dsh-session';
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol';
 import { deliveryPrompt, sameTransferLocation } from "../../contract/handoff.js";
-import { mainAgent, handoffInboxReady, HandoffWorktreeChanged, UnlistedHandoffModel, checkHandoffModel, changedSession, createHandoffDestination, handoffWorkspaces, observeHandoffSession, observedWorkingDirectory, handoffSessions, transferLocation, } from "./destination.js";
+import { mainAgent, handoffInboxReady, HandoffWorktreeChanged, UnlistedHandoffModel, checkHandoffModel, changedSession, createHandoffDestination, currentHandoffAgent, handoffWorkspaces, observeHandoffSession, observedWorkingDirectory, handoffSessions, transferLocation, transferPlacement, executionLocation, handoffPlacement, matchesTransferSource, observedEnvironment, } from "./destination.js";
 import { handoffInputBudget, handoffReceipt, ownsHandoffMessage, summaryPrompt } from "./messages.js";
 function view(record) {
     const { provider, model, reasoningEffort } = record.target;
@@ -69,7 +70,7 @@ function view(record) {
         destinationSessionId: record.destinationUnavailable ? null : record.destinationSessionId,
         target: { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) },
         document: record.document,
-        allowHistory: record.allowHistory,
+        allowHistory: record.phase !== 'draft' && record.allowHistory,
         instruction: record.instruction,
     };
 }
@@ -97,65 +98,85 @@ export class AcpHandoffs extends Service {
         this.historyEnabled = historyEnabled;
         // A picker in another window can change the route after the user clicks Send.
         // Recheck the selection that the host actually captured for the step.
-        ctx.on('agent/pre-step', async ({ agent, modelSelection }, next) => {
-            const decision = await next();
-            if (decision.kind !== 'enter' || !decision.messages.some((m) => m.source.kind === 'acp-handoff'))
-                return decision;
-            const messages = decision.messages.flatMap((m) => {
-                if (m.source.kind !== 'acp-handoff')
+        ctx.on('agent/pre-step', async ({ agent, modelSelection, signal }, next) => {
+            const env_1 = { stack: [], error: void 0, hasError: false };
+            try {
+                const decision = await next();
+                if (decision.kind !== 'enter' || !decision.messages.some((m) => m.source.kind === 'acp-handoff'))
+                    return decision;
+                const sources = decision.messages.flatMap(({ source }) => {
+                    if (source.kind !== 'acp-handoff' || source.part !== 'delivery')
+                        return [];
+                    const record = this.store.readHandoff(agent.id, source.operationId);
+                    return record?.phase === 'queued' && record.destinationSessionId === agent.id ? [record.sourceSessionId] : [];
+                });
+                const hosts = __addDisposableResource(env_1, await observeColdSources(ctx, sources, signal), false);
+                const messages = decision.messages.flatMap((m) => {
+                    if (m.source.kind !== 'acp-handoff')
+                        return [m];
+                    const record = this.store.readHandoff(agent.id, m.source.operationId);
+                    if (!record || record.automatic || this.closed || !this.sameProfiles(record))
+                        return [];
+                    if (m.source.launchScope &&
+                        !sameTransferLocation(transferLocation(ctx, agent.session, 'execution'), m.source.launchScope))
+                        return [];
+                    const matches = m.source.part === 'summary'
+                        ? record.phase === 'summarizing' &&
+                            record.sourceSessionId === agent.id &&
+                            record.sourceProvider === modelSelection.provider &&
+                            record.sourceModel === modelSelection.model
+                        : record.phase === 'queued' &&
+                            record.destinationSessionId === agent.id &&
+                            record.target.provider === modelSelection.provider &&
+                            record.target.model === modelSelection.model;
+                    if (!matches)
+                        return [];
+                    if (m.source.part === 'delivery') {
+                        if (!matchesTransferSource(ctx, record.sourceSessionId, handoffPlacement(record), record.sourceExecutionCwd ?? record.sourceCwd))
+                            return [];
+                        hosts.check(record.sourceSessionId, agent.session);
+                    }
+                    // Settings may have changed since delivery was queued. Leave the committed transcript intact.
+                    if (m.source.part === 'delivery' && record.allowHistory && !this.historyEnabled())
+                        return [{ ...m, content: [{ type: 'text', text: deliveryPrompt({ ...record, allowHistory: false }) }] }];
                     return [m];
-                const record = this.store.readHandoff(agent.id, m.source.operationId);
-                if (!record || record.automatic || this.closed || !this.sameProfiles(record))
-                    return [];
-                if (m.source.launchScope &&
-                    !sameTransferLocation(transferLocation(ctx, agent.session, 'execution'), m.source.launchScope))
-                    return [];
-                const matches = m.source.part === 'summary'
-                    ? record.phase === 'summarizing' &&
-                        record.sourceSessionId === agent.id &&
-                        record.sourceProvider === modelSelection.provider &&
-                        record.sourceModel === modelSelection.model
-                    : record.phase === 'queued' &&
-                        record.destinationSessionId === agent.id &&
-                        record.target.provider === modelSelection.provider &&
-                        record.target.model === modelSelection.model;
-                if (!matches)
-                    return [];
-                if (m.source.part === 'delivery' && !hasLocalToolHost(ctx, agent.session))
-                    throw transferHostError(ctx);
-                // Settings may have changed since delivery was queued. Leave the committed transcript intact.
-                if (m.source.part === 'delivery' && record.allowHistory && !this.historyEnabled())
-                    return [{ ...m, content: [{ type: 'text', text: deliveryPrompt({ ...record, allowHistory: false }) }] }];
-                return [m];
-            });
-            return messages.length ? { ...decision, messages } : { kind: 'reject' };
+                });
+                return messages.length ? { ...decision, messages } : { kind: 'reject' };
+            }
+            catch (e_1) {
+                env_1.error = e_1;
+                env_1.hasError = true;
+            }
+            finally {
+                __disposeResources(env_1);
+            }
         }, { prepend: true });
     }
     sameProfiles(record) {
         return (this.profileIdentity(record.sourceProvider) === record.sourceIdentity &&
             this.profileIdentity(record.target.provider) === record.targetIdentity);
     }
-    sourceLocation(id, headerCwd) {
-        const registry = handoffWorkspaces(this.ctx);
-        if (!registry || registry.archivedSessionIds.includes(SessionId(id)))
-            return undefined;
-        const workspace = registry.list().find((row) => row.sessionIds.includes(SessionId(id)));
+    sourceLocation(id, observedCwd, observedEnvironmentId) {
         const session = handoffSessions(this.ctx).get(SessionId(id));
-        const execution = (session && this.ctx.get('workingDirectory')?.get(session)) ?? headerCwd;
+        const execution = (session && this.ctx.get('workingDirectory', false)?.get(session)) ?? observedCwd;
         if (!execution)
             return undefined;
-        const cwd = workspace?.path ?? execution;
+        const placement = transferPlacement(this.ctx, SessionId(id), execution, observedEnvironmentId);
+        if (!placement)
+            return undefined;
         return {
-            workspaceId: workspace?.id ?? null,
-            sourceCwd: cwd,
-            ...(cwd !== execution && { sourceExecutionCwd: execution }),
+            workspaceId: placement.workspaceId,
+            sourceCwd: placement.cwd,
+            ...(placement.environmentKey && { environmentKey: placement.environmentKey }),
+            ...(placement.cwd !== execution && { sourceExecutionCwd: execution }),
         };
     }
-    sourceStillLocated(record, headerCwd) {
-        const current = this.sourceLocation(record.sourceSessionId, headerCwd);
+    sourceStillLocated(record, cwd, environmentId) {
+        const current = this.sourceLocation(record.sourceSessionId, cwd, environmentId);
         return (current?.workspaceId === record.workspaceId &&
-            current?.sourceCwd === record.sourceCwd &&
-            current?.sourceExecutionCwd === record.sourceExecutionCwd);
+            current.sourceCwd === record.sourceCwd &&
+            current.environmentKey === record.environmentKey &&
+            current.sourceExecutionCwd === record.sourceExecutionCwd);
     }
     async close() {
         this.closed = true;
@@ -213,7 +234,8 @@ export class AcpHandoffs extends Service {
             if (command.kind === 'save' || command.kind === 'send') {
                 if (current.phase !== 'draft')
                     return current;
-                const allowHistory = this.historyEnabled() && command.allowHistory;
+                // Consent belongs to this delivery, never to a draft restored in another window.
+                const allowHistory = command.kind === 'send' && this.historyEnabled() && command.allowHistory;
                 if (current.revision !== command.revision) {
                     if (command.kind === 'save' &&
                         current.document === command.document &&
@@ -263,20 +285,23 @@ export class AcpHandoffs extends Service {
         const agent = await mainAgent(this.ctx, sessionId);
         const initialProvider = agent.session.requestHeader()?.config.provider;
         const sourceIdentity = initialProvider === undefined ? null : this.profileIdentity(initialProvider);
-        if (agent.status !== 'idle')
+        const initialScope = transferLocation(this.ctx, agent.session, 'execution');
+        if (agent.status !== 'idle' || !initialScope)
             throw changedSession();
         let inputBudget;
         const target = await checkHandoffModel(this.ctx, command.target, (window) => {
             inputBudget = handoffInputBudget(window);
         });
         return agent.runMaintenance(async (signal) => {
-            const env_1 = { stack: [], error: void 0, hasError: false };
+            const env_2 = { stack: [], error: void 0, hasError: false };
             try {
-                const observed = __addDisposableResource(env_1, await observeHandoffSession(this.ctx, agent.id, signal), false);
+                const observed = __addDisposableResource(env_2, await observeHandoffSession(this.ctx, agent.id, signal), false);
+                const events = await readObservedEvents(observed);
                 const source = agent.session.requestHeader()?.config;
                 const active = agent.model.current() ?? source;
-                const through = observed.events.findLast((e) => e.type === 'turn/end' && e.data.reason.kind === 'completed')?.seq;
-                if (!handoffInboxReady(agent, true) ||
+                const through = events.findLast((e) => e.type === 'turn/end' && e.data.reason.kind === 'completed')?.seq;
+                if (!currentHandoffAgent(this.ctx, agent, observed) ||
+                    !handoffInboxReady(agent, true) ||
                     !source ||
                     !active ||
                     through === undefined ||
@@ -290,9 +315,9 @@ export class AcpHandoffs extends Service {
                     throw changedSession();
                 signal.throwIfAborted();
                 authorize(sessionId);
-                const location = this.sourceLocation(sessionId, agent.session.header.cwd);
+                const location = this.sourceLocation(sessionId, observedWorkingDirectory(observed.header, events), observedEnvironment(events));
                 const launchScope = transferLocation(this.ctx, agent.session, 'execution');
-                if (!location || !launchScope)
+                if (!location || !sameTransferLocation(launchScope, initialScope))
                     throw changedSession();
                 const record = this.store.writeHandoff({
                     id: command.id,
@@ -302,7 +327,12 @@ export class AcpHandoffs extends Service {
                     sourceIdentity,
                     targetIdentity,
                     ...location,
-                    ...(location.sourceExecutionCwd && { destinationWorktree: location.sourceExecutionCwd }),
+                    // Changing the environment's first directory never moves an existing
+                    // session. Only carry over an actual working-directory override.
+                    ...(location.sourceExecutionCwd &&
+                        location.sourceExecutionCwd !== agent.session.header.cwd && {
+                        destinationWorktree: location.sourceExecutionCwd,
+                    }),
                     destinationSessionId: null,
                     requestedDestinationId: 'session-' + randomUUID(),
                     throughSeq: through,
@@ -311,7 +341,7 @@ export class AcpHandoffs extends Service {
                     document: '',
                     instruction: '',
                     locale: command.locale,
-                    allowHistory: this.historyEnabled(),
+                    allowHistory: false,
                     revision: 0,
                 });
                 agent.followup(createUserMessage({
@@ -321,7 +351,7 @@ export class AcpHandoffs extends Service {
                         operationId: record.id,
                         automatic: true,
                         launchIdentity: record.sourceIdentity,
-                        launchScope,
+                        launchScope: initialScope,
                         ...(principal && { principal }),
                     },
                     content: [{ type: 'text', text: summaryPrompt(record.locale, inputBudget) }],
@@ -329,12 +359,12 @@ export class AcpHandoffs extends Service {
                 await handoffSessions(this.ctx).flush(agent.session);
                 return record;
             }
-            catch (e_1) {
-                env_1.error = e_1;
-                env_1.hasError = true;
+            catch (e_2) {
+                env_2.error = e_2;
+                env_2.hasError = true;
             }
             finally {
-                __disposeResources(env_1);
+                __disposeResources(env_2);
             }
         });
     }
@@ -342,7 +372,7 @@ export class AcpHandoffs extends Service {
         return this.store.writeHandoff({ ...record, phase: 'interrupted', allowHistory: false });
     }
     async refresh(record, authorize) {
-        const env_2 = { stack: [], error: void 0, hasError: false };
+        const env_3 = { stack: [], error: void 0, hasError: false };
         try {
             if (record.automatic && (record.phase === 'summarizing' || record.phase === 'draft'))
                 return this.interruptLegacyHandoff(record);
@@ -366,11 +396,20 @@ export class AcpHandoffs extends Service {
             const query = this.ctx.get('sessionQuery', false);
             if (!query)
                 throw changedSession();
-            const observed = __addDisposableResource(env_2, await query.observeSession(SessionId(id), { projectionMode: 'none' }), false);
-            const receipt = handoffReceipt(observed.events.slice(source ? record.throughSeq + 1 : 0), record.id, part);
+            const observed = __addDisposableResource(env_3, await query.observeSession(SessionId(id), { projectionMode: 'none' }), false);
+            if (observed.header.id !== id)
+                throw changedSession();
+            // A status poll needs only the receipt. Read earlier placement changes once on completion.
+            const from = source ? record.throughSeq + 1 : 0;
+            const tail = await readObservedEvents(observed, from);
+            const receipt = handoffReceipt(tail, record.id, part);
             authorize(record.sourceSessionId);
             if (!source)
                 authorize(id);
+            // The inbox may have drained, or a directory may have changed, while
+            // loading the cut. Let the next status poll settle the durable receipt.
+            if (Number(observed.data.seq) !== observedLength(observed))
+                return record;
             if (!receipt.ended) {
                 const live = this.ctx.get('agents', false)?.get(SessionId(id));
                 if (!live || (!pending(live, record.id, part) && live.status === 'idle'))
@@ -381,8 +420,14 @@ export class AcpHandoffs extends Service {
                 return this.store.writeHandoff({ ...record, phase: 'interrupted' });
             if (!source)
                 return this.store.writeHandoff({ ...record, phase: 'completed' });
-            const observedCwd = observedWorkingDirectory(observed.header, observed.events);
-            if (!this.sameProfiles(record) || !this.sourceStillLocated(record, observedCwd))
+            const prior = await readObservedEvents(observed, 0, from);
+            authorize(record.sourceSessionId);
+            if (Number(observed.data.seq) !== observedLength(observed))
+                return record;
+            const events = [...prior, ...tail];
+            const observedCwd = observedWorkingDirectory(observed.header, events);
+            const environmentId = observedEnvironment(events);
+            if (!this.sameProfiles(record) || !this.sourceStillLocated(record, observedCwd, environmentId))
                 return this.store.writeHandoff({ ...record, phase: 'interrupted', document: receipt.text });
             if (record.creationAttempted && (await this.destinationGone(record.requestedDestinationId))) {
                 authorize(record.sourceSessionId);
@@ -392,7 +437,7 @@ export class AcpHandoffs extends Service {
             try {
                 destination = await createHandoffDestination(this.ctx, record.sourceSessionId, view(record).target, record.requestedDestinationId, (id) => {
                     authorize(record.sourceSessionId);
-                    if (!this.sameProfiles(record) || !this.sourceStillLocated(record, observedCwd))
+                    if (!this.sameProfiles(record) || !this.sourceStillLocated(record, observedCwd, environmentId))
                         throw changedSession();
                     if (id)
                         authorize(id);
@@ -419,12 +464,12 @@ export class AcpHandoffs extends Service {
                 return this.store.writeHandoff({ ...ready, phase: 'interrupted' });
             return this.store.writeHandoff({ ...ready, phase: 'draft' });
         }
-        catch (e_2) {
-            env_2.error = e_2;
-            env_2.hasError = true;
+        catch (e_3) {
+            env_3.error = e_3;
+            env_3.hasError = true;
         }
         finally {
-            __disposeResources(env_2);
+            __disposeResources(env_3);
         }
     }
     async destinationGone(id) {
@@ -446,7 +491,35 @@ export class AcpHandoffs extends Service {
     async cancel(record, authorize) {
         if (record.phase !== 'summarizing' && record.phase !== 'draft')
             return record;
-        const agent = this.ctx.get('agents', false)?.get(SessionId(record.sourceSessionId));
+        const agent = record.phase === 'summarizing' ? this.ctx.get('agents', false)?.get(SessionId(record.sourceSessionId)) : undefined;
+        const queued = agent && pending(agent, record.id, 'summary');
+        let running = false;
+        if (agent && !queued) {
+            // Commands are serialized per source. If the summary advances while its
+            // receipt loads, recheck the new cut before recording a terminal state.
+            // A continuously changing session must stay cancellable on a later attempt.
+            for (let attempt = 0;; attempt++) {
+                const env_4 = { stack: [], error: void 0, hasError: false };
+                try {
+                    const observed = __addDisposableResource(env_4, await observeHandoffSession(this.ctx, agent.id), false);
+                    const tail = await readObservedEvents(observed, record.throughSeq + 1);
+                    authorize(record.sourceSessionId);
+                    if (currentHandoffAgent(this.ctx, agent, observed)) {
+                        running = handoffReceipt(tail, record.id, 'summary').active;
+                        break;
+                    }
+                    if (attempt > 0 || !currentHandoffAgent(this.ctx, agent))
+                        throw changedSession();
+                }
+                catch (e_4) {
+                    env_4.error = e_4;
+                    env_4.hasError = true;
+                }
+                finally {
+                    __disposeResources(env_4);
+                }
+            }
+        }
         authorize(record.sourceSessionId);
         const cancelled = this.store.writeHandoff({
             ...record,
@@ -455,27 +528,11 @@ export class AcpHandoffs extends Service {
             instruction: '',
             allowHistory: false,
         });
-        if (agent && record.phase === 'summarizing') {
-            const queued = pending(agent, record.id, 'summary');
+        if (agent) {
             if (queued)
                 agent.inbox.remove(queued.id);
-            else {
-                const env_3 = { stack: [], error: void 0, hasError: false };
-                try {
-                    const observed = __addDisposableResource(env_3, await observeHandoffSession(this.ctx, agent.id), false);
-                    authorize(record.sourceSessionId);
-                    if (Number(agent.session.seq) === observed.events.length &&
-                        handoffReceipt(observed.events.slice(record.throughSeq + 1), record.id, 'summary').active)
-                        agent.cancel({ kind: 'hook', reason: 'acp-handoff-cancelled' }, { keepInbox: true });
-                }
-                catch (e_3) {
-                    env_3.error = e_3;
-                    env_3.hasError = true;
-                }
-                finally {
-                    __disposeResources(env_3);
-                }
-            }
+            else if (running)
+                agent.cancel({ kind: 'hook', reason: 'acp-handoff-cancelled' }, { keepInbox: true });
             await handoffSessions(this.ctx).flush(agent.session);
         }
         return cancelled;
@@ -494,7 +551,7 @@ export class AcpHandoffs extends Service {
         if (agent.status !== 'idle')
             throw changedSession();
         return agent.runMaintenance(async (signal) => {
-            const env_4 = { stack: [], error: void 0, hasError: false };
+            const env_5 = { stack: [], error: void 0, hasError: false };
             try {
                 let inputBudget;
                 await checkHandoffModel(this.ctx, target, (window) => {
@@ -506,39 +563,45 @@ export class AcpHandoffs extends Service {
                 if (record.destinationWorktree && !directories)
                     throw changedSession();
                 const verifiedWorktree = record.destinationWorktree && (await directories.ensure(agent, signal));
-                const origin = __addDisposableResource(env_4, await observeHandoffSession(this.ctx, SessionId(record.sourceSessionId), signal), false);
-                const observed = __addDisposableResource(env_4, await observeHandoffSession(this.ctx, agent.id, signal), false);
+                const origin = __addDisposableResource(env_5, await observeHandoffSession(this.ctx, SessionId(record.sourceSessionId), signal), false);
+                const sourceEvents = await readObservedEvents(origin);
+                const observed = __addDisposableResource(env_5, await observeHandoffSession(this.ctx, agent.id, signal), false);
+                const events = await readObservedEvents(observed);
                 const current = agent.model.current();
                 requireProfiles();
                 signal.throwIfAborted();
                 authorize(record.sourceSessionId);
                 authorize(id);
+                if (!currentHandoffAgent(this.ctx, agent, observed) ||
+                    origin.header.id !== record.sourceSessionId ||
+                    Number(origin.data.seq) !== observedLength(origin))
+                    throw changedSession();
                 if (!hasLocalToolHost(this.ctx, agent.session) ||
                     !hasLocalToolHost(this.ctx, record.sourceSessionId, origin.data)) {
                     // Send may beat the editor's debounced save. Keep the exact edits
                     // in the current draft without queuing a message or granting history.
-                    this.store.writeHandoff(record);
+                    this.store.writeHandoff({ ...record, allowHistory: false });
                     throw new RemoteError('session/agent-busy', transferHostError(this.ctx).message, {
                         reason: 'HANDOFF_EXECUTION_HOST',
                     });
                 }
                 if (verifiedWorktree !== record.destinationWorktree)
                     return this.store.writeHandoff({ ...record, phase: 'interrupted', allowHistory: false });
-                const launchScope = { workspaceId: record.workspaceId, cwd: record.destinationWorktree ?? record.sourceCwd };
-                if (!this.sourceStillLocated(record, observedWorkingDirectory(origin.header, origin.events)) ||
+                const launchScope = executionLocation(handoffPlacement(record), record.destinationWorktree);
+                if (!this.sourceStillLocated(record, observedWorkingDirectory(origin.header, sourceEvents), observedEnvironment(sourceEvents)) ||
                     !sameTransferLocation(transferLocation(this.ctx, agent.session, 'execution'), launchScope) ||
                     !handoffInboxReady(agent, record.destinationWorktree !== undefined) ||
                     current?.provider !== target.provider ||
                     current.model !== target.model ||
                     current.reasoningEffort !== target.reasoningEffort ||
-                    observed.events.some((e) => e.type === 'turn/start'))
+                    events.some((e) => e.type === 'turn/start'))
                     throw changedSession();
                 if (!this.historyEnabled())
                     record = { ...record, allowHistory: false };
                 const delivery = deliveryPrompt(record);
                 if (inputBudget !== undefined && Buffer.byteLength(delivery) > inputBudget) {
                     // Send can beat the editor's debounced save. Keep the exact edits durable for retry.
-                    const saved = this.store.writeHandoff(record);
+                    const saved = this.store.writeHandoff({ ...record, allowHistory: false });
                     throw new RemoteError('dsh-acp/handoff-budget', 'Shorten the handoff document or the current request.', {
                         revision: saved.revision,
                     });
@@ -570,12 +633,12 @@ export class AcpHandoffs extends Service {
                 }
                 return queued;
             }
-            catch (e_4) {
-                env_4.error = e_4;
-                env_4.hasError = true;
+            catch (e_5) {
+                env_5.error = e_5;
+                env_5.hasError = true;
             }
             finally {
-                __disposeResources(env_4);
+                __disposeResources(env_5);
             }
         });
     }
@@ -594,18 +657,19 @@ export class AcpHandoffs extends Service {
         if (!agent)
             return undefined;
         if (record.phase === 'queued') {
-            const env_5 = { stack: [], error: void 0, hasError: false };
+            const env_6 = { stack: [], error: void 0, hasError: false };
             try {
-                const observed = __addDisposableResource(env_5, await observeHandoffSession(this.ctx, agent.id), false);
-                if (!handoffReceipt(observed.events, record.id, 'delivery').accepted)
+                const observed = __addDisposableResource(env_6, await observeHandoffSession(this.ctx, agent.id), false);
+                const events = await readObservedEvents(observed);
+                if (observed.header.id !== agent.id || !handoffReceipt(events, record.id, 'delivery').accepted)
                     return undefined;
             }
-            catch (e_5) {
-                env_5.error = e_5;
-                env_5.hasError = true;
+            catch (e_6) {
+                env_6.error = e_6;
+                env_6.hasError = true;
             }
             finally {
-                __disposeResources(env_5);
+                __disposeResources(env_6);
             }
         }
         const { id, revision } = record;
@@ -613,6 +677,7 @@ export class AcpHandoffs extends Service {
             grant: {
                 sourceSessionId: record.sourceSessionId,
                 sourceCwd: record.sourceCwd,
+                ...(record.environmentKey && { environmentKey: record.environmentKey }),
                 ...(record.destinationWorktree && { destinationWorktree: record.destinationWorktree }),
                 ...(record.sourceExecutionCwd && { sourceExecutionCwd: record.sourceExecutionCwd }),
                 throughSeq: record.throughSeq,
@@ -624,9 +689,11 @@ export class AcpHandoffs extends Service {
                 if (this.closed || !this.historyEnabled() || this.ctx.get('agents', false)?.get(agent.id) !== agent)
                     return false;
                 const current = this.store.readHandoff(destinationId, undefined, true);
+                const selection = agent.model.current();
                 return (current?.id === id &&
                     current.revision === revision &&
-                    agent.model.current()?.provider === current.target.provider &&
+                    selection?.provider === current.target.provider &&
+                    selection.model === current.target.model &&
                     this.sameProfiles(current));
             },
         };

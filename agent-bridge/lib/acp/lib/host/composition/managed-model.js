@@ -1,5 +1,5 @@
 import { LlmError } from '@deepseek-ai/dsh-llm';
-import { isNativeAcpControlPreset } from "../../contract/model-transition.js";
+import { supportsAcpSessionControls } from "../../contract/model-transition.js";
 import { isAcpAgentManagedModel } from "../../contract/model-selection.js";
 import { acpModelConfigOption } from "../../contract/model-selection.js";
 import { acpConfigOptionKind } from "../../contract/config-options.js";
@@ -17,7 +17,7 @@ export function permitsOrdinaryModelScope(ctx, agent) {
         return false;
     const presets = ctx.get('agentPresets', false);
     const preset = presets?.presetForSession(agent.session);
-    return isNativeAcpControlPreset(preset) && presets?.composedPreset(agent.ctx) === preset;
+    return supportsAcpSessionControls(preset) && presets?.composedPreset(agent.ctx) === preset;
 }
 export function managedModelUnavailable() {
     return LlmError.fromFailure({

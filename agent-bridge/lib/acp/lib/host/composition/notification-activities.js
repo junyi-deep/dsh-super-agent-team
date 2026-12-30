@@ -3,6 +3,7 @@ import path from 'node:path';
 import { redactActivityValue, redactSecretText } from "../../domain/observability/redaction.js";
 import { activityPresentation } from "../../domain/policy/activity-presentation.js";
 import { ACP_ACTIVITY_RAW_MAX } from "../../persistence/sidecar.js";
+import { matchesFileInput } from "../tools/file-diff-receipts.js";
 export function activityRawDetail(value) {
     if (value === undefined)
         return '';
@@ -79,7 +80,22 @@ export function activitiesForNotification(notification, fallbackId, toolCall, ex
                 ? toolCall.name
                 : undefined;
         const detail = toolCall ?? update;
-        const display = activityPresentation({ toolKind: detail.kind, rawInput: detail.rawInput, content: detail.content }, 'tool');
+        const file = toolCall?.hostFileDiff;
+        const applied = file &&
+            status === 'completed' &&
+            !toolSource &&
+            !toolCall.hostProgramCalls &&
+            (detail.name == null || detail.name === file.name) &&
+            (detail.kind == null || detail.kind === 'edit' || detail.kind === 'other') &&
+            (toolCall.content == null ||
+                (Array.isArray(toolCall.content) &&
+                    !toolCall.content.some((item) => isPlainRecord(item) && item.type === 'diff'))) &&
+            matchesFileInput(file, detail.rawInput, toolCall.locations)
+            ? file
+            : undefined;
+        const display = applied
+            ? { diffs: applied.diffs, hostFileTool: applied.name }
+            : activityPresentation({ content: detail.content }, 'tool');
         const result = [
             {
                 ...(display === undefined ? {} : { display }),
@@ -201,7 +217,11 @@ function toolActivityRawDetail(detail, delegations) {
         if (raw.length <= ACP_ACTIVITY_RAW_MAX || !detail.hostProgramCalls)
             return raw;
         // Clipping the serialized JSON would also discard every settled subcall.
-        const compact = { toolName: 'run_code', hostProgramCalls: detail.hostProgramCalls, detailsOmitted: true };
+        const compact = {
+            toolName: detail.toolName === 'cua_run_code' ? 'cua_run_code' : 'run_code',
+            hostProgramCalls: detail.hostProgramCalls,
+            detailsOmitted: true,
+        };
         const withInput = activityRawDetail({ ...compact, rawInput: detail.rawInput });
         return withInput.length <= ACP_ACTIVITY_RAW_MAX ? withInput : activityRawDetail(compact);
     }

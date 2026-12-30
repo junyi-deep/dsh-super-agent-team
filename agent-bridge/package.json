@@ -1,21 +1,20 @@
 {
   "name": "dsh-agent-bridge",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Claude Code, Codex, OpenCode and Pi in native DeepSeek Harness sessions",
   "license": "MIT",
   "type": "module",
   "repository": "github:junyi-deep/dsh-super-agent-team",
   "engines": {
     "node": "^24.22.3 || >=26.13.1",
-    "dsh": ">=0.3.0-rc.1 <0.4.0-0"
+    "dsh": ">=0.4.0-rc.1 <0.5.0-0"
   },
   "exports": {
     ".": "./lib/host/bridge.js",
     "./client": "./lib/client.js",
     "./icon": "./icon.svg",
     "./package.json": "./package.json",
-    "./acp": "./lib/host/acp.js",
-    "./legacy-preset": "./lib/host/legacy-preset.js"
+    "./acp": "./lib/host/acp.js"
   },
   "files": [
     "lib",
@@ -44,6 +43,7 @@
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-settings",
         "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-input-trigger",
         "@deepseek-ai/dsh-client-ui-input-trigger",
         "@deepseek-ai/dsh-api-gateway",
         "@deepseek-ai/dsh-api-remote-access",
@@ -64,17 +64,20 @@
   },
   "dependencies": {
     "@agentclientprotocol/sdk": "2.13.2",
+    "@hono/node-server": "2.2.0",
     "@modelcontextprotocol/client": "2.5.0",
     "@modelcontextprotocol/node": "2.1.2",
     "@modelcontextprotocol/server": "2.5.0",
+    "cross-spawn": "7.1.2",
+    "hono": "4.13.28",
     "pi-acp": "0.0.36",
     "undici": "8.12.4",
     "yaml": "2.9.1",
     "zod": "4.6.6"
   },
   "peerDependencies": {
-    "@deepseek-ai/cordis": "~4.2.0",
-    "@deepseek-ai/dsh-typert-protocol": ">=0.3.0-rc.1 <0.4.0-0"
+    "@deepseek-ai/cordis": "~4.3.0",
+    "@deepseek-ai/dsh-typert-protocol": ">=0.4.0-rc.1 <0.5.0-0"
   },
   "keywords": [
     "dsh-plugin",
@@ -83,7 +86,6 @@
   ],
   "imports": {
     "#sat-acp": "./lib/acp/lib/index.js",
-    "#sat-acp-typert": "./lib/acp/lib/typert.host.js",
-    "#sat-acp-legacy": "./lib/acp/lib/host/composition/legacy-preset-entry.js"
+    "#sat-acp-typert": "./lib/acp/lib/typert.host.js"
   }
 }

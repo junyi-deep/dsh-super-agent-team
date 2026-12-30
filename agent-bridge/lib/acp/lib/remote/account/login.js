@@ -1,23 +1,21 @@
 import { lstat } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, relative, toNamespacedPath } from 'node:path';
+import { standardAccountEnvironment, usesDefaultDevinLogin, } from "../../contract/account-usage.js";
 export function devinLoginFile(env) {
-    if (Object.keys(env).some((key) => /^(?:HOME|XDG_DATA_HOME|USERPROFILE|LOCALAPPDATA|APPDATA|(?:DEVIN|WINDSURF|CODEIUM)_.*(?:KEY|TOKEN|SERVER|AUTH|URL|CREDENTIALS))$/i.test(key)))
+    if (!usesDefaultDevinLogin(env))
         return;
     const root = process.platform === 'win32' ? process.env.APPDATA : process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share');
     if (!root || !isAbsolute(root) || /^(?:\\\\|\/\/)/.test(root))
         return;
     return join(root, 'devin', 'credentials.toml');
 }
-export function standardAccountEnvironment(env) {
-    return Object.keys(env).every((key) => /^(?:HOME|USERPROFILE|CODEX_HOME|PATH|LANG|LANGUAGE|LC_\w+|TZ|(?:HTTPS?|ALL|NO)_PROXY)$/.test(process.platform === 'win32' ? key.toUpperCase() : key));
-}
 function codexHome(env) {
     const windows = process.platform === 'win32';
     const overrides = windows ? Object.fromEntries(Object.entries(env).map(([k, v]) => [k.toUpperCase(), v])) : env;
     // Inline credentials, alternate providers and wrapper overrides cannot be
     // tied to a file on this Host. Their live results remain usable once.
-    if (!standardAccountEnvironment(env))
+    if (!standardAccountEnvironment(env, process.platform))
         return;
     const home = overrides.CODEX_HOME ??
         process.env.CODEX_HOME ??
@@ -25,6 +23,16 @@ function codexHome(env) {
     if (!isAbsolute(home) || /^(?:\\\\|\/\/)/.test(home))
         return;
     return home;
+}
+export function matchesCodexHome(env, reported) {
+    const home = codexHome(env);
+    if (!home || typeof reported !== 'string' || !isAbsolute(reported))
+        return false;
+    if (process.platform !== 'win32')
+        return home.replace(/\/+$/, '') === reported.replace(/\/+$/, '');
+    if (!/^(?:\\\\\?\\)?[a-z]:[\\/]/i.test(reported))
+        return false;
+    return relative(toNamespacedPath(home), toNamespacedPath(reported)) === '';
 }
 async function revision(file, optional = false) {
     try {

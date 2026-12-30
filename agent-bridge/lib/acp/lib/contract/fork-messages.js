@@ -3,6 +3,10 @@ export const acpForkUnsupportedReason = {
     zh: '当前 Agent 的 ACP 接口未声明会话分叉能力（session/fork）。',
     en: 'This Agent’s ACP interface does not advertise session forking (session/fork).',
 };
+export const acpWorktreeUnsupported = {
+    zh: '当前 Agent 未声明 session/fork，无法在本会话切换工作树。请在目标工作树中新建会话。',
+    en: 'This Agent cannot switch worktrees in this chat (no session/fork). Start a new chat in the target checkout.',
+};
 const nextAction = {
     conversation: { zh: '可以回到原对话继续。', en: 'Continue in the original chat.' },
     side: { zh: '可以回到打开侧聊的原对话继续。', en: 'Continue in the chat where you opened this side chat.' },

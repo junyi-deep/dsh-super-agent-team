@@ -2,16 +2,14 @@ import { Context } from '@deepseek-ai/cordis';
 import { createRequire } from 'node:module';
 import { nativeFileToolNames } from "../../contract/delegation.js";
 import { plainToolRecord } from "../../agents/mcp-tool.js";
+import { hasLocalToolHost } from "../handoff/execution-host.js";
 import { currentTool } from "./current-tool.js";
+import { moduleOf, namedExport, service, providerAtScope, nativeToolScopes, nativeToolProvider, someToolEffect, } from "./native-tool-provider.js";
 // Grants and local file substitution are decided before a concrete execution host is resolved.
 export function hasDynamicToolHost(tool) {
     return tool.host === 'explicit' || tool.resolveHost !== undefined;
 }
-const require = createRequire(import.meta.url);
-// Cordis publishes FiberState as a type-only const enum. Check the value
-// against its declaration without importing a missing JavaScript binding.
-const activeFiber = 2;
-const nonFileGuards = new WeakSet();
+const passThroughPolicies = new WeakSet();
 /** Record just this registration. A second guard in the very same fiber still
  * needs to preserve the Host tool, since a guard can inspect its arguments. */
 export function registerNonFileGuard(ctx, guard) {
@@ -21,37 +19,40 @@ export function registerNonFileGuard(ctx, guard) {
     });
     const effect = typeof dispose === 'function' && Reflect.get(dispose, Context.effect);
     if (effect && effect.label === 'tools.guard()')
-        nonFileGuards.add(effect);
+        passThroughPolicies.add(effect);
     return dispose;
 }
-function service(ctx, name) {
-    const isolate = ctx[Context.isolate]?.[name];
-    return isolate && ctx.reflect.store[isolate];
+/** Keep the file bypass structural, including when the same fiber also
+ * installs unrelated middleware that must retain the native DSH tools. */
+export function registerNonFileExecution(ctx, handler) {
+    const dispose = ctx.on('tools/execute', function (exec, next) {
+        if (nativeFileToolNames.some((name) => name === exec.name))
+            return next();
+        return handler.call(this, exec, next);
+    });
+    const effect = Reflect.get(dispose, Context.effect);
+    if (effect?.label === 'ctx.on("tools/execute")')
+        passThroughPolicies.add(effect);
+    return dispose;
 }
-function moduleOf(ctx, name) {
-    // An entry can use the Host's own module graph. Its namespace identifies the
-    // loaded callback even when an embedder links a different copy of this package.
-    for (const entry of ctx.get('loader', false)?.entries() ?? []) {
-        if (entry.options.name === name && entry.fiber?.state === activeFiber)
-            return entry.moduleNamespace;
-    }
-    try {
-        return require(name);
-    }
-    catch {
-        return undefined;
-    }
-}
-function namedExport(module, key) {
-    return typeof module === 'object' && module !== null ? Reflect.get(module, key) : undefined;
-}
-function providerAtScope(ctx, scopeOf, packageName, scope) {
-    const apply = namedExport(moduleOf(ctx, packageName), 'apply');
-    if (typeof apply !== 'function')
-        return undefined;
-    return Array.from(ctx.registry.get(apply)?.fibers ?? []).find((fiber) => fiber.state === activeFiber &&
-        scopeOf(fiber.ctx) === scope &&
-        service(fiber.ctx, 'tools') === service(ctx, 'tools'));
+/** Capture only a pending read's original rendering. This observer returns the
+ * result unchanged and must not reroute searches in concurrent sessions. */
+export function captureFileReadText(ctx, target, pending) {
+    const dispose = ctx.on('tools/execute', async (exec, next) => {
+        if (exec !== target)
+            return next();
+        dispose();
+        const result = await next();
+        const read = pending.get(exec);
+        const block = result.content.length === 1 ? result.content[0] : undefined;
+        if (read && !result.isError && block?.type === 'text')
+            read.text = block.text;
+        return result;
+    });
+    const effect = Reflect.get(dispose, Context.effect);
+    if (effect?.label === 'ctx.on("tools/execute")')
+        passThroughPolicies.add(effect);
+    return dispose;
 }
 function localFilesystem(ctx) {
     const fs = service(ctx, 'fs')?.value;
@@ -66,7 +67,7 @@ function localFilesystem(ctx) {
         return 'sandbox';
     return undefined;
 }
-function registersFileTool(fiber, name) {
+export function registersFileTool(fiber, name) {
     const config = fiber.effectiveConfig;
     if (typeof config !== 'object' || config === null)
         return false;
@@ -74,80 +75,69 @@ function registersFileTool(fiber, name) {
         ? (Reflect.get(config, 'applyPatch') ?? Reflect.get(config, 'edit')) === true
         : Reflect.get(config, name) === true;
 }
-function nativeToolScopes(ctx, agent) {
-    // scopeOf uses a module-local symbol. A positive match on the *real* Agent
-    // proves this copy understands the Host's scope before we infer anything
-    // from an apparently unscoped plugin. Missing optional peers keep MCP intact.
-    const toolRequire = createRequire(require.resolve('@deepseek-ai/dsh-tools'));
-    const { scopeOf, scopeChainOf } = toolRequire('@deepseek-ai/dsh-scope');
-    const toolsOwner = service(ctx, 'tools');
-    if (!toolsOwner?.value ||
-        service(agent.ctx, 'tools') !== toolsOwner ||
-        Object.getPrototypeOf(toolsOwner.value)?.constructor !==
-            namedExport(moduleOf(ctx, '@deepseek-ai/dsh-tools'), 'ToolsService'))
-        return;
-    if (scopeOf(agent.ctx) !== agent || !providerAtScope(ctx, scopeOf, '@deepseek-ai/dsh-tool-registry-native'))
-        return;
-    return { scopeOf, scopeChainOf };
+function declaresSandboxRequest(definition, args) {
+    const mode = args.sandbox_permissions;
+    const fields = plainToolRecord(definition.parameters.properties);
+    const access = plainToolRecord(fields?.sandbox_permissions);
+    return ((mode === 'workspace-write' || mode === 'danger-full-access') &&
+        typeof args.justification === 'string' &&
+        !!args.justification.trim() &&
+        access?.type === 'string' &&
+        Array.isArray(access.enum) &&
+        access.enum.includes(mode) &&
+        plainToolRecord(fields?.justification)?.type === 'string');
 }
 /** Parse only an unambiguous wire argument with the executing suite's own parser.
  * An Agent tool, scoped override or unknown provider may speak another patch dialect. */
-export function dshPatchSyntaxError(ctx, agent, definition, rawInput) {
+export function inspectDshPatch(ctx, agent, definition, rawInput) {
     const args = plainToolRecord(rawInput);
     const input = args?.input;
-    // Bound synchronous parsing of untrusted input. Larger patches keep normal approval.
+    // Missing bodies and unknown approval fields stay on the original human request.
     if (!args ||
         !Object.hasOwn(args, 'input') ||
-        Object.keys(args).length !== 1 ||
+        Object.keys(args).some((key) => key !== 'input' &&
+            key !== 'sandbox_permissions' &&
+            key !== 'justification' &&
+            !(key === 'toolSummary' && typeof args.toolSummary === 'string')) ||
         typeof input !== 'string' ||
-        input.length > 262_144 ||
         !input.trim())
-        return;
-    if (!definition ||
-        definition.name !== 'apply_patch' ||
-        definition.origin !== undefined ||
-        hasDynamicToolHost(definition))
-        return;
+        return { ambiguous: true };
+    // Sandbox requests must retain human review even if parsing or provenance checks fail.
+    const sandbox = Object.hasOwn(args, 'sandbox_permissions') || Object.hasOwn(args, 'justification');
+    const fallback = sandbox ? { ambiguous: true } : undefined;
+    if (input.length > 262_144 || definition?.name !== 'apply_patch')
+        return fallback;
+    const fileTools = nativeToolProvider(ctx, agent, definition, '@deepseek-ai/dsh-tool-fs', (owner) => registersFileTool(owner, 'apply_patch'));
+    if (!fileTools || (sandbox && !declaresSandboxRequest(definition, args)))
+        return fallback;
     try {
-        const tools = ctx.get('tools', false);
-        const scopes = nativeToolScopes(ctx, agent);
-        if (!scopes || !tools || currentTool(tools, 'apply_patch', agent) !== definition)
-            return;
-        const { scopeOf, scopeChainOf } = scopes;
-        // Standard DSH installs file tools on an enclosing preset. The definition
-        // in the provider's own scope must also be the one advertised to this Agent.
-        let suite;
-        for (const scope of [...scopeChainOf(agent), undefined]) {
-            const owner = providerAtScope(ctx, scopeOf, '@deepseek-ai/dsh-tool-fs', scope);
-            if (owner && registersFileTool(owner, 'apply_patch') && currentTool(tools, 'apply_patch', scope) === definition) {
-                suite = owner;
-                break;
-            }
-        }
-        if (!suite)
-            return;
-        const base = suite.entry?.parent.tree.ctx.baseUrl ?? import.meta.url;
-        const fileTools = createRequire(base).resolve('@deepseek-ai/dsh-tool-fs');
-        if (suite.runtime?.callback !== namedExport(require(fileTools), 'apply'))
-            return;
         const { parsePatch, PatchParseError } = createRequire(fileTools)('@deepseek-ai/dsh-fs-patch');
         try {
-            parsePatch(input);
+            // Keep operation order and both ends of a move, never hunk contents.
+            const targets = parsePatch(input).map(({ kind, path, moveTo }) => ({
+                kind,
+                path,
+                ...(moveTo !== undefined && { moveTo }),
+            }));
+            if (targets.length)
+                return sandbox ? { targets, humanReviewOnly: true } : { targets };
         }
         catch (error) {
-            if (!(error instanceof PatchParseError))
-                return;
+            // Preserve preflight's original authority. Extra fields permit a
+            // presentation hint, never a new automatic syntax denial.
+            if (Object.keys(args).length !== 1 || !(error instanceof PatchParseError))
+                return fallback;
             // Some parser explanations interpolate a path. Only copy fixed header diagnostics.
             const detail = error.reason === "Expected '*** Begin Patch'" || error.reason === "Expected '*** End Patch'"
                 ? ': ' + error.reason
                 : '';
-            return 'Invalid patch at line ' + error.lineNumber + detail;
+            return { error: 'Invalid patch at line ' + error.lineNumber + detail };
         }
     }
     catch {
         // An optional peer or its precise registration could not be verified.
-        return;
     }
+    return fallback;
 }
 /** DSH does not enumerate scoped ToolGuard callbacks. Its public Cordis
  * effect inventory does identify their registrations and middleware owners.
@@ -164,26 +154,14 @@ function hasFileExecutionPolicy(ctx, scopes, scopeOf) {
             ['@deepseek-ai/dsh-tool-fs-search', '@deepseek-ai/dsh-spill-policy', '@deepseek-ai/dsh-repeat-tool-reminder'].map((name) => namedExport(moduleOf(ctx, name), 'apply')),
         ],
     ]);
-    function inspect(fiber) {
-        if (!scopes.has(scopeOf(fiber.ctx)))
+    return someToolEffect(ctx, scopes, scopeOf, (fiber, effect) => {
+        if (passThroughPolicies.has(effect))
             return false;
-        function affected(effect) {
-            if (effect.label === 'tools.guard()' && !nonFileGuards.has(effect))
-                return true;
-            const owners = standard.get(effect.label);
-            if (owners && (!fiber.runtime || !owners.includes(fiber.runtime.callback)))
-                return true;
-            return effect.children.some(affected);
-        }
-        return fiber.getEffects().some(affected);
-    }
-    if (inspect(ctx[Context.root].fiber))
-        return true;
-    for (const runtime of ctx.registry.values())
-        for (const fiber of runtime.fibers)
-            if (inspect(fiber))
-                return true;
-    return false;
+        if (effect.label === 'tools.guard()')
+            return true;
+        const owners = standard.get(effect.label);
+        return !!owners && (!fiber.runtime || !owners.includes(fiber.runtime.callback));
+    });
 }
 /** Only the official unscoped root and suites establish the original registration.
  * Within that root duplicate names are rejected. An Agent scope can still shadow
@@ -196,7 +174,8 @@ export function nativeFileRoutes(ctx, agent, definitions, admission, selected) {
         admission.agent !== agent ||
         admission.toolStep.agent !== agent ||
         !agent.ctx ||
-        !selected.some((name) => definitions.has(name)))
+        !selected.some((name) => definitions.has(name)) ||
+        !hasLocalToolHost(ctx, agent.session))
         return routed;
     try {
         const scopes = nativeToolScopes(ctx, agent);
