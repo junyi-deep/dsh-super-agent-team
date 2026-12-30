@@ -215,7 +215,7 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 ```sh
 dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#f1a126bf7479a17741d9ff0818a79b875be521d8' --save-exact
-dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#cf50e410fa10317b04d3da3d1b4d5820499e6b75&path:/agent-bridge' --save-exact
+dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#c34e7e2851f94a12cac95c36ef7a40512ae3c182&path:/agent-bridge' --save-exact
 ```
 
 已有 `sat-acp` 旧配置时，按[离线迁移说明](docs/migration.md#使用离线迁移工具)核对模块名。重启后，在「发现」中刷新索引。若只看到「有新版本」，检查当前 profile 的 `package.json` 中的 Git 仓库、40 位提交号和插件路径。

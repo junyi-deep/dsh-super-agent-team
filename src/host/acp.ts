@@ -6,7 +6,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { probeQueue } from '../shared/probes.ts'
 import { checkBridgeMigration } from './bridge-migration.ts'
 import { scanAgents, profileEngine } from './local-agents.ts'
-import { commandScope, launchAgent, seedAgents } from './acp-defaults.ts'
+import { commandScope, defaultAgents, launchAgent, seedAgents } from './acp-defaults.ts'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import * as adapter from '#sat-acp'
@@ -31,7 +31,7 @@ export async function apply(ctx: Context, config: Parameters<typeof adapter.appl
     { patchPath?: string; home?: string } | undefined
   const home = ctx.get('dshHomePath' as never, false) as ((dir: string) => string) | undefined
   if (ctx.get('dshAcp' as never, false)) throw Error('检测到运行中的 ACP 适配器，已停止重复注册。')
-  checkBridgeMigration(profile, home?.('dsh-acp'), configured)
+  let bootstrap = checkBridgeMigration(profile, home?.('dsh-acp'), configured) === 'unused-defaults'
   const initial = config.agents.get()
   if (configured) {
     const raw = entry?.options.config?.agents
@@ -59,10 +59,21 @@ export async function apply(ctx: Context, config: Parameters<typeof adapter.appl
   await adapter.apply(ctx, {
     ...config,
     agents: {
-      get: () =>
-        Object.fromEntries(
-          Object.entries(config.agents.get()).map(([id, agent]) => [id, launchAgent(agent)]),
-        ),
+      get: () => {
+        const agents = config.agents.get()
+        // The adapter synchronizes IDs before ConfigEditor persists the first
+        // edit. An interim empty list would retire the other profile's IDs.
+        if (Object.hasOwn(entry?.options.config ?? {}, 'agents') || Object.keys(agents).length)
+          bootstrap = false
+        if (bootstrap)
+          return Object.fromEntries(
+            Object.entries(defaultAgents()).map(([id, agent]) => [
+              id,
+              launchAgent({ args: [], env: {}, ...agent }),
+            ]),
+          )
+        return Object.fromEntries(Object.entries(agents).map(([id, agent]) => [id, launchAgent(agent)]))
+      },
     },
   })
 

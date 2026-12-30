@@ -328,11 +328,11 @@
       "versions": [
         {
           "version": "0.2.0",
-          "publishTimestamp": 1798607016,
+          "publishTimestamp": 1798607617,
           "source": {
             "type": "git",
             "url": "https://github.com/junyi-deep/dsh-super-agent-team",
-            "commit": "cf50e410fa10317b04d3da3d1b4d5820499e6b75",
+            "commit": "c34e7e2851f94a12cac95c36ef7a40512ae3c182",
             "path": "agent-bridge"
           },
           "engines": {

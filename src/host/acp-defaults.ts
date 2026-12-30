@@ -5,15 +5,16 @@ import { bridges, profileEngine, windowsPath } from './local-agents.ts'
 // defaults, so seed the user layer once and respect even an explicit empty map.
 export function seedAgents(current: Record<string, unknown>) {
   if (Object.hasOwn(current, 'agents')) return current
+  return { ...current, agents: defaultAgents() }
+}
+
+export function defaultAgents() {
   return {
-    ...current,
-    agents: {
-      claude: { name: 'Claude Code', command: 'claude-agent-acp', runtime: 'claude' },
-      codex: { name: 'Codex', command: 'codex-acp', runtime: 'codex' },
-      opencode: { name: 'OpenCode', command: 'opencode', args: ['acp'] },
-      pi: { name: 'Pi', command: 'pi-acp' },
-    },
-  }
+    claude: { name: 'Claude Code', command: 'claude-agent-acp', runtime: 'claude' },
+    codex: { name: 'Codex', command: 'codex-acp', runtime: 'codex' },
+    opencode: { name: 'OpenCode', command: 'opencode', args: ['acp'] },
+    pi: { name: 'Pi', command: 'pi-acp' },
+  } as const
 }
 
 // Resolve from this package on every host start. Never store a user-specific

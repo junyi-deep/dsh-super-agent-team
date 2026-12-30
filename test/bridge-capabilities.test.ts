@@ -40,6 +40,42 @@ test('Bridge detects legacy patch selectors before applying config, without touc
   }
 })
 
+test('another profile may initialize only an unused sidecar with the four factory profiles', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'dsh-bridge-'))
+  const db = new DatabaseSync(join(dir, 'sidecar.sqlite'))
+  t.after(() => {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const check = () => checkBridgeMigration({ home: dir }, dir, false)
+  db.exec(`
+    CREATE TABLE profile_instances (profile_id TEXT PRIMARY KEY, present INTEGER, incarnation TEXT);
+    INSERT INTO profile_instances VALUES ('claude',1,NULL), ('codex',1,NULL), ('opencode',1,NULL), ('pi',1,NULL);
+    CREATE TABLE native_fork_scope (singleton INTEGER PRIMARY KEY, scope_id TEXT);
+    INSERT INTO native_fork_scope VALUES (1, 'scope');
+  `)
+  assert.throws(check, /恢复/)
+  db.exec(`
+    CREATE TABLE bindings (dsh_session_id TEXT);
+    CREATE TABLE dispatch_ledger (id TEXT);
+    CREATE TABLE recovery_states (id TEXT);
+    CREATE TABLE session_handoffs (id TEXT);
+  `)
+  assert.equal(check(), 'unused-defaults')
+  for (const table of ['bindings', 'dispatch_ledger', 'recovery_states', 'session_handoffs']) {
+    db.exec(`INSERT INTO ${table} VALUES ('in-use')`)
+    assert.throws(check, /恢复/)
+    db.exec(`DELETE FROM ${table}`)
+  }
+  db.exec("UPDATE profile_instances SET incarnation='retired' WHERE profile_id='pi'")
+  assert.throws(check, /恢复/)
+  db.exec("UPDATE profile_instances SET incarnation=NULL, present=0 WHERE profile_id='pi'")
+  assert.throws(check, /恢复/)
+  db.exec("UPDATE profile_instances SET present=1, profile_id='custom' WHERE profile_id='pi'")
+  assert.throws(check, /恢复/)
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM profile_instances').get()?.n, 4)
+})
+
 test('custom profiles never implicitly claim the DSH execution route', () => {
   assert.equal(engine('acp-dsh'), 'external')
   assert.equal(engine('acp-unknown'), 'external')
