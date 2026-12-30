@@ -15,30 +15,9 @@ async function probeQueue(items, run, active = () => true) {
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { isMap, isSeq, parseDocument } from "yaml";
-var legacy = "dsh-super-agent-team/acp";
-function checkBridgeMigration(profile, root, configured) {
-  for (const path2 of [profile?.patchPath, profile?.home && join(profile.home, "cordis.patch.yml")]) {
-    if (!path2 || !existsSync(path2)) continue;
-    const doc = parseDocument(readFileSync(path2, "utf8"), { logLevel: "silent" });
-    if (doc.errors.length) throw Error("\u65E0\u6CD5\u6838\u5BF9 Agent Bridge \u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5 DSH \u914D\u7F6E\u6587\u4EF6\u3002");
-    if (isSeq(doc.contents) && doc.contents.items.some(
-      (row) => isMap(row) && String(row.get("id")) === "sat-acp" && String(row.get("name")) === legacy
-    ))
-      throw Error("\u8BF7\u5C06 sat-acp \u65E7\u914D\u7F6E\u7684\u6A21\u5757\u540D\u8FC1\u79FB\u81F3 dsh-agent-bridge/acp\uFF0C\u4FDD\u7559\u539F\u6709 agents \u540E\u91CD\u542F\u3002");
-  }
-  if (configured || !root) return;
-  const path = join(root, "sidecar.sqlite");
-  if (!existsSync(path)) return;
-  const db = new DatabaseSync(path, { readOnly: true });
-  try {
-    const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profile_instances'").get();
-    if (has && db.prepare("SELECT 1 FROM profile_instances WHERE present=1 LIMIT 1").get())
-      throw Error("\u53D1\u73B0\u65E7\u7248\u5916\u90E8\u4F1A\u8BDD\u914D\u7F6E\uFF0C\u8BF7\u5148\u6062\u590D sat-acp \u7684 agents\uFF0C\u907F\u514D\u4E22\u5931\u5DF2\u6709\u7ED1\u5B9A\u3002");
-  } finally {
-    db.close();
-  }
-}
+
+// src/host/acp-defaults.ts
+import { fileURLToPath } from "node:url";
 
 // src/host/local-agents.ts
 import { constants } from "node:fs";
@@ -143,17 +122,16 @@ function profileEngine(id, profile) {
 }
 
 // src/host/acp-defaults.ts
-import { fileURLToPath } from "node:url";
 function seedAgents(current) {
   if (Object.hasOwn(current, "agents")) return current;
+  return { ...current, agents: defaultAgents() };
+}
+function defaultAgents() {
   return {
-    ...current,
-    agents: {
-      claude: { name: "Claude Code", command: "claude-agent-acp", runtime: "claude" },
-      codex: { name: "Codex", command: "codex-acp", runtime: "codex" },
-      opencode: { name: "OpenCode", command: "opencode", args: ["acp"] },
-      pi: { name: "Pi", command: "pi-acp" }
-    }
+    claude: { name: "Claude Code", command: "claude-agent-acp", runtime: "claude" },
+    codex: { name: "Codex", command: "codex-acp", runtime: "codex" },
+    opencode: { name: "OpenCode", command: "opencode", args: ["acp"] },
+    pi: { name: "Pi", command: "pi-acp" }
   };
 }
 function launchAgent(agent) {
@@ -191,6 +169,50 @@ function commandScope(id, profile, inherited = process.env) {
   return { kernel, projectOnly: id !== kernel };
 }
 
+// src/host/bridge-migration.ts
+import { isMap, isSeq, parseDocument } from "yaml";
+var legacy = "dsh-super-agent-team/acp";
+function unusedDefaults(db) {
+  const profiles = db.prepare("SELECT profile_id, present, incarnation FROM profile_instances ORDER BY profile_id LIMIT 5").all();
+  const defaults = Object.keys(defaultAgents()).sort();
+  if (profiles.length !== defaults.length || profiles.some((row, i) => row.present !== 1 || row.incarnation !== null || row.profile_id !== defaults[i]))
+    return false;
+  const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((r) => String(r.name));
+  if (!["bindings", "dispatch_ledger", "recovery_states", "native_fork_scope"].every((t) => tables.includes(t)))
+    return false;
+  const scopes = db.prepare("SELECT singleton, scope_id FROM native_fork_scope LIMIT 2").all();
+  if (scopes.length !== 1 || scopes[0]?.singleton !== 1 || !scopes[0].scope_id) return false;
+  for (const table of tables) {
+    if (table === "profile_instances" || table === "native_fork_scope") continue;
+    if (!/^[a-z_]+$/.test(table) || db.prepare(`SELECT 1 FROM "${table}" LIMIT 1`).get()) return false;
+  }
+  return true;
+}
+function checkBridgeMigration(profile, root, configured) {
+  for (const path2 of [profile?.patchPath, profile?.home && join(profile.home, "cordis.patch.yml")]) {
+    if (!path2 || !existsSync(path2)) continue;
+    const doc = parseDocument(readFileSync(path2, "utf8"), { logLevel: "silent" });
+    if (doc.errors.length) throw Error("\u65E0\u6CD5\u6838\u5BF9 Agent Bridge \u914D\u7F6E\uFF0C\u8BF7\u68C0\u67E5 DSH \u914D\u7F6E\u6587\u4EF6\u3002");
+    if (isSeq(doc.contents) && doc.contents.items.some(
+      (row) => isMap(row) && String(row.get("id")) === "sat-acp" && String(row.get("name")) === legacy
+    ))
+      throw Error("\u8BF7\u5C06 sat-acp \u65E7\u914D\u7F6E\u7684\u6A21\u5757\u540D\u8FC1\u79FB\u81F3 dsh-agent-bridge/acp\uFF0C\u4FDD\u7559\u539F\u6709 agents \u540E\u91CD\u542F\u3002");
+  }
+  if (configured || !root) return;
+  const path = join(root, "sidecar.sqlite");
+  if (!existsSync(path)) return;
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    db.exec("BEGIN");
+    const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'profile_instances'").get();
+    if (!has || !db.prepare("SELECT 1 FROM profile_instances WHERE present=1 LIMIT 1").get()) return;
+    if (unusedDefaults(db)) return "unused-defaults";
+    throw Error("\u53D1\u73B0\u65E7\u7248\u5916\u90E8\u4F1A\u8BDD\u914D\u7F6E\uFF0C\u8BF7\u5148\u6062\u590D sat-acp \u7684 agents\uFF0C\u907F\u514D\u4E22\u5931\u5DF2\u6709\u7ED1\u5B9A\u3002");
+  } finally {
+    db.close();
+  }
+}
+
 // src/host/acp.ts
 import { Context } from "@deepseek-ai/cordis";
 import * as adapter from "#sat-acp";
@@ -204,7 +226,7 @@ async function apply2(ctx, config) {
   const profile = ctx.get("profileContext", false);
   const home = ctx.get("dshHomePath", false);
   if (ctx.get("dshAcp", false)) throw Error("\u68C0\u6D4B\u5230\u8FD0\u884C\u4E2D\u7684 ACP \u9002\u914D\u5668\uFF0C\u5DF2\u505C\u6B62\u91CD\u590D\u6CE8\u518C\u3002");
-  checkBridgeMigration(profile, home?.("dsh-acp"), configured);
+  let bootstrap = checkBridgeMigration(profile, home?.("dsh-acp"), configured) === "unused-defaults";
   const initial = config.agents.get();
   if (configured) {
     const raw = entry?.options.config?.agents;
@@ -226,9 +248,19 @@ async function apply2(ctx, config) {
   await adapter.apply(ctx, {
     ...config,
     agents: {
-      get: () => Object.fromEntries(
-        Object.entries(config.agents.get()).map(([id, agent]) => [id, launchAgent(agent)])
-      )
+      get: () => {
+        const agents = config.agents.get();
+        if (Object.hasOwn(entry?.options.config ?? {}, "agents") || Object.keys(agents).length)
+          bootstrap = false;
+        if (bootstrap)
+          return Object.fromEntries(
+            Object.entries(defaultAgents()).map(([id, agent]) => [
+              id,
+              launchAgent({ args: [], env: {}, ...agent })
+            ])
+          );
+        return Object.fromEntries(Object.entries(agents).map(([id, agent]) => [id, launchAgent(agent)]));
+      }
     }
   });
   let active = true;
