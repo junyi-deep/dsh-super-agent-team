@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { CommandClaim, InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { CommandClaim, InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { useEffect, useState } from 'react'
 import type { BridgeRemote } from '../shared/bridge-remote.ts'

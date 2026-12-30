@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { test } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
-import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import type { InputTriggerSource } from '@deepseek-ai/dsh-client-input-trigger/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TeamRemote } from '../src/shared/remote.ts'
 

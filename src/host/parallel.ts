@@ -1,3 +1,4 @@
+import { workspaceDirectories } from './workspace-directories.ts'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { randomUUID } from 'node:crypto'
@@ -123,9 +124,9 @@ export class Parallel {
         const { receipts: _, ...run } = record
         return run
       }).sort((a, b) => b.created - a.created)
-      const dirs = this.ctx.workspaceRegistry
-        .list()
-        .filter((w) => w.path !== this.root && !w.path.startsWith(this.root + sep))
+      const dirs = workspaceDirectories(this.ctx.workspaceRegistry).filter(
+        (w) => w.path !== this.root && !w.path.startsWith(this.root + sep),
+      )
       const workspaces = (
         await Promise.all(
           dirs.map(async (w) => {
@@ -159,7 +160,7 @@ export class Parallel {
     const ws = this.ctx.workspaceRegistry
     const repos: Repository[] = []
     for (const wid of q.workspaces) {
-      const source = ws.list().find((w) => w.id === wid)
+      const source = workspaceDirectories(ws).find((w) => w.id === wid)
       check(
         source && source.path !== this.root && !source.path.startsWith(this.root + sep),
         '请选择原始工作区',
@@ -265,7 +266,9 @@ export class Parallel {
   }
   private source(repo: Repository) {
     check(
-      this.ctx.workspaceRegistry.list().some((w) => w.id === repo.workspace && w.path === repo.path),
+      workspaceDirectories(this.ctx.workspaceRegistry).some(
+        (w) => w.id === repo.workspace && w.path === repo.path,
+      ),
       '原工作区已移除或路径变化',
     )
   }
@@ -290,7 +293,7 @@ export class Parallel {
   private async removal(row: Saved, c: Candidate) {
     await this.idle(c, row)
     const registry = this.ctx.workspaceRegistry
-    const ws = registry.list().find((w) => w.id === c.workspace || w.path === c.path)
+    const ws = workspaceDirectories(registry).find((w) => w.id === c.workspace || w.path === c.path)
     if (ws)
       check(
         ws.path === c.path && ws.id === c.workspace && ws.sessionIds.every((id) => id === c.sid),

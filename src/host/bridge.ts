@@ -121,7 +121,12 @@ class BridgeService extends TypertRemoteService {
       'dshHomePath',
     )
     return home
-      ? localClaudeUsage(home('dsh-acp'), sid, workspace.id, agent?.session.header.cwd ?? workspace.path)
+      ? localClaudeUsage(
+          home('dsh-acp'),
+          sid,
+          workspace.id,
+          agent?.session.header.cwd ?? ws.environments.mainDirectory(workspace.defaultEnvironmentId),
+        )
       : null
   }
   async commandPreview({ sid, provider }: { sid: string; provider: string }) {
@@ -137,7 +142,12 @@ class BridgeService extends TypertRemoteService {
     // [] retains the live commands returned by this connection. Never guess
     // local directories for a standalone adapter or a customized launch.
     if (!scope || this.ctx.get('agentBridgeV1', false)?.describe(provider)?.engine !== scope.kernel) return []
-    return localCommands(provider, agent?.session.header.cwd ?? workspace.path, undefined, scope)
+    return localCommands(
+      provider,
+      agent?.session.header.cwd ?? ws.environments.mainDirectory(workspace.defaultEnvironmentId),
+      undefined,
+      scope,
+    )
   }
   async hostVersion() {
     this.owner()
@@ -219,7 +229,9 @@ export async function apply(ctx: Context) {
       if (!workspace || !id || registry.archivedSessionIds.includes(id)) return
       const agent = ctx.agents.get(id)
       if (agent?.session.header.origin === 'subagent') return
-      return { cwd: agent?.session.header.cwd ?? workspace.path }
+      return {
+        cwd: agent?.session.header.cwd ?? registry.environments.mainDirectory(workspace.defaultEnvironmentId),
+      }
     },
     async () => {
       const home = (ctx as unknown as { get(key: string): ((dir: string) => string) | undefined }).get(

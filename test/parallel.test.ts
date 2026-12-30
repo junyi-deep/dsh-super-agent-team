@@ -60,7 +60,13 @@ async function fixture(t: TestContext) {
   const ctx = {
     storageDomain: { open: async () => db },
     workspaceRegistry: {
-      list: () => Array.from(dirs.values()),
+      list: () =>
+        Array.from(dirs.values(), ({ id, sessionIds }) => ({
+          id,
+          sessionIds,
+          defaultEnvironmentId: 'env-' + id,
+        })),
+      environments: { mainDirectory: (id: string) => dirs.get(id.slice(4))!.path },
       create: async (path: string) => {
         const id = 'ws' + dirs.size
         dirs.set(id, { id, path, sessionIds: [] })

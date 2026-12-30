@@ -48,8 +48,8 @@ const [team, bridge] = await Promise.all(
         'lib/host/acp-run.js',
       ])
         assert(read(root + '/' + file).length)
-      for (const entry of ['/acp', '/legacy-preset'])
-        await import(pathToFileURL(req.resolve(pkg.name + entry)))
+      assert.doesNotMatch(patch, /legacy-preset/)
+      await import(pathToFileURL(req.resolve(pkg.name + '/acp')))
       const fromAdapter = (path) => import(pathToFileURL(root + '/lib/acp/lib/' + path + '.js'))
       const { RequestError } = await import('@agentclientprotocol/sdk')
       const { AcpClientError } = await fromAdapter('protocol/v1/errors')

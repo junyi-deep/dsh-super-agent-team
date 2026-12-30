@@ -28,15 +28,30 @@ async function adapterClient(pkg) {
     'const ACP_SETTINGS_NS = "sat-acp"',
   )
   let adapter = replaceOnce(bound, 'key: "@zaimokuza/dsh-acp-adapter"', 'key: ' + JSON.stringify(pkg.name))
+  // DSH scopes the bundled styles to Bridge. Menus and modals portal into
+  // document.body, so their owner must agree with the actual client package.
+  // Keep the upstream Typert package and all of its RPC identities intact.
+  adapter = replaceOnce(
+    adapter,
+    'const adapterPackage = "@zaimokuza/dsh-acp-adapter"',
+    'const adapterPackage = ' + JSON.stringify(pkg.name),
+  )
+  for (const target of ['overlay', 'card']) {
+    adapter = replaceOnce(
+      adapter,
+      'owner !== "@zaimokuza/dsh-acp-adapter" || !' + target,
+      'owner !== adapterPackage || !' + target,
+    )
+  }
   for (const [before, after] of [
     [
-      '发送新消息时会尝试重连原会话，上次请求不会重发。',
-      '发送新消息或手动恢复目标时会尝试重连原会话，不会重发上次请求。',
+      '发送新消息或在可用时选择“继续发送队列”，会尝试重连原会话，不会重发上次请求。',
+      '发送新消息、手动恢复目标或在可用时选择“继续发送队列”，会尝试重连原会话，不会重发上次请求。',
     ],
     ['已接回原 Agent 会话，可以直接发送新消息。', '已接回原 Agent 会话，可以发送新消息或手动恢复目标。'],
     [
-      'Sending a new message will try to reconnect this conversation without resending the previous request.',
-      'Sending a new message or manually resuming a goal will try to reconnect without resending the previous request.',
+      'Send a new message or, if available, select “Resume queue” to try reconnecting without resending the last request.',
+      'Send a new message, manually resume a goal or, if available, select “Resume queue” to try reconnecting without resending the last request.',
     ],
     [
       'Reconnected to the original Agent session. You can send a new message.',

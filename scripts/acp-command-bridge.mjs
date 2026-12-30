@@ -9,7 +9,7 @@ import { DeferredWorkflows } from './acp-workflows.mjs'
 // DSH's resume button starts a new turn with source "goal", not "user".
 // Only the first step following the matching host resume event is eligible.
 // The adapter still verifies the binding, dispatch key and disjoint input IDs.
-export function manualGoalResume(session, messages, proof) {
+export async function manualGoalResume(session, messages, proof) {
   if (proof?.step !== 1 || !Number.isSafeInteger(proof.turn)) return false
   const goals = messages.filter((m) => m.source.kind === 'goal')
   if (
@@ -28,8 +28,11 @@ export function manualGoalResume(session, messages, proof) {
     !Number.isSafeInteger(source.round)
   )
     return false
-  const events = session?.identity?.snapshotEvents?.()
-  if (!Array.isArray(events)) return false
+  const owner = session?.identity
+  const end = owner?.seq
+  if (!Number.isSafeInteger(end) || !owner.readEvents) return false
+  const events = await owner.readEvents(0, end)
+  if (owner.seq !== end || !Array.isArray(events) || events.length !== end) return false
   const start = events.findLastIndex((e) => e.type === 'turn/start' || e.type === 'turn/end')
   if (start < 1 || events[start].type !== 'turn/start' || events[start].data.turn !== proof.turn) return false
   const step = events.findLastIndex((e) => e.type === 'step/start' || e.type === 'step/end')
@@ -128,7 +131,7 @@ export async function claudeSignedOut(connection, signal) {
 export async function buildCommandBridge(root, destination) {
   const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'))
   assert.equal(manifest.name, '@zaimokuza/dsh-acp-adapter')
-  assert(['0.3.0-rc.1.5', '0.3.0-rc.2.2'].includes(manifest.version))
+  assert.equal(manifest.version, '0.4.0-rc.1.4')
   const files = []
   async function rewrite(file, transform) {
     const key = 'lib/' + file + '.js'
@@ -168,7 +171,7 @@ export class AcpClientConnection {
     text = replace(
       text,
       "else if (!messages.some((message) => message.source.kind === 'user'))",
-      "else if (!messages.some((message) => message.source.kind === 'user') && !manualGoalResume(session, messages, admissionProof))",
+      "else if (!messages.some((message) => message.source.kind === 'user') && !(await manualGoalResume(session, messages, admissionProof)))",
     )
     text = replace(
       text,
@@ -190,7 +193,8 @@ export class AcpProfileAdapter extends LlmAdapter {
         if (workflow && session?.facts.turnOpen) {
             requestSignal?.throwIfAborted();
             const runtime = this.runtimeForSession(sessionId);
-            if (this.closing || !session.identity || !runtime || this.runtimeOwners.get(runtime) !== session.identity)
+            if (retry || (canWrite && !canWrite('option')) || this.closing || !session.identity ||
+                !runtime || this.runtimeOwners.get(runtime) !== session.identity)
                 throw LlmError.fromFailure({ message: 'Claude session changed', code: 'ACP_SESSION_OPTIONS_READ_ONLY' });
             this.satWorkflows.schedule(session, runtime, request.value);
             this.controlsChanged?.(sessionId);
@@ -200,9 +204,9 @@ export class AcpProfileAdapter extends LlmAdapter {
     )
     text = replace(
       text,
-      'return {\n            ...(await this.sessionControls.setAgentSessionOption(sessionId, request, requestSignal)),',
+      'return {\n            ...(await this.sessionControls.setAgentSessionOption(sessionId, request, requestSignal, authorize)),',
       `const previous = workflow && this.satWorkflows.pending.get(session?.identity);
-        const updated = await this.sessionControls.setAgentSessionOption(sessionId, request, requestSignal);
+        const updated = await this.sessionControls.setAgentSessionOption(sessionId, request, requestSignal, authorize);
         if (previous && this.satWorkflows.pending.get(session.identity) === previous) {
             this.satWorkflows.pending.delete(session.identity);
             this.controlsChanged?.(sessionId);
@@ -310,29 +314,30 @@ export class AcpProfileAdapter extends LlmAdapter {
     // synthesize a default such as "none" for models which never offered it.
     return replace(
       text,
-      'this.lastGoodCatalog.set(provider, {',
+      'this.lastGoodCatalog.set(provider, {\n                key,',
       `const probed = probe.agentInfo?.name === 'OpenCode' && entry.result.modelConfigOptions === undefined
                 ? acpModelConfigOption(entry.result.configOptions)?.currentValue : undefined;
             this.lastGoodCatalog.set(provider, {
+                key,
                 ...(probed ? { modelConfigOptions: { [probed]: entry.result.configOptions } } : {}),`,
     )
   })
   await rewrite('domain/subagent/external-delegation', (text) => {
-    const marker = '                // Keep the existing presentation budget before redaction.'
+    const marker = '            const nextChars = (pending.resultChars ?? 0) + chunk.length;'
     if (text.includes('pending.hasClaudeText')) return text
     return replace(
       text,
       marker,
-      `                // Suppress only the exact Claude tool handback of a streamed child reply.
-                if (update.content?.type === 'text') {
-                    if (record(update._meta?.claudeCode))
-                        pending.hasClaudeText = true;
-                    else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
-                        typeof update.messageId === 'string' &&
-                        (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
-                        pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
-                        return undefined;
-                }
+      `            // Suppress only the exact Claude tool handback of a streamed child reply.
+            if (update.content?.type === 'text') {
+                if (record(update._meta?.claudeCode))
+                    pending.hasClaudeText = true;
+                else if (pending.hasClaudeText && update._meta?.claudeCode === undefined &&
+                    typeof update.messageId === 'string' &&
+                    (/^toolu?_/.test(update.messageId) || update.messageId.endsWith(':handback')) &&
+                    pending.resultChars === chunk.length && pending.resultChunks?.join('') === chunk)
+                    return undefined;
+            }
 ` + marker,
     )
   })

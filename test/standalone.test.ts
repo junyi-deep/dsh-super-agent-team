@@ -18,7 +18,7 @@ test('standalone ESM is generated from shipped ACP methods and checks the origin
   await buildCommandBridge(root, dest)
   await buildStandalone(root, dest)
   const methods = await import(pathToFileURL(join(dest, 'standalone-methods.mjs')).href)
-  const { matches } = await import(pathToFileURL(join(dest, 'standalone.mjs')).href)
+  const { matches, prepare } = await import(pathToFileURL(join(dest, 'standalone.mjs')).href)
   assert.deepEqual(Object.keys(methods), ['acceptNotification', 'executionStream', 'probeAndCache', 'prompt'])
   for (const key of Object.keys(methods)) {
     const { file, hash } = methods[key]
@@ -31,6 +31,10 @@ test('standalone ESM is generated from shipped ACP methods and checks the origin
     assert.equal(createHash('sha256').update(body).digest('hex'), hash)
     assert.ok(!matches(() => {}, hash))
   }
+  const activate = await prepare(dirname(fileURLToPath(import.meta.url)), { probeCacheFor: () => undefined })
+  const support = activate()
+  assert.equal(support.attach('acp-missing'), false)
+  support.dispose()
 })
 
 test('standalone support is reversible, leaves existing custom methods alone and refuses unknown versions', async (t) => {
@@ -39,7 +43,7 @@ test('standalone support is reversible, leaves existing custom methods alone and
   const base = join(dir, 'node_modules', pkg)
   await mkdir(base, { recursive: true })
   await copyFile(script('standalone-support'), join(dir, 'standalone.mjs'))
-  await writeFile(join(base, 'package.json'), JSON.stringify({ name: pkg, version: '0.3.0-rc.1.5' }))
+  await writeFile(join(base, 'package.json'), JSON.stringify({ name: pkg, version: '0.4.0-rc.1.4' }))
   const source = `
     export class Runtime { prompt() { return 'base' } }
     export class Profile { executionStream() { return 'ordinary' } }

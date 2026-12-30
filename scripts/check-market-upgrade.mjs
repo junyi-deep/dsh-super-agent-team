@@ -51,6 +51,7 @@ function checkProfile() {
     const manifest = read(join(dir, 'package.json'))
     assert.equal(manifest.name, plugin.name)
     assert.equal(manifest.version, pin.version)
+    assert.equal(manifest.engines.dsh, pin.dsh)
     assert.equal(manifest.scripts, undefined)
     const saved = deps[plugin.name]
     // pnpm may normalize the GitHub transport. DSH identifies a package by its
@@ -85,7 +86,7 @@ function add(plugin, version = plugin.versions[0]) {
   assert.equal(spec, 'git+https://github.com/' + repo + '.git#' + fragment)
   console.log('Installing', plugin.name, version.version, spec)
   run(command, [...prefix, 'add', spec, '--save-exact', '--ignore-scripts'])
-  expected.set(plugin, { version: version.version, fragment })
+  expected.set(plugin, { version: version.version, dsh: version.engines.dsh, fragment })
   checkProfile()
 }
 

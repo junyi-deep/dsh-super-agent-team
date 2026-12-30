@@ -1,3 +1,4 @@
+import { workspaceDirectories } from './workspace-directories.ts'
 import type {} from '@deepseek-ai/dsh-user-approval/types'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
@@ -228,7 +229,7 @@ export class NativeHost implements Host {
   async catalog(includePending = true): Promise<Catalog> {
     const { workspaceRegistry: ws, sessionController: ctrl } = this.ctx
     const { items } = await ctrl.list({}, this.signal)
-    const dirs = ws.list()
+    const dirs = workspaceDirectories(ws)
     const owner = new Map(dirs.flatMap((w) => w.sessionIds.map((id) => [id, w.id] as const)))
     const bridge = this.bridge()
     const providers: Catalog['providers'] = this.ctx.llm.listProviders().map((p) => {

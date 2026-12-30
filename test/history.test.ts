@@ -195,7 +195,7 @@ function fakeHost(cwd: string, home: string, bound = false) {
   const selected: unknown[] = []
   const workspace = {
     id: 'w',
-    path: cwd,
+    defaultEnvironmentId: 'env',
     title: 'Workspace',
     sessionIds: bound ? ['live'] : ([] as string[]),
   }
@@ -227,7 +227,16 @@ function fakeHost(cwd: string, home: string, bound = false) {
               }
             : undefined,
     llm: { resolveCallConfig: async () => {} },
-    workspaceRegistry: { list: () => [workspace], archivedSessionIds: archived },
+    workspaceRegistry: {
+      list: () => [workspace],
+      archivedSessionIds: archived,
+      environments: {
+        mainDirectory: (id: string) => {
+          assert.equal(id, 'env')
+          return cwd
+        },
+      },
+    },
     sessionController: {
       create: async ({ sessionId: id }: { sessionId: SessionId }) => {
         workspace.sessionIds.push(id)

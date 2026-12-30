@@ -1,3 +1,4 @@
+import { workspaceDirectories } from './workspace-directories.ts'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -210,7 +211,7 @@ export class SessionHistory {
   }
 
   private workspaces() {
-    return this.ctx.workspaceRegistry.list().filter((w) => !!w.path)
+    return workspaceDirectories(this.ctx.workspaceRegistry)
   }
 
   private async available(kernel: 'claude' | 'codex', id: string) {

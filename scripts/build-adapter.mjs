@@ -3,12 +3,7 @@
 // the upstream directory layout for its workers, subprocesses and registry.
 import assert from 'node:assert/strict'
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
-import {
-  interruptedRecovery,
-  reconnectInterrupted,
-  codexRestoreIssue,
-  codexRestoreMessage,
-} from './acp-recovery.mjs'
+import { codexRestoreIssue, codexRestoreMessage } from './acp-recovery.mjs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
@@ -110,20 +105,10 @@ await writeFile(
     'selection.agentSessionId !== (settingsChanged ? runtime.acpSessionId : runtime.cancelledSessionRefreshBindingId)',
   ),
 )
-const anchor = 'let visibleState = fallback ?? (await sidecar.readRecoveryState(sessionId));'
-assert.equal(source.split(anchor).length, 2, 'ACP recovery view changed')
-await writeFile(
-  registry,
-  `const satProcessStarted = Date.now() - process.uptime() * 1000;
-${interruptedRecovery.toString()}
-` +
-    source.replace(
-      anchor,
-      `${anchor}
-                    if (fallback === undefined)
-                        visibleState = await interruptedRecovery(sidecar, sessionId, visibleState, satProcessStarted);`,
-    ),
-)
+// 0.4 natively projects an interrupted dispatch only while idle. Keep its
+// compare-and-swap recovery path intact, including explicit launcher retries.
+assert.match(source, /sidecar\.readRecoveryState\(sessionId, idle \? 'idle' : undefined\)/)
+await writeFile(registry, source)
 const adapter = join(dest, 'lib/host/composition/profile-adapter.js')
 let profile = await readFile(adapter, 'utf8')
 // The retry action crosses a separate RPC boundary. Store only our static
@@ -187,26 +172,8 @@ profile = insert(
   'code: auth ? error.code : recovery.code,',
   'code: auth ? error.code : codexRestoreIssue(error.cause) ?? recovery.code,',
 )
-const retry = 'const priorRecovery = await this.sidecar.readRecoveryState(sessionId);'
-const restore = 'const result = await this.recoverEditedLaunch(sessionId, binding, profile, {'
-assert.equal(profile.split(retry).length, 2)
-assert.equal(profile.split(restore).length, 2)
-await writeFile(
-  adapter,
-  `const satProcessStarted = Date.now() - process.uptime() * 1000;
-${interruptedRecovery.toString()}
-${reconnectInterrupted.toString()}
-${codexRestoreIssue.toString()}
-` +
-    profile.replace(retry, retry.replace('const ', 'let ')).replace(
-      restore,
-      `priorRecovery = await reconnectInterrupted(this.sidecar, sessionId, priorRecovery, binding, satProcessStarted, () => {
-                assertCurrent();
-                this.recovery.assertHostIdle(sessionId, true);
-            });
-            ${restore}`,
-    ),
-)
+assert.match(profile, /this\.sidecar\.blockUnconfirmedAutoResume\(sessionId\)/)
+await writeFile(adapter, codexRestoreIssue.toString() + '\n' + profile)
 
 import { installResourceCapture } from './acp-resources.mjs'
 await installResourceCapture(dest)

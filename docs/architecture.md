@@ -25,7 +25,7 @@
 
 ## ACP 集成
 
-Agent Bridge 在构建时从开发依赖读取固定版本的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter)，将适配器、兼容处理及许可文件放进预编译包。DSH Loader 通过 [Bridge 补丁](../plugins/agent-bridge/cordis.patch.yml) 创建 `sat-acp` 条目。配置、权限流程、会话绑定、恢复和原生子代理沿用适配器实现。旧会话需要的预设按需启用。宿主已有上游独立适配器时，内置条目和预设让出注册权。
+Agent Bridge 在构建时从开发依赖读取固定版本的 [DSH ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter)，将适配器、兼容处理及许可文件放进预编译包。DSH Loader 通过 [Bridge 补丁](../plugins/agent-bridge/cordis.patch.yml) 创建 `sat-acp` 条目。配置、权限流程、会话绑定、恢复和原生子代理沿用适配器实现。DSH 0.4 从工作区的默认环境读取主目录，每次刷新重新解析。宿主已有上游独立适配器时，内置条目让出注册权。
 
 构建时把 ACP 客户端和样式合并到 Bridge，并将配置表单命名空间绑定到 `sat-acp`、插件详情入口绑定到 `dsh-agent-bridge`。构建校验上游版本、依赖和两处绑定。仅在 DSH 提供该条目配置时挂载此界面。首次启动时通过 ConfigEditor 初始化缺失的 agents 字段。显式空列表和已有的自定义配置保留。
 

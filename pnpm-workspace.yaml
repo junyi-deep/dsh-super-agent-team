@@ -12,4 +12,4 @@ overrides:
 ignoredOptionalDependencies:
   - '@anthropic-ai/claude-agent-sdk-*'
 minimumReleaseAgeExclude:
-  - '@zaimokuza/dsh-acp-adapter@0.3.0-rc.2.2'
+  - '@zaimokuza/dsh-acp-adapter@0.4.0-rc.1.4'

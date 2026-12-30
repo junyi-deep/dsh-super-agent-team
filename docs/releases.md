@@ -8,8 +8,8 @@
 
 | 选择参数 | 版本来源 | 预编译目录 | Git 分发位置 | 源码标签示例 |
 | --- | --- | --- | --- | --- |
-| `team` | [Team 清单](../plugins/team/package.json) | `dist/team` | 沿用 `dist` 分支根目录 | `v0.12.0` |
-| `agent-bridge` | [Bridge 清单](../plugins/agent-bridge/package.json) | `dist/agent-bridge` | 独立分支 `dist-agent-bridge`，包位于 `agent-bridge/` 子目录 | `agent-bridge-v0.1.0` |
+| `team` | [Team 清单](../plugins/team/package.json) | `dist/team` | 沿用 `dist` 分支根目录 | `v0.13.0` |
+| `agent-bridge` | [Bridge 清单](../plugins/agent-bridge/package.json) | `dist/agent-bridge` | 独立分支 `dist-agent-bridge`，包位于 `agent-bridge/` 子目录 | `agent-bridge-v0.2.0` |
 
 每次只选择一个插件，更新其清单、说明和变更记录。根目录 `package.json` 服务于开发，版本跟随已写入索引的 Team 版本。`market:update` 在加入 Team 新版本时同步根版本，发布 Bridge 不改变它。两包可以独立发版。共享实现发生变化时，分别检查两个构建产物是否需要发布。
 

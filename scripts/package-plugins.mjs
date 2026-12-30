@@ -17,7 +17,7 @@ for (const id of selection ? [selection] : plugins) {
   const out = join(root, 'dist', id)
   const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8'))
   const entries = bridge
-    ? ['host/bridge', 'host/acp', 'host/acp-run', 'host/legacy-preset']
+    ? ['host/bridge', 'host/acp', 'host/acp-run']
     : ['host/index', 'shared/intake']
   await rm(out, { recursive: true, force: true })
   await mkdir(join(out, 'lib'), { recursive: true })

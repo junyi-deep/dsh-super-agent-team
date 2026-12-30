@@ -31,10 +31,7 @@ const signal = new AbortController().signal
 function setup() {
   const links = new Map<string, Link>()
   const logs = new Map([
-    [
-      'A',
-      [user(1, 'request'), user(2, 'secret', 'session-reference'), answer(3, 'A1'), answer(4, 'future')],
-    ],
+    ['A', [user(1, 'request'), user(2, 'secret', 'session-reference'), answer(3, 'A1'), answer(4, 'future')]],
     ['other', [user(1, 'outside')]],
     ['child', [answer(1, 'agent output')]],
   ])
@@ -67,9 +64,11 @@ function setup() {
     agents: { get: agent },
     workspaceRegistry: {
       archivedSessionIds: archived,
+      environments: { mainDirectory: (id: string) => '/' + id },
       list: () =>
         ['front', 'api'].map((id) => ({
           id,
+          defaultEnvironmentId: id,
           sessionIds: sessions()
             .filter((r) => r.wid === id)
             .map((x) => x.id),
@@ -126,10 +125,7 @@ test('handoff includes only a frozen prefix, injects once and can page its exact
   const { sid } = await threads.run({ action: 'branch', sid: 'A', ...route, through: 3 })
   assert.ok(sid)
   const msg = message('continue')
-  await assert.rejects(
-    threads.prepare(agent(sid), msg, signal, { ...route, model: 'different' }),
-    /接续目标/,
-  )
+  await assert.rejects(threads.prepare(agent(sid), msg, signal, { ...route, model: 'different' }), /接续目标/)
   assert.equal(await threads.recall(sid, ''), '[]')
   const { extra } = await threads.prepare(agent(sid), msg, signal, route)
   assert.equal(extra.length, 1)

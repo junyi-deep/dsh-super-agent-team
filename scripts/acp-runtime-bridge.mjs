@@ -154,7 +154,7 @@ export async function buildRuntimeBridge(dest) {
     // never through a generic steering prompt assembled with system prefixes.
     text = replace(
       text,
-      'steeringReferences = admitSessionReferences(self.hostRoot, sessionKey, nextMessages);',
+      'steeringReferences = admitAcpInput(self.hostRoot, sessionKey, nextMessages);',
       `if (satCommand || pickedCommand(nextMessages)) return false;
                         $&`,
     )

@@ -20,8 +20,8 @@ const sheet = (pkg, path) =>
 const team = readFileSync(new URL('../src/client/main.css', import.meta.url), 'utf8')
 // Unwrap the relevant CSS Module globals and keep the panel's .body local.
 const panel = sheet('session-panel', 'SessionPanel')
-  .replaceAll(':global([data-conversation-content])', '[data-conversation-content]')
-  .replace(/:global\(([^\n]+)\) \.dockProbe/g, '$1 .dockProbe')
+  .replaceAll(':global(:root)', ':root')
+  .replace(/:global\(([^\n]+)\)(?= (?:\.dockProbe )?\{)/g, '$1')
   .replaceAll('.body', '.sectionBody')
 const layout = sheet('conversation', 'skeleton/ConversationRoot')
 const dir = mkdtempSync(join(tmpdir(), 'sat-board-layout-'))
@@ -39,8 +39,8 @@ try {
  <div class="scrollBody">
   <div class="sat-split" id="board">
    <section class="sat-native" id="pane">
-    <div data-conversation-content data-conversation-variant="embedded" class="embeddedBody">
-     <div class="sat-transcript"><span class="dockProbe" data-session-panel-probe data-session-panel-reserve></span></div>
+    <div data-conversation-content data-conversation-variant="embedded" data-session-panel-reserve class="embeddedBody">
+     <div class="sat-transcript"><span class="dockProbe" data-session-panel-probe></span></div>
     </div>
    </section>
   </div>
@@ -49,9 +49,13 @@ try {
 <script>
  const probe=document.querySelector('[data-session-panel-probe]')
  const widths=[board.offsetWidth,probe.offsetWidth]
+ probe.style.setProperty('--dsh-chat-aside-gutter','380px')
+ widths.push(probe.offsetWidth)
+ probe.style.removeProperty('--dsh-chat-aside-gutter')
  pane.hidden=true
  widths.push(board.offsetWidth)
  board.replaceWith(probe)
+ main.toggleAttribute('data-session-panel-reserve',true)
  widths.push(getComputedStyle(main).getPropertyValue('--dsh-chat-end-inset'))
  document.body.textContent=JSON.stringify(widths)
 </script>`,
@@ -70,9 +74,10 @@ try {
     ],
     { encoding: 'utf8', timeout: 20000, stdio: ['ignore', 'pipe', 'pipe'] },
   )
-  const [expanded, probe, collapsed, nativeInset] = JSON.parse(result.match(/<body>(\[.*?\])/)[1])
+  const [expanded, probe, wideProbe, collapsed, nativeInset] = JSON.parse(result.match(/<body>(\[.*?\])/)[1])
   assert.equal(expanded, 1143, 'Expanded board must fill the main conversation')
   assert.equal(probe, 0, 'The embedded dock probe must not borrow room from the outer conversation')
+  assert.equal(wideProbe, 1, 'A wide embedded transcript can dock in its own gutter')
   assert.equal(collapsed, 1143, 'A collapsed transcript must not reserve a gutter')
   assert.equal(nativeInset, '289px', 'Switching back to native chat must restore its dock space')
 } finally {

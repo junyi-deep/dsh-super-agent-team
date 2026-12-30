@@ -2,14 +2,14 @@
 
 在 DSH 原生会话中使用外部内核，或把多个会话组织成协作团队。两个插件可以单独安装、升级和卸载。装在同一个 DSH profile 时，团队能直接使用 Agent Bridge 接入的会话。
 
-**[从 DSH 插件市场安装](#从-github-安装和更新)** · [Agent Bridge 0.1.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.1.1) · [Super Agent Team 0.12.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.12.1)
+**[从 DSH 插件市场安装](#从-github-安装和更新)** · [Agent Bridge 0.2.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.2.0) · [Super Agent Team 0.13.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.13.0)
 
-两个插件共用一份[市场索引](index.json)，支持 DSH 核心 `>=0.3.0-rc.1 <0.4.0-0`。**从内置 ACP 的 Team 0.11.1 或更早版本升级时，请先看[迁移说明](docs/migration.md)。** 如需继续使用外部会话，请在同一次维护中先升级 Team，再安装 Bridge，核对原有配置后重启。
+两个插件共用一份[市场索引](index.json)，支持 DSH 核心 `>=0.4.0-rc.1 <0.5.0-0`。DSH 0.3.x 仍由市场匹配 Team 0.12.1 与 Bridge 0.1.1。**从内置 ACP 的 Team 0.11.1 或更早版本升级时，请先看[迁移说明](docs/migration.md)。** 如需继续使用外部会话，请在同一次维护中先升级 Team，再安装 Bridge，核对原有配置后重启。
 
 | 想做什么 | 安装的插件 | DSH 侧栏入口 |
 | --- | --- | --- |
-| 在原生对话使用 Claude Code、Codex、OpenCode 或 Pi，导入历史或跨内核接续 | [Agent Bridge](plugins/agent-bridge/package.json) · `dsh-agent-bridge` 0.1.1 | **Agent 内核** → 内核设置 / 历史会话 |
-| 仅用 DSH 内核发起编队、管理需求、跨工作区协作 | [Super Agent Team](plugins/team/package.json) · `dsh-super-agent-team` 0.12.1 | **Agent 团队** → 总览 / 设置 |
+| 在原生对话使用 Claude Code、Codex、OpenCode 或 Pi，导入历史或跨内核接续 | [Agent Bridge](plugins/agent-bridge/package.json) · `dsh-agent-bridge` 0.2.0 | **Agent 内核** → 内核设置 / 历史会话 |
+| 仅用 DSH 内核发起编队、管理需求、跨工作区协作 | [Super Agent Team](plugins/team/package.json) · `dsh-super-agent-team` 0.13.0 | **Agent 团队** → 总览 / 设置 |
 | 让外部内核担任主控或成员 | 同时安装两包 | 在 **Agent 内核** 检查连接，在 **Agent 团队** 选择主控和成员 |
 
 Agent Bridge 随包提供 [ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和桥接程序。只需在运行 DSH 的电脑上准备并登录要用的 Agent CLI。单独使用 Agent Bridge 无需创建团队。Team 不依赖 ACP。外部内核不可用时，相关任务等待处理，原会话保留原有内核。
@@ -31,8 +31,8 @@ pnpm pack:plugins
 等待运行中的会话和任务结束，退出宿主。使用对应版本的 DSH CLI 和相同的 `DSH_HOME`。Web 测试档案可以按需安装其中一包或两包，最后重启 DSH。
 
 ```sh
-dsh plugin --profile web add "$PWD/dist/dsh-super-agent-team-0.12.1.tgz"
-dsh plugin --profile web add "$PWD/dist/dsh-agent-bridge-0.1.1.tgz"
+dsh plugin --profile web add "$PWD/dist/dsh-super-agent-team-0.13.0.tgz"
+dsh plugin --profile web add "$PWD/dist/dsh-agent-bridge-0.2.0.tgz"
 ```
 
 本机 DSH Tauri 在冷启动时可能把通过 `file:` 安装的压缩包当作过期内置插件移除。本地验收可为构建产物创建独立的本机 Git 安装源。以下示例适用于 macOS 的 `tauri` 档案，已安装合并版的用户先按[迁移说明](docs/migration.md)备份并迁移配置。
@@ -183,6 +183,7 @@ ACP 断线后，如果界面提示可以重连，发送新消息或手动恢复�
 
 | DSH 核心 | Super Agent Team | ACP Adapter |
 | --- | --- | --- |
+| 0.4.0-rc.1 至 0.4.x | [v0.13.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.13.0) | 外部内核选装 [Agent Bridge 0.2.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.2.0) |
 | 0.3.0-rc.1 至 0.3.x | [v0.12.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.12.1) | 外部内核选装 [Agent Bridge 0.1.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.1.1) |
 | 0.3.0-rc.1 至 0.3.x | [v0.11.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.11.1) | 内置 0.3.0-rc.2.2 |
 | 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
@@ -213,8 +214,8 @@ https://github.com/junyi-deep/dsh-super-agent-team
 以下两条命令可分别执行。退出宿主，使用相同版本和 DSH_HOME 的 CLI。将 `--profile web` 中的 `web` 替换为实际配置名。保留完整引号，Bridge 的安装地址必须包含 `&path:/agent-bridge`。
 
 ```sh
-dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#90a2d4df5114ec5446ca185c69c824bd4dd3b63c' --save-exact
-dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#9f3509ffa25b8702e2fba179daf528b64b6a2f2c&path:/agent-bridge' --save-exact
+dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#f1a126bf7479a17741d9ff0818a79b875be521d8' --save-exact
+dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#cf50e410fa10317b04d3da3d1b4d5820499e6b75&path:/agent-bridge' --save-exact
 ```
 
 已有 `sat-acp` 旧配置时，按[离线迁移说明](docs/migration.md#使用离线迁移工具)核对模块名。重启后，在「发现」中刷新索引。若只看到「有新版本」，检查当前 profile 的 `package.json` 中的 Git 仓库、40 位提交号和插件路径。
@@ -238,10 +239,12 @@ dsh plugin --profile web remove dsh-agent-bridge
 
 内置 ACP 在向模型公布团队工具时会为服务前缀预留空间。完整工具名超过 64 个字符时，适配器使用可检索的短别名。审批、执行和回执仍指向原工具，已有会话可以继续使用当前服务中的旧原名。由 Claude CLI 重放的历史工具调用和独立 ACP 自行发布的目录不经过此转换。
 
+使用内置适配器时，Claude Code 只会收到当前 DSH 会话已授权的工具。以知识库为例，授权后可在下一轮检索和读取，撤权后下一轮移除工具。若工具仍在执行时被撤权，Bridge 会拦下尚未交付的结果。已写入历史的内容不会被抹去，已执行的操作也不会回滚。
+
 如果上游返回 `Function name length over limit`，请核对完整工具名。Claude CLI 有时会把这类 413 和请求体过大都显示成图片或附件超限。内置 Claude 桥在只有这条通用错误时提示核对两项，保留上游明确给出的错误原因。
 
 - 全新安装使用插件内置的 ACP 和桥接程序。只需准备所用内核的 CLI 和账号。输入框、工具授权和会话列表继续由 DSH 提供。
-- 现有独立 ACP 0.3.0-rc.1.5 或 0.3.0-rc.2.2 与宿主匹配时，插件在启动时核对版本与方法签名，在内存中启用命令转发、OpenCode 模型选项隔离和 Claude 子代理答复去重。沿用独立适配器已有的启动命令、账号配置和会话绑定，卸载时撤销兼容处理。无需运行安装脚本、修改锁文件或复制补丁。
+- 现有独立 ACP 0.4.0-rc.1.4 与宿主匹配时，插件在启动时核对版本与方法签名，在内存中启用命令转发、OpenCode 模型选项隔离和 Claude 子代理答复去重。沿用独立适配器已有的启动命令、账号配置和会话绑定，卸载时撤销兼容处理。无需运行安装脚本、修改锁文件或复制补丁。
 - 已有兼容实现时不重复加载。若独立 ACP 的实现无法识别，保留其会话与原有命令目录，停用未经验证的原生命令直发，并在宿主日志给出原因。不会把未识别的插件命令作为普通对话发给模型。
 
 ## Agent 配置

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
+import semver from 'semver'
 import { marketInstallTarget, parseMarketIndex } from '@deepseek-ai/dsh-plugin-market-index'
 import { gitMarketIndexSource, parseGitMarketIndexSource } from '@deepseek-ai/dsh-plugin-market-index/source'
 
@@ -36,6 +37,16 @@ test('Discover keeps each plugin on its own version history and install path', (
     const pkg = read('plugins/' + id + '/package.json')
     const listing = index.plugins.find((p) => p.name === pkg.name)
     assert.ok(listing?.versions.length)
+    const compatible = (host: string) =>
+      listing.versions.find((v) => semver.satisfies(host, v.engines.dsh!, { includePrerelease: true }))
+    const old = id === 'team' ? '0.12.1' : '0.1.1'
+    assert.equal(compatible('0.3.0-rc.4')?.version, old)
+    if (listing.versions[0]?.version === pkg.version) {
+      assert.equal(listing.versions[0]?.engines.dsh, pkg.engines.dsh)
+      for (const host of ['0.4.0-rc.1', '0.4.0-rc.2', '0.4.0', '0.4.10'])
+        assert.equal(compatible(host)?.version, pkg.version)
+      assert.equal(compatible('0.5.0-rc.1'), undefined)
+    }
     const path = id === 'agent-bridge' ? '&path:/agent-bridge' : ''
     for (const release of listing.versions) {
       assert.equal(release.source.type, 'git')

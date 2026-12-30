@@ -62,7 +62,7 @@ export async function buildMcpBridge(root, dest) {
     'bridge.js',
     [
       [
-        'const scopedInstructions = bridgeInstructions(definitions)',
+        "const scopedInstructions = bridgeInstructions(definitions, bridge.preferred.has('read'))",
         'const wire = teamMcpNames(serverName, definitions);\n    $&',
       ],
       [
@@ -79,6 +79,15 @@ export async function buildMcpBridge(root, dest) {
       ],
       ['const definition = definitions.get(request.params.name);', 'const definition = requestedTool;'],
       ['callsByTool.get(request.params.name)', 'callsByTool.get(requestedTool?.name)'],
+      [
+        // DSH can finish a call after its scoped registration is withdrawn.
+        // Let the host settle, then fence the result at the last MCP handoff.
+        'return await call;',
+        `const reply = await call;
+                if (!directory.isLive(false) || !directory.isDefinitionLive(requestedTool, false))
+                    throw new Error('DSH tool access changed. Result withheld. The operation may have completed; do not retry automatically.');
+                return reply;`,
+      ],
       ['definitions.get(identity.tool)', 'wire.byName.get(identity.tool)'],
       ['tool !== undefined && definitions.has(tool) ? tool : undefined', 'wire.byName.get(tool)?.name'],
       [

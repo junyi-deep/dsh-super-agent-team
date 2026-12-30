@@ -16,6 +16,18 @@
       },
       "versions": [
         {
+          "version": "0.13.0",
+          "publishTimestamp": 1798607008,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/junyi-deep/dsh-super-agent-team",
+            "commit": "f1a126bf7479a17741d9ff0818a79b875be521d8"
+          },
+          "engines": {
+            "dsh": ">=0.4.0-rc.1 <0.5.0-0"
+          }
+        },
+        {
           "version": "0.12.1",
           "publishTimestamp": 1798386267,
           "source": {
@@ -314,6 +326,19 @@
         "url": "https://github.com/junyi-deep/dsh-super-agent-team"
       },
       "versions": [
+        {
+          "version": "0.2.0",
+          "publishTimestamp": 1798607016,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/junyi-deep/dsh-super-agent-team",
+            "commit": "cf50e410fa10317b04d3da3d1b4d5820499e6b75",
+            "path": "agent-bridge"
+          },
+          "engines": {
+            "dsh": ">=0.4.0-rc.1 <0.5.0-0"
+          }
+        },
         {
           "version": "0.1.1",
           "publishTimestamp": 1798386272,

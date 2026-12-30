@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import * as methods from './standalone-methods.mjs'
 
 const packageName = '@zaimokuza/dsh-acp-adapter'
-const supported = new Set(['0.3.0-rc.1.5', '0.3.0-rc.2.2'])
+const supported = new Set(['0.4.0-rc.1.4'])
 
 export function matches(fn, expected) {
   return (
@@ -39,6 +39,9 @@ export async function prepare(dir, registry) {
   )
     throw Error('unsupported-standalone')
   const root = dirname(file)
+  // Keep peer identity and module resolution anchored to the installed adapter.
+  // Its DSH dependencies need not be hoisted next to the generated companion.
+  const adapter = createRequire(file)
   const implementations = {}
   const classes = {}
   for (const key of ['prompt', 'executionStream', 'probeAndCache', 'acceptNotification']) {
@@ -53,7 +56,14 @@ export async function prepare(dir, registry) {
       throw Error('incompatible-' + key)
     }
     classes[key] = type
-    const load = (name) => import(name.startsWith('.') ? new URL(name, url).href : name)
+    const load = (name) =>
+      import(
+        name.startsWith('.')
+          ? new URL(name, url).href
+          : name.startsWith('node:')
+            ? name
+            : pathToFileURL(adapter.resolve(name)).href
+      )
     implementations[key] = await spec.bind(original, load, implementations.prompt)
   }
   return function activate() {

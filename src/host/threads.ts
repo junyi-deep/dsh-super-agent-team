@@ -148,7 +148,15 @@ export class Threads {
       // cursor. Never look up their IDs under the default CLI's home.
       const feed =
         kernel &&
-        (await this.feed.read({ kernel, cwd: session.header.cwd ?? space.path, id }).catch(() => undefined))
+        (await this.feed
+          .read({
+            kernel,
+            cwd:
+              session.header.cwd ??
+              this.ctx.workspaceRegistry.environments.mainDirectory(space.defaultEnvironmentId),
+            id,
+          })
+          .catch(() => undefined))
       if (!current()) return invalid('会话已关闭')
       return {
         ok: true,

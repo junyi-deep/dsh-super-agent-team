@@ -82,11 +82,12 @@ test('explicit executable paths and native ACP commands pass through untouched',
   }
 })
 
-test('built-in and legacy entries defer to the standalone bundle in either order', () => {
+test('the built-in entry defers to the standalone bundle in either order', () => {
   const yaml = readFileSync(new URL('../plugins/agent-bridge/cordis.patch.yml', import.meta.url), 'utf8')
   const guards = [...yaml.matchAll(/^      disabled: !!js "(.*)"$/gm)]
-  assert.equal(guards.length, 2)
-  const team = 'dsh-super-agent-team'
+  assert.equal(guards.length, 1)
+  assert.doesNotMatch(yaml, /legacy-preset/)
+  const bridge = 'dsh-agent-bridge'
   const adapter = '@zaimokuza/dsh-acp-adapter'
   for (const [, condition] of guards) {
     const disabled = (...startedBundles: string[]) =>
@@ -94,9 +95,9 @@ test('built-in and legacy entries defer to the standalone bundle in either order
         { get: (key: string) => (key === 'profileContext' ? { startedBundles } : undefined) },
         condition!,
       )
-    assert.equal(disabled(team), false)
-    assert.equal(disabled(team, adapter), true)
-    assert.equal(disabled(adapter, team), true)
+    assert.equal(disabled(bridge), false)
+    assert.equal(disabled(bridge, adapter), true)
+    assert.equal(disabled(adapter, bridge), true)
   }
 })
 

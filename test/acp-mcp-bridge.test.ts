@@ -3,6 +3,10 @@ import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Context } from '@deepseek-ai/cordis'
+import { defineTool, ToolsService } from '@deepseek-ai/dsh-tools'
+import { ToolStep, NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client'
 
 const { buildMcpBridge, teamMcpNames } = await import(
@@ -239,4 +243,118 @@ test('Codex approvals match the wire name while presenting the native name', asy
   assert.equal(lease.elicitationToolName(legacyRequest, toolCall), undefined)
   assert.equal(lease.elicitationToolName(request, legacyCall), undefined)
   assert.equal(lease.elicitationToolName({ ...request, message: 'different question' }, toolCall), undefined)
+})
+
+// A DSH registration can exist for one Agent only. Exercise the actual registry,
+// step capture, approval fence and execution pipeline across a grant change.
+test('Claude MCP follows session grants and does not replay revoked knowledge results', async (t) => {
+  const { createDshToolBridge, createDshToolBridgeKey } = await import(
+    pathToFileURL(join(dest, 'lib/host/tools/bridge.js')).href
+  )
+  const ctx = new Context()
+  const agent = {
+    id: 'owner',
+    session: { header: {} },
+    inbox: { nextStep: [], nextTurn: [] },
+  } as unknown as Agent
+  ctx.provide('systemPrompt', { tools() {} } as never)
+  ctx.provide('agents', {
+    get: (id: string) => (id === agent.id ? agent : undefined),
+    withInitiator: (_: unknown, invoke: () => unknown) => invoke(),
+  } as never)
+  const service = ctx.plugin(ToolsService)
+  await service
+  ctx.tools.setRoot(new NativeToolRegistry())
+  const calls: string[] = []
+  const makeTool = (name: string) =>
+    defineTool({
+      name,
+      description: name,
+      parameters: { query: { type: 'string' }, pageId: { type: 'string' } },
+      host: 'independent',
+      output: { schema: { type: 'string' }, render: (_, text) => [{ type: 'text', text }] },
+      async execute(args, exec) {
+        assert.equal(exec.agent, agent)
+        calls.push(name)
+        if (name === 'knowledge_search' && args.query === 'topic') return 'page7'
+        if (name === 'knowledge_read' && args.pageId === 'page7') return 'session-only evidence'
+        return 'ok'
+      },
+    })
+  const attach = () => {
+    const entries = ['knowledge_search', 'knowledge_read'].map(makeTool)
+    return ctx.tools.include({
+      get: (name, scope) => (scope === agent ? entries.find((entry) => entry.name === name) : undefined),
+      getAll: (scope) => (scope === agent ? entries : []),
+    })
+  }
+  ctx.tools.register(makeTool('other'))
+  const next = () => ({ toolStep: ToolStep.capture(ctx.tools, agent), isActive: () => true })
+  let step = next()
+  const admission = (scope: unknown) => (scope === agent ? step : undefined)
+  const key = createDshToolBridgeKey(admission)
+  const schemas = () =>
+    step.toolStep.declarations.map(({ name, parameters, description }) => ({ name, parameters, description }))
+  const currentKey = () => key(ctx, agent.id, schemas())
+  const prior = currentKey()
+  const revoke = attach()
+  assert.equal(currentKey(), prior)
+  assert.deepEqual(
+    ctx.tools.getAll({} as Agent).map((tool) => tool.name),
+    ['other'],
+  )
+  step = next()
+  const granted = currentKey()
+  assert.notEqual(granted, prior)
+  const lease = await createDshToolBridge(
+    ctx,
+    agent.id,
+    { mcpCapabilities: { http: true } },
+    'claude',
+    schemas(),
+    admission,
+  )
+  const client = new Client({ name: 'sat-knowledge', version: '1.0' })
+  t.after(async () => {
+    lease.endPrompt()
+    await client.close()
+    await lease.close()
+    await service.dispose()
+  })
+  lease.beginPrompt(new AbortController().signal)
+  const { name: server, url } = lease.servers[0]
+  const { configs } = await sdkMcpServers(lease.servers)
+  assert.deepEqual(Object.keys(configs), [server])
+  await client.connect(new StreamableHTTPClientTransport(new URL(url)))
+  const list = async () => (await client.listTools()).tools.map((tool) => tool.name)
+  assert.deepEqual(await list(), ['knowledge_read', 'knowledge_search', 'other'])
+  const search = await client.callTool({ name: 'knowledge_search', arguments: { query: 'topic' } })
+  assert.deepEqual(search.content, [{ type: 'text', text: 'page7' }])
+  const read = () => client.callTool({ name: 'knowledge_read', arguments: { pageId: 'page7' } })
+  assert.deepEqual((await read()).content, [{ type: 'text', text: 'session-only evidence' }])
+  const request = { toolCall: { name: qualify(server, 'knowledge_read') } }
+  assert.equal((await lease.inspectPermission(request)).verifiedToolName, 'knowledge_read')
+  assert.equal(lease.validatePermissionDecision(request), true)
+  // Remove the grant after DSH computes the result, before MCP can send it.
+  ctx.on('tools/result', (exec) => {
+    if (exec.name === 'knowledge_read') revoke()
+  })
+  const stale = await read()
+  assert.equal(stale.isError, true)
+  assert.match(JSON.stringify(stale), /Result withheld/)
+  assert.doesNotMatch(JSON.stringify(stale), /session-only evidence/)
+  assert.equal(lease.validatePermissionDecision(request), false)
+  assert.equal(lease.needsRefresh(), true)
+  assert.deepEqual(await list(), ['other'])
+  assert.equal((await read()).isError, true)
+  assert.equal((await client.callTool({ name: 'knowledge_search' })).isError, true)
+  assert.deepEqual((await client.callTool({ name: 'other' })).content, [{ type: 'text', text: 'ok' }])
+  step = next()
+  assert.equal(currentKey(), prior)
+  const removeRegrant = attach()
+  step = next()
+  assert.notEqual(currentKey(), granted)
+  assert.equal((await read()).isError, true)
+  assert.deepEqual(calls, ['knowledge_search', 'knowledge_read', 'knowledge_read', 'other'])
+  removeRegrant()
 })

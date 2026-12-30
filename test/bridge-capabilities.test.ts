@@ -74,7 +74,13 @@ test('optional capability lifetime, dispatch guard and exact permission receipts
       }),
     },
     workspaceRegistry: {
-      list: () => [{ id: 'w', path: '/work', sessionIds: ['sid'] }],
+      environments: {
+        mainDirectory: (id: string) => {
+          assert.equal(id, 'env')
+          return '/work'
+        },
+      },
+      list: () => [{ id: 'w', defaultEnvironmentId: 'env', sessionIds: ['sid'] }],
       archivedSessionIds: [],
     },
   }

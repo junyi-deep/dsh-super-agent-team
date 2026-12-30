@@ -20,10 +20,11 @@ function connection(text) {
   text = replace(text, "const CLAUDE_NATIVE_SUBAGENT_CAPABILITY = 'nativeSubagentSessions';", '')
   text = range(text, '/** Preserve standard ACP notifications', '/**\n * 会话清理类 RPC', '')
   text = replace(text, '    enableClaudeDraftSubagents;', '    bridgeChildren;')
-  text = replace(
+  text = range(
     text,
-    'this.enableClaudeDraftSubagents = options.enableClaudeDraftSubagents === true;',
-    'this.bridgeChildren = options.bridgeChildren;',
+    '        this.enableClaudeDraftSubagents =',
+    '        const app = this.registerClientHandlers(client);',
+    '        this.bridgeChildren = options.bridgeChildren;\n',
   )
   text = range(
     text,
@@ -31,44 +32,29 @@ function connection(text) {
     '\n                    },\n                    clientInfo:',
     '...(this.bridgeChildren ? { subagents: {} } : {}),',
   )
-  text = range(
-    text,
-    '        if (this.enableClaudeDraftSubagents &&',
-    "        app.onNotification('session/update'",
-    '',
-  )
+  // Let the upstream prompt owner enforce generation lifetime and revocation.
+  // Only its lookup key changes. Keep the child's own ID in the payload.
   text = replace(
     text,
     ".onRequest('session/request_permission', ({ params }) => {",
-    `.onRequest('session/request_permission', ({ params, signal }) => {
-            const owner = this.bridgeChildren?.requestRoot(params.sessionId) ?? params.sessionId;`,
+    ".onRequest('session/request_permission', ({ params, signal }) => {",
   )
   text = replace(
     text,
-    '!this.activeSessionIds.has(params.sessionId) ||\n                !this.activePromptSessionIds.has(params.sessionId)',
-    '!this.activeSessionIds.has(owner) ||\n                !this.activePromptSessionIds.has(owner)',
-  )
-  text = replace(
-    text,
-    'return this.observePermissionCheck(params.sessionId, () => handler(params));',
-    'return this.observePermissionCheck(owner, () => handler(params, signal));',
+    'return this.observePermissionCheck(params.sessionId, () => handler(params), cancelled);',
+    `const owner = this.bridgeChildren?.requestRoot(params.sessionId) ?? params.sessionId;
+            return this.observePermissionCheck(owner, () => handler(params, signal), cancelled);`,
   )
   text = replace(
     text,
     ".onRequest('elicitation/create', ({ params }) => {",
     ".onRequest('elicitation/create', ({ params, signal }) => {",
   )
-  text = replace(
-    text,
-    'if (!this.hostOperationsAllowed() || (sessionId !== undefined && !this.activeSessionIds.has(sessionId)))',
-    `const owner = this.bridgeChildren?.requestRoot(sessionId) ?? sessionId;
-            if (!this.hostOperationsAllowed() || (owner !== undefined && !this.activeSessionIds.has(owner)) ||
-                (owner !== sessionId && !this.activePromptSessionIds.has(owner)))`,
-  )
   return replace(
     text,
-    'return this.observePermissionCheck(sessionId, () => handler(params));',
-    'return this.observePermissionCheck(owner, () => handler(params, signal));',
+    "return this.observePermissionCheck(sessionId, () => handler(params), { action: 'decline' });",
+    `const owner = this.bridgeChildren?.requestRoot(sessionId) ?? sessionId;
+            return this.observePermissionCheck(owner, () => handler(params, signal), { action: 'decline' });`,
   )
 }
 
@@ -241,10 +227,13 @@ function publishBackground(sessionKey, runtime, context, delegations) {
 // and leave every preceding event and digest untouched.
 async function publishColdChild(storage, persistence, header, label) {
   const parentId = header.parentSession
+  const deleted = () => storage.isSessionDeleted(parentId) || storage.isSessionDeleted(header.id)
+  if (deleted()) return
   const [record] = await storage.activitySnapshot(parentId, 1, {
     ownerDshSessionId: parentId,
     promptAnchorMessageId: EXTERNAL_SUBAGENT_ACTIVITY_ANCHOR,
   })
+  if (deleted()) return
   const expected = record && storedProjection(record)?.expected
   if (
     !expected ||
@@ -257,6 +246,8 @@ async function publishColdChild(storage, persistence, header, label) {
   const writer = await persistence.open(parentId, 'write')
   try {
     const { events } = await writer.read()
+    // A deletion may have won while we were waiting for the cold parent writer.
+    if (deleted()) return
     if (!sameProjection({ meta: writer.header, events }, expected))
       throw new Error('ACP_SUBAGENT_PROJECTION_CONFLICT')
     if (events.some((event) => event.type === 'subagent/catalog' && event.data.childId === header.id)) return
@@ -393,8 +384,8 @@ export async function buildChildSessions(dest) {
   await rewrite('runtime/session/prompt-permission', (text) =>
     replace(
       text,
-      'humanOnly: isOpenCodeChildPermission(',
-      'humanOnly: scope.bridgeChild === true || isOpenCodeChildPermission(',
+      'humanOnly: humanOnly ||',
+      'humanOnly: scope.bridgeChild === true || humanOnly ||',
     ),
   )
   await rewrite('host/subagent/external-projector', projector)

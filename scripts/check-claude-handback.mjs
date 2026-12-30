@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { PassThrough } from 'node:stream'
+import { realpathSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 import { resolve } from 'node:path'
 import { registerHooks } from 'node:module'
@@ -10,9 +11,11 @@ const { ChildSessions, childService } = await load('host/subagent/bridge-childre
 // Use the development host only for peer dependencies that DSH injects at
 // runtime. All ACP modules and its SDK below come from the package under test.
 const peers = import.meta.resolve('@zaimokuza/dsh-acp-adapter/package.json')
+const adapter = pathToFileURL(realpathSync(resolve(root, 'lib'))).href + '/'
 const hooks = registerHooks({
   resolve(name, context, next) {
-    if (name.startsWith('@deepseek-ai/')) return next(name, { ...context, parentURL: peers })
+    if (name.startsWith('@deepseek-ai/') && context.parentURL?.startsWith(adapter))
+      return next(name, { ...context, parentURL: peers })
     return next(name, context)
   },
 })
@@ -239,7 +242,11 @@ assert.equal(tracker.projections()[0].result.text, 'second')
   const root = 'session-parent'
   const records = new Map(),
     sessions = new Map()
+  const deleted = new Set()
   const memory = {
+    isSessionDeleted(id) {
+      return deleted.has(id)
+    },
     async upsertActivity(record) {
       records.set(record.dshSessionId, record)
       return record
@@ -322,6 +329,17 @@ assert.equal(tracker.projections()[0].result.text, 'second')
   assert.equal(sessions.get(leaf.sessionId).header.parentSession, parent.sessionId)
   assert.deepEqual(await projector.repairInterrupted(), { committed: 2, repaired: 0, conflicted: 0 })
   assert.equal((await sessions.get(parent.sessionId).read()).events.length, 8)
+  const probe = { ...sessions.get(leaf.sessionId).header, id: 'session-dsh-acp-' + '0'.repeat(32) }
+  const writer = sessions.get(parent.sessionId)
+  const read = writer.read.bind(writer)
+  writer.read = async () => {
+    const snapshot = await read()
+    deleted.add(probe.id)
+    return snapshot
+  }
+  await publishColdChild(memory, persistence, probe, 'removed')
+  assert(deleted.has(probe.id))
+  assert.equal((await read()).events.length, 8)
   await projector.close()
 }
 

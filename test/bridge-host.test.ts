@@ -75,7 +75,15 @@ async function fixture(t: TestContext, order: Plugin[]) {
       },
     },
     workspaceRegistry: {
-      list: () => [{ id: 'work', path: '/work', title: 'Work', sessionIds: items.map((i) => i.sessionId) }],
+      environments: {
+        mainDirectory: (id: string) => {
+          assert.equal(id, 'env')
+          return '/work'
+        },
+      },
+      list: () => [
+        { id: 'work', defaultEnvironmentId: 'env', title: 'Work', sessionIds: items.map((i) => i.sessionId) },
+      ],
       archivedSessionIds: [],
     },
     llm: { listProviders: () => [{ id: 'dsh' }], listModels: async () => [{ id: 'test' }] },
