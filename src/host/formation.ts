@@ -116,6 +116,42 @@ export function formationInput(goal: string) {
   return { prefix, target: targeted?.[1], raw: (targeted?.[2] ?? body).trim() }
 }
 
+function commandClauses(text: string) {
+  return text
+    .replace(formation, '')
+    .split(/[，,。；;\n]/)
+    .map((v) => v.trim().replace(/^(?:请帮我|请|帮我)?(?:优先|先|同时)?\s*/, ''))
+}
+
+// Keep titles as data. A title can itself contain punctuation, @mentions,
+// kernel names or instructions. Only a direct owner clause can select it.
+function historyRequest(raw: string) {
+  const titles: string[] = []
+  const masked = raw
+    .replaceAll('\uFFFC', ' ')
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/^[ \t]*>.*$|`[^`\n]*`|“[^”]*”|「[^」]*」|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/gm, (part) => {
+      if (!/^[“「"']/.test(part)) return ' '
+      const index = titles.length
+      titles.push(part.slice(1, -1).trim())
+      return '\uFFFC' + index + '\uFFFC'
+    })
+  const commands = masked.replace(/\uFFFC\d+\uFFFC/g, ' ')
+  const strict = commandClauses(masked).filter((v) =>
+    /^(?:只|仅)(?:复用|重用|沿用|使用(?=已有|现有|历史|存量|当前工作区|本工作区|标题|名称)).*(?:会话|对话)\s*(?:$|来|作为|负责|参与|并|完成|(?:自动)?(?:编队|组队|建队))/.test(
+      v,
+    ),
+  )
+  if (!strict.length) return { commands }
+  const match = strict[0]!.match(
+    /^(?:只|仅)(?:复用|重用|沿用|使用)\s*(?:(?:当前|本)工作区的?)?\s*(?:(?:标题|名称)为?\s*\uFFFC(\d+)\uFFFC\s*的?)?\s*(?:已有|现有|历史|存量)?\s*(claude(?:\s*code)?|codex|open\s*code|pi|dsh)?\s*(?:内核的?)?\s*(?:会话|对话)(?=\s*(?:$|来|作为|负责|参与|并|完成|(?:自动)?(?:编队|组队|建队)))/i,
+  )
+  const title = match?.[1] ? titles[Number(match[1])] : undefined
+  if (strict.length !== 1 || !match || (match[1] && !title))
+    throw Error('请先指定一个内核，或用「」标明唯一的会话标题')
+  return { commands, exclusive: { title, engines: kernels(match[0]) } }
+}
+
 // Only the owner's direct request grants access to other sessions or creates
 // new sessions. Never infer a grant from model output, history, or team goals.
 export function formationPolicy(
@@ -134,18 +170,12 @@ export function formationPolicy(
     : raw
   need(!prefix || request, '请补充角色或任务目标')
   // Quoted examples, code and Markdown block quotes aren't account grants.
-  const commands = raw
-    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
-    .replace(/`[^`\n]*`|“[^”]*”|「[^」]*」|^[ \t]*>.*$/gm, ' ')
-    .replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, ' ')
+  const { commands, exclusive } = historyRequest(raw)
   const text = commands.replace(/(^|[\s，。,:：、；;！!])@[^\s，。,:：、；;！!]+/g, '$1 ')
   const source = prefix + text
   // Restrict grants to imperative clauses. A task about implementing a
   // "new session" button or quoting a prompt should not create any sessions.
-  const clauses = text
-    .replace(formation, '')
-    .split(/[，,。；;\n]/)
-    .map((v) => v.trim().replace(/^(?:请帮我|请|帮我)?(?:优先|先|同时)?\s*/, ''))
+  const clauses = commandClauses(text)
   // A draft may still have the execution prefix after the owner asks to stop at setup.
   const setupOnly =
     hold.test(source) ||
@@ -183,7 +213,9 @@ export function formationPolicy(
     /(?:不(?!足|够|匹配)|别|无需|禁止|勿|暂缓|取消)[^，。；;,\n]{0,8}(?:新建|新开|创建|新增|增加|添加|补齐|补充|补全|补足|补员|加人|扩员|建会话)|(?:只|仅)(?:能|允许|限)?\s*(?:使用|复用|重用|沿用|用|从)?\s*(?:现有|已有|历史|存量|当前成员|本队)|先确认|确认后|先问我/.test(
       text,
     )
-  const canCreate = !discussion && !disallowCreate && !(seats.length && forbidden.includes('dsh'))
+  need(!exclusive || (!discussion && !disallowReuse), '请先确认是否允许复用指定的会话')
+  const canCreate =
+    !exclusive && !discussion && !disallowCreate && !(seats.length && forbidden.includes('dsh'))
   const singleNative = seats.length === 1 && canCreate
   // The default auto-fill chip and references to the leader do not authorize
   // a second hire. Keep explicitly requested mixed rosters working.
@@ -203,8 +235,9 @@ export function formationPolicy(
     commands,
     request,
     setupOnly,
-    reuse: !discussion && !disallowReuse && reuse.length > 0,
-    historyEngines: kernels([...reuse, ...searches].join(' ')),
+    exclusive,
+    reuse: !!exclusive || (!discussion && !disallowReuse && reuse.length > 0),
+    historyEngines: exclusive?.engines ?? kernels([...reuse, ...searches].join(' ')),
     create: (create && canCreate) || singleNative || defaultFill,
     defaultFill,
     singleNative,
@@ -226,8 +259,8 @@ export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead
   const denied = new Set<string>()
   const allowed = (r: Row) =>
     !r.unavailable && !denied.has(r.id) && !policy.forbidden.includes(r.engine ?? engine(r.provider))
-  const eligible = (r: Row) =>
-    r.id !== lead.id && !privateSessions.has(r.id) && !joined.has(r.id) && !sessionPaused(s, r.id)
+  const canWork = (r: Row) => r.id !== lead.id && !privateSessions.has(r.id) && !sessionPaused(s, r.id)
+  const eligible = (r: Row) => canWork(r) && !joined.has(r.id)
   const selected = new Set<Row>()
   for (const mention of policy.commands.matchAll(/@/g)) {
     const before = policy.commands.slice(0, mention.index)
@@ -255,6 +288,34 @@ export function sessionAccess(s: State, c: Catalog, team: Team | undefined, lead
     )
     const counts = new Map<string, number>()
     for (const r of pool) counts.set(r.title, (counts.get(r.title) ?? 0) + 1)
+    if (policy.exclusive) {
+      // Apply the same restriction to existing members and invitations, both
+      // during planning and at commit. Never fall back to the leader.
+      selected.clear()
+      const permitted = new Set<string>()
+      if (policy.exclusive.title) {
+        const exact = roots.filter(
+          (r) =>
+            r.title.trim() === policy.exclusive?.title &&
+            (!policy.historyEngines.length || policy.historyEngines.includes(r.engine ?? engine(r.provider))),
+        )
+        need(exact.length === 1, '未找到唯一的指定会话，请核对当前工作区的标题和内核')
+      }
+      for (const r of pool) {
+        if (policy.exclusive.title && r.title.trim() !== policy.exclusive.title) continue
+        if (counts.get(r.title) !== 1 || r.running || r.pending || !canWork(r)) continue
+        if (!joined.has(r.id)) {
+          if (selected.size >= 32) continue
+          selected.add(r)
+        }
+        permitted.add(r.id)
+      }
+      need(
+        !policy.exclusive.title || permitted.size === 1,
+        '未找到唯一可用的指定会话，请核对当前工作区的标题、内核和忙闲状态',
+      )
+      return { selected, allowed: (row: Row) => permitted.has(row.id) }
+    }
     // Prefer title matches before applying the prompt budget. Ties retain
     // the order of DSH's own directory, and no transcript has to be opened.
     const query = policy.request.toLowerCase()

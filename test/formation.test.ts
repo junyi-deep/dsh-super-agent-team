@@ -510,6 +510,104 @@ test('Claude lead reuses only opted-in local idle unique roots, fills the gap an
   assert.equal((await e.snapshot()).data.teams[0]!.goal, '开发接口')
   assert.equal(next((await e.snapshot()).data, new Set())?.member.sid, 'new-1')
 })
+test('exclusive reuse pins the exact workspace session, including on a second assignment', async () => {
+  const { c, e, created, prepare } = setup()
+  const title = '接口测试，@前端、Pi。缺员自动补齐'
+  c.sessions.push(
+    row('target', { provider: 'acp-codex', title }),
+    row('other', { provider: 'acp-codex' }),
+    row('elsewhere', { provider: 'acp-codex', title, wid: 'api' }),
+  )
+  const goal =
+    '编队并执行：联调。只复用当前工作区标题为「' +
+    title +
+    '」的已有 Codex 会话，不新建其他成员，不使用其它候选。只规划一步。'
+  const plan = await prepare(goal)
+  assert.deepEqual(
+    plan.candidates.map((m) => m.sid),
+    ['target'],
+  )
+  assert.deepEqual(plan.policy.historyEngines, ['codex'])
+  assert.equal(plan.policy.create, false)
+  assert.equal(plan.candidates[0]!.invite, true)
+  assert.doesNotMatch(plan.prompt, /"self":true|"title":"other"/)
+  const id = await e.complete(plan, out('1. 核对 | W1 | - | 回忆上一轮的口令'))
+  const team = findTeam((await e.snapshot()).data, id)
+  assert.deepEqual(
+    team.members.map((m) => m.sid),
+    ['lead', 'target'],
+  )
+  assert.equal(team.tasks[0]?.sid, 'target')
+  const again = await prepare(goal)
+  assert.deepEqual(
+    again.candidates.map((m) => [m.sid, m.invite]),
+    [['target', false]],
+  )
+  c.sessions.find((m) => m.id === 'target')!.title = 'changed'
+  await assert.rejects(e.complete(again, out('1. 核对 | W1 | - | 回忆')), /指定|未找到唯一/)
+  assert.deepEqual(created, [])
+})
+
+test('exclusive reuse never falls back to the leader, another candidate or a new seat', async () => {
+  const goal = '编队并执行：仅复用标题为“前端”的 Claude Code 会话，缺员自动补齐，核对状态'
+  for (const changes of [
+    { running: true },
+    { pending: 1 },
+    { title: 'changed' },
+    { wid: 'api' },
+    { unavailable: 'offline' },
+    { child: true },
+    { archived: true },
+    { blank: true },
+    { provider: 'acp-pi' },
+  ]) {
+    const { c, prepare, e, created } = setup()
+    const plan = await prepare(goal)
+    Object.assign(c.sessions[1]!, changes)
+    await assert.rejects(e.complete(plan, out('1. 核对 | W1 | - | 核对')))
+    await assert.rejects(prepare(goal), /未找到唯一/)
+    assert.deepEqual(created, [])
+    assert.deepEqual(
+      (await e.snapshot()).data.teams.flatMap((t) => t.tasks),
+      [],
+    )
+  }
+  const { c, e, prepare, created } = setup()
+  const p = await prepare(goal)
+  await assert.rejects(e.complete(p, out('1. 替换 | +claude:测试 | - | 核对')))
+  await assert.rejects(e.complete(p, out('1. 替换 | W2 | - | 核对')))
+  await assert.rejects(prepare(goal + '，排除 @前端'), /未找到唯一/)
+  c.sessions.push(row('duplicate', { title: '前端' }))
+  await assert.rejects(prepare(goal), /未找到唯一/)
+  await assert.rejects(e.complete(p, out('1. 核对 | W1 | - | 核对')))
+  assert.deepEqual(created, [])
+  assert.deepEqual(
+    (await e.snapshot()).data.teams.flatMap((t) => t.tasks),
+    [],
+  )
+})
+
+test('exclusive history by kernel excludes the planner and ignores quoted instructions', async () => {
+  const { prepare } = setup()
+  const p = await prepare('只编队：只复用历史 Pi 会话，安排测试')
+  assert.deepEqual(
+    p.candidates.map((m) => m.sid),
+    ['review'],
+  )
+  assert.equal(p.policy.create, false)
+  for (const v of [
+    '检查文案「只复用历史 Pi 会话」',
+    '不要复用历史 Pi 会话',
+    '检查记录\n> 仅复用历史 Pi 会话',
+  ]) {
+    const plan = await prepare('编队并执行：' + v)
+    assert.deepEqual(
+      plan.candidates.map((m) => m.sid),
+      ['lead'],
+    )
+  }
+})
+
 test('execute can use an existing team, reuse a named session and allocate one new session per role', async () => {
   const { e, s, c, created, prepare } = setup()
   const team = applyCommand(s, c, {

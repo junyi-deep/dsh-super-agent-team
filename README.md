@@ -34,10 +34,10 @@ https://github.com/junyi-deep/dsh-super-agent-team
 
 已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
 
-以下示例安装 Team 0.14.0，适用于 DSH 0.4.0-rc.1 至 0.4.x。DSH 0.3.x 请在市场选择 Team 0.12.1。退出宿主，使用相同版本和 `DSH_HOME` 的 CLI，将 `web` 替换为实际配置名。
+以下示例安装 Team 0.14.1，适用于 DSH 0.4.0-rc.1 至 0.4.x。DSH 0.3.x 请在市场选择 Team 0.12.1。退出宿主，使用相同版本和 `DSH_HOME` 的 CLI，将 `web` 替换为实际配置名。
 
 ```sh
-dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#0c0eff8fcdb40a5d5b6b328dc19ba4b485f212e8' --save-exact
+dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#8cfea264ede454e05b084e3018ca7b2e62f59c30' --save-exact
 ```
 
 已有 `sat-acp` 旧配置时，按[离线迁移说明](docs/migration.md#使用离线迁移工具)核对模块名。重启后，在「发现」中刷新索引。若只看到「有新版本」，检查当前 profile 的 `package.json` 中的 Git 仓库、40 位提交号和插件路径。
@@ -78,6 +78,7 @@ dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-
 
 - **复用历史会话**仅在本次要求中生效。插件按标题与内核匹配同工作区的空闲 DSH 主会话，最多提供 32 个历史候选，跳过空白、归档、暂停、重名和子代理。主控不读取候选聊天记录，选中的会话保留自己的上下文。也可用 `@会话标题` 点名本工作区名称唯一的主会话。尚未接入 DSH 的外部 CLI 历史不会自动导入。
 - **缺员自动补齐**在自主模式下默认开启。明确要求编队时优先使用队内同角色、同内核成员，缺少时按指定内核在本工作区创建。协作模式需单独开启。关闭本次选项或写明「不新建会话」可仅保留待补角色。普通对话和未请求成员的任务规划不会触发默认创建。
+- **指定唯一执行会话**时，例如 `编队并执行：只复用当前工作区标题为「接口联调」的已有 Codex 会话，核对刚才的接口约定`。标题、内核或会话状态不匹配时会停止派发。主控不会替它执行，也不会另建会话。
 - **待补员**可从聊天回执、工作区小队列表或编排面板点「一键补齐」，也可点「已有会话」选角色、匹配内核的空闲会话后绑定。相同角色和内核的多个待分配步骤共用一名成员。只编队时补员不派发任务，已有步骤继续按原审批规则执行。计划最多 16 行，格式、权限或依赖校验失败时整轮不派发，请查看团队消息后重试。
 
 「编排」按执行会话合并节点，默认展示全部任务。节点内超过四行可滚动，底部可聚焦本轮和未结束的任务。点击任务查看结果和处理审批，点击成员展开会话及原生子代理。拖动画布、缩放或展开全部历史。右上角可打开成员、任务列表、消息、审批和设置。浮卡支持放大和还原，按 Escape 关闭并返回触发按钮。
@@ -156,7 +157,7 @@ pnpm pack:plugins
 等待运行中的会话和任务结束，退出宿主。使用对应版本的 DSH CLI 和相同的 `DSH_HOME`。示例使用 Web 测试档案，安装后重启 DSH。
 
 ```sh
-dsh plugin --profile web add "$PWD/dist/dsh-super-agent-team-0.14.0.tgz"
+dsh plugin --profile web add "$PWD/dist/dsh-super-agent-team-0.14.1.tgz"
 ```
 
 本机 DSH Tauri 在冷启动时可能把通过 `file:` 安装的压缩包当作过期内置插件移除。本地验收可为构建产物创建独立的本机 Git 安装源。以下示例适用于 macOS 的 `tauri` 档案，已安装合并版的用户先按[迁移说明](docs/migration.md)备份并迁移配置。
