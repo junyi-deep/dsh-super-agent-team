@@ -184,6 +184,7 @@ export function prepareChat(
     mode: team?.mode,
     planApprovalVersion: team ? planApprovalVersion(team) : 0,
     memberProvider: team?.memberProvider,
+    memberProviderEngine: team?.memberProviderEngine,
     setupOnly,
     retryRoster,
     retrySeat: retryRoster && policy.singleNative ? previous.nativeSeat : undefined,
@@ -380,7 +381,10 @@ export function commitChat(
   const parsed = typeof reply === 'string' ? parseRows(p, reply) : reply
   const t = openChat(s, c, p, parsed)
   const start = t.tasks.length
-  need(t.memberProvider === p.memberProvider, '新成员默认内核已改变，请重新编队')
+  need(
+    t.memberProvider === p.memberProvider && t.memberProviderEngine === p.memberProviderEngine,
+    '新成员默认内核已改变，请重新编队',
+  )
   if (!p.setupOnly && !t.goal && (!p.tid || t.chatAt)) t.goal = p.request
   const { selected, allowed } = sessionAccess(s, c, t, lead, p.policy)
   const mission = p.setupOnly ? undefined : (p.mission ?? addMission(t, p.request))

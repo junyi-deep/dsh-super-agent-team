@@ -1,73 +1,67 @@
-// Exercise each real distribution in an isolated local Git repository. The
-// public market is left at the currently published versions for local builds.
+// Exercise a real Team export and index update in an isolated repository.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
-import { marketInstallTarget, parseMarketIndex } from '@deepseek-ai/dsh-plugin-market-index'
-import { gitMarketIndexSource } from '@deepseek-ai/dsh-plugin-market-index/source'
+import { checkMarket } from './market.mjs'
+import { readManifest, teamArgs } from './team.mjs'
+
+teamArgs()
+const pkg = readManifest()
+const index = JSON.parse(readFileSync('index.json', 'utf8'))
+const published = checkMarket(index)
 const cwd = mkdtempSync(join(tmpdir(), 'sat-release-check-'))
-const read = (file) => JSON.parse(readFileSync(file, 'utf8'))
-const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim()
-const scripts = (name) => resolve('scripts', name + '.mjs')
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')))
+const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8' }).trim()
+const script = (name) => resolve('scripts', name + '.mjs')
+const update = (...args) =>
+  execFileSync(process.execPath, [script('update-market'), ...args], { cwd, env, stdio: 'pipe' })
+const read = (file) => JSON.parse(readFileSync(join(cwd, file), 'utf8'))
+const write = (file, data) => writeFileSync(join(cwd, file), JSON.stringify(data, null, 2) + '\n')
 try {
+  const out = join(cwd, 'runtime')
+  execFileSync(process.execPath, [script('export-dist'), out, 'team'])
   git('init', '-q')
-  for (const name of ['index.json', 'plugins', 'package.json'])
-    cpSync(name, join(cwd, name), { recursive: true })
-  let last
-  for (const id of ['team', 'agent-bridge']) {
-    const pkg = read('plugins/' + id + '/package.json')
-    const out = join(cwd, 'runtime-' + id)
-    execFileSync(process.execPath, [scripts('export-dist'), out, id])
-    git('read-tree', '--empty')
-    git('--work-tree=' + out, 'add', '--force', '--all', '--', '.')
-    const tree = git('write-tree')
-    const sha = git(
-      '-c',
-      'user.name=CI',
-      '-c',
-      'user.email=ci@example.invalid',
-      'commit-tree',
-      tree,
-      '-m',
-      'local-only',
-    )
-    const url = pkg.repository.replace(/^github:/, 'https://github.com/')
-    const prev = read(join(cwd, 'index.json')).plugins.find((p) => p.name === pkg.name)?.versions[0]
-    if (prev?.version === pkg.version) {
-      assert.equal(
-        git('show', sha + ':' + (id === 'team' ? '' : 'agent-bridge/') + 'package.json').trim(),
-        JSON.stringify(pkg, null, 2),
-      )
-      continue
-    }
-    execFileSync(process.execPath, [scripts('update-market'), sha, id], { cwd })
-    const actual = read(join(cwd, 'index.json'))
-    const index = parseMarketIndex(actual, gitMarketIndexSource(url))
-    const entry = index.plugins.find((p) => p.name === pkg.name)
-    assert.equal(entry.versions[0].version, pkg.version)
-    assert.equal(entry.versions[0].source.commit, sha)
-    if (last) assert.deepEqual(actual.plugins[0], last)
-    last = actual.plugins[0]
-    const expected = gitMarketIndexSource(url) + '#' + sha + (id === 'team' ? '' : '&path:/agent-bridge')
-    assert.equal(marketInstallTarget(pkg.name, entry.versions[0]).spec, expected)
-    const other = git(
-      '-c',
-      'user.name=CI',
-      '-c',
-      'user.email=ci@example.invalid',
-      'commit-tree',
-      tree,
-      '-m',
-      'different',
-    )
-    assert.throws(
-      () => execFileSync(process.execPath, [scripts('update-market'), other, id], { cwd, stdio: 'pipe' }),
-      /Already published/,
-    )
-  }
-  console.log('Local Git distribution export and independent market target checks passed.')
+  git('--work-tree=' + out, 'add', '--force', '--all', '--', '.')
+  const tree = git('write-tree')
+  const commit = (message) =>
+    git('-c', 'user.name=CI', '-c', 'user.email=ci@example.invalid', 'commit-tree', tree, '-m', message)
+  const sha = commit('local-only')
+  assert.deepEqual(JSON.parse(git('show', sha + ':package.json')), pkg)
+  cpSync('plugins/team/package.json', join(cwd, 'plugins/team/package.json'))
+
+  // Rehearse a new release even when HEAD already has its public pin. Remove
+  // that version only from this temporary copy, keeping all historical pins.
+  const team = index.plugins.find((p) => p.name === pkg.name)
+  if (published.versions[0].version === pkg.version) team.versions.shift()
+  write('index.json', index)
+  const workspace = JSON.parse(readFileSync('package.json', 'utf8'))
+  write('package.json', { ...workspace, version: team.versions[0].version })
+  assert.throws(() => update(sha, 'agent-bridge'), /Usage:/)
+  assert.throws(() => update(sha, 'team', 'agent-bridge'), /Usage:/)
+  assert.deepEqual(read('index.json'), index)
+
+  update(sha, 'team')
+  const actual = read('index.json')
+  const [latest, ...history] = checkMarket(actual).versions
+  assert.equal(latest.version, pkg.version)
+  assert.equal(latest.source.commit, sha)
+  assert.equal(latest.engines.dsh, pkg.engines.dsh)
+  assert.deepEqual(history, team.versions)
+  assert.equal(read('package.json').version, pkg.version)
+  const others = (data) => data.plugins.filter((p) => p.name !== pkg.name)
+  assert.deepEqual(others(actual), others(index))
+  update(sha)
+  assert.throws(() => update(commit('different')), /Already published/)
+  assert.deepEqual(read('index.json'), actual)
+
+  const legacy = actual.plugins.find((p) => p.name === 'dsh-agent-bridge')
+  legacy.versions[0].source.commit = sha
+  write('index.json', actual)
+  assert.throws(() => update(sha), /Bridge market pins/)
+  assert.deepEqual(read('index.json'), actual)
+  console.log('Team distribution, immutable market updates and legacy Git sources verified.')
 } finally {
-  rmSync(cwd, { recursive: true, force: true })
+  rmSync(cwd, { recursive: true, force: true, maxRetries: 4 })
 }

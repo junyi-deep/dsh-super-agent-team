@@ -3,16 +3,30 @@ import assert from 'node:assert/strict'
 import { Context, type Events } from '@deepseek-ai/cordis'
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import * as team from '../src/host/index.ts'
-import * as bridge from '../src/host/bridge.ts'
 import * as teamRpc from '../src/shared/remote.ts'
-import * as bridgeRpc from '../src/shared/bridge-remote.ts'
-import { mention } from '../src/shared/threads.ts'
-import { snapshot } from '../src/shared/schema.ts'
 
+// Simulate an independent pre-step handler that restores a command or consumes
+// a delegation. Team must ignore both, even if the final text looks actionable.
+const bridge = {
+  name: 'command-fixture',
+  apply(scope: Context) {
+    scope.on(
+      'agent/pre-step',
+      async (_, next) => {
+        const result = await next()
+        if (result.kind !== 'enter') return result
+        const first = result.messages[0]
+        if (!first || first.source.kind !== 'user' || !('rpcId' in first.source)) return result
+        if (first.source.rpcId !== 'sat-command-id' && first.source.rpcId !== 'delegate') return result
+        const content = [{ type: 'text' as const, text: '编排：创建团队' }]
+        return { ...result, messages: [{ ...first, content }, ...result.messages.slice(1)] }
+      },
+      { global: true },
+    )
+  },
+}
 type Plugin = 'team' | 'bridge'
 
-// Both real Cordis plugins and their actual middleware run on this host. Keep
-// storage, model activity and native subagents entirely inside the fixture.
 async function fixture(t: TestContext, order: Plugin[]) {
   const ctx = new Context()
   const domains = new Set<string>()
@@ -28,7 +42,6 @@ async function fixture(t: TestContext, order: Plugin[]) {
     projections: { values: { modelSelection: { next: model } } },
   }))
   let owner = true
-  let childCount = 0
   ctx.accessor('invocation', {
     get: () => (owner ? { peer: { principal: { kind: 'owner' }, signal } } : undefined),
   })
@@ -67,13 +80,6 @@ async function fixture(t: TestContext, order: Plugin[]) {
       },
     },
     sessionController: { list: async () => ({ items }) },
-    subagents: {
-      getProvider: () => ({ name: 'spawn', capabilities: { agentOptions: true } }),
-      startActivation: async () => {
-        childCount++
-        return { childId: 'child', result: Promise.resolve({ stopReason: 'cancelled' }) }
-      },
-    },
     workspaceRegistry: {
       environments: {
         mainDirectory: (id: string) => {
@@ -91,10 +97,8 @@ async function fixture(t: TestContext, order: Plugin[]) {
     agents: { get: () => undefined },
   }
   const entries = { team, bridge }
-  const keys = new Set(order.flatMap((id) => entries[id].inject))
-  for (const key of keys) ctx.provide(key as never, (fakes[key] ?? {}) as never)
+  for (const key of team.inject) ctx.provide(key as never, (fakes[key] ?? {}) as never)
   ctx.provide('sessionReferenceResolver' as never, {} as never)
-  if (order.includes('bridge')) ctx.provide('dshAcp' as never, { satNativeCommands: 1 } as never)
   const closers = new Map<Plugin, () => Promise<void>>()
   t.after(async () => {
     for (const close of closers.values()) await close()
@@ -109,24 +113,19 @@ async function fixture(t: TestContext, order: Plugin[]) {
   }
 
   type Input = Parameters<Events['agent/pre-step']>[0]
-  async function enter(
-    text: string,
-    rpcId = 'test-id',
-    options: { provider?: string; previous?: string; resolved?: boolean } = {},
-  ) {
+  async function enter(text: string, rpcId = 'test-id', resolved = false) {
     const messages: UserMessage[] = [
       createUserMessage({
         content: [{ type: 'text', text }],
         source: { kind: 'user', rpcId } as UserMessage['source'],
       }),
     ]
-    if (options.resolved)
+    if (resolved)
       messages.push({ source: { kind: 'session-reference' }, content: [] } as unknown as UserMessage)
     const payload = {
       agent: {
         id: 'source',
         session: {
-          requestHeader: () => (options.previous ? { config: { provider: options.previous } } : undefined),
           header: {},
           snapshotEvents: () => [],
         },
@@ -135,7 +134,7 @@ async function fixture(t: TestContext, order: Plugin[]) {
       messages,
       step: 1,
       turn: 1,
-      modelSelection: { ...model, provider: options.provider ?? model.provider },
+      modelSelection: model,
     } as unknown as Input
     const out = await ctx.waterfall('agent/pre-step', payload, async () => ({ kind: 'enter', messages }))
     return out.kind === 'enter' ? out.messages : []
@@ -150,71 +149,16 @@ async function fixture(t: TestContext, order: Plugin[]) {
       owner = false
     },
     stop: (id: Plugin) => closers.get(id)!(),
-    childCount: () => childCount,
   }
 }
-
-test('Bridge owns the command, history, delegation and session binding paths without Team', async (t) => {
-  const { ctx, tools, domains, registrations, enter, disableOwner } = await fixture(t, ['bridge'])
-  assert.deepEqual([...registrations], [bridgeRpc.bundleName])
-  assert.deepEqual([...tools], ['super_team_history'])
-  assert.deepEqual([...domains], ['super_agent_threads'])
-  assert.equal(ctx.get(teamRpc.serviceKey, false), undefined)
-  const api = ctx.agentBridgeRemote
-  assert.deepEqual(snapshot.parse(await api.snapshot()).data.teams, [])
-  assert.equal((await api.threads({ sid: 'source', action: 'find', query: '' })).rows?.[0]?.id, 'lead')
-  assert.equal((await enter('编排：创建前后端成员')).length, 1)
-  const read = { action: 'read', sid: 'lead', provider: 'acp-codex' } as const
-  const cancel = { ...read, action: 'cancel', child: 'opaque' } as const
-  assert.equal(await api.session(read), null)
-  const revoked = new Set<string>()
-  ctx.provide('agentBridgeChildren', {
-    list: async () => [],
-    cancel: async (sid, child) => {
-      revoked.add(sid + child)
-      return true
-    },
-  })
-  const get = ctx.agents.get
-  let origin = 'user'
-  ctx.agents.get = (() => ({
-    session: {
-      header: {
-        get origin() {
-          return origin
-        },
-      },
-      requestHeader: () => ({ config: { provider: read.provider } }),
-    },
-  })) as unknown as typeof get
-  try {
-    assert.equal(await api.session({ ...cancel, provider: 'acp-claude' }), null)
-    assert.equal(await api.session({ ...cancel, sid: 'missing' }), null)
-    origin = 'subagent'
-    assert.equal(await api.session(cancel), null)
-    origin = 'user'
-    assert.equal(revoked.size, 0)
-    assert.equal((await api.session(cancel))?.sent, true)
-    assert.deepEqual([...revoked], ['leadopaque'])
-  } finally {
-    ctx.agents.get = get
-  }
-  disableOwner()
-  await assert.rejects(api.session(read), /owner required/)
-  await assert.rejects(api.session(cancel), /owner required/)
-  await assert.rejects(api.snapshot(), /owner required/)
-  await assert.rejects(api.scanAgents(), /owner required/)
-  await assert.rejects(api.live({ action: 'find', sid: 'source', query: '' }), /owner required/)
-  await assert.rejects(api.live({ action: 'read', sid: 'source' }), /owner required/)
-  await assert.rejects(api.threads({ sid: 'source', action: 'find', query: '' }), /owner required/)
-})
 
 test('Team owns only the board, native team tool and team RPCs without Bridge', async (t) => {
   const { ctx, tools, domains, registrations, disableOwner } = await fixture(t, ['team'])
   assert.deepEqual([...registrations], [teamRpc.bundleName])
   assert.deepEqual([...tools], ['super_team'])
   assert.deepEqual([...domains], ['super_agent_team'])
-  assert.equal(ctx.get(bridgeRpc.serviceKey, false), undefined)
+  assert.equal(ctx.get('agentBridgeRemote' as never, false), undefined)
+  assert.equal(ctx.get('agentBridgeV1', false), undefined)
   assert.ok(
     (
       await ctx.superAgentTeamRemote.command({
@@ -231,78 +175,61 @@ test('Team owns only the board, native team tool and team RPCs without Bridge', 
 })
 
 for (const first of ['team', 'bridge'] as const) {
-  test(first + ' first: native commands and one-shot delegation never trigger a team request', async (t) => {
+  test(first + ' first: commands and one-shot delegation never trigger a Team request', async (t) => {
     const second = first === 'team' ? 'bridge' : 'team'
-    const { ctx, registrations, tools, enter, stop, childCount } = await fixture(t, [first, second])
-    assert.deepEqual(registrations, new Set([teamRpc.bundleName, bridgeRpc.bundleName]))
-    assert.deepEqual(tools, new Set(['super_team_history', 'super_team']))
+    const { ctx, registrations, tools, enter, stop } = await fixture(t, [first, second])
+    assert.deepEqual([...registrations], [teamRpc.bundleName])
+    assert.deepEqual([...tools], ['super_team'])
     const api = ctx.superAgentTeamRemote
     const create = await api.command({ action: 'team', workspace: 'work', sid: 'lead', title: 'Review' })
     assert.ok(create.ok)
-    assert.equal((await ctx.agentBridgeRemote.snapshot()).data.teams.length, 0)
-    const native = await enter('/acp-claude:run 编排：仅编队', 'sat-command-id', { provider: 'acp-claude' })
-    assert.equal(native.length, 1)
-    assert.deepEqual(native[0]?.content, [{ type: 'text', text: '/run 编排：仅编队' }])
-    assert.equal((await enter('/acp-codex:run', 'sat-command-id', { provider: 'acp-claude' })).length, 0)
-    assert.equal((await enter('@review hello', 'wrong-route', { previous: 'acp-codex' })).length, 0)
-    await enter('@review 普通引用', 'citation', { resolved: true })
-    await enter(mention('lead', 'review') + ' 核对')
-    const { token } = await ctx.agentBridgeRemote.threads({
-      action: 'delegate',
-      sid: 'source',
-      provider: 'dsh',
-      model: 'test',
-    })
-    assert.ok(token)
-    const delegated = await enter('编排：创建团队 ' + token, 'delegate')
-    assert.equal(childCount(), 1)
-    assert.deepEqual(
-      delegated.map((m) => m.source.kind),
-      ['user', 'super-team-transfer'],
-    )
-    await assert.rejects(enter('编排：创建团队 ' + token, 'duplicate'), /委派已过期/)
-    assert.equal(childCount(), 1)
-    assert.deepEqual((await api.snapshot()).data.jobs, [])
-    const prompt = mention('lead', 'review') + ' 发送消息：核对'
-    await enter(prompt, 'explicit')
-    await enter(prompt, 'explicit')
-    const { data } = await api.snapshot()
-    assert.equal(data.jobs.length, 1)
-    assert.equal(data.jobs[0]!.sid, 'lead')
-    assert.equal(data.jobs[0]!.body, '核对')
-    await stop(first)
-    const remaining = first === 'team' ? bridgeRpc : teamRpc
-    assert.deepEqual([...registrations], [remaining.bundleName])
-    assert.equal((await ctx.get(remaining.serviceKey)!.snapshot()).sessions.length, 2)
+    const token = '[[sat-delegate:00000000-0000-0000-0000-000000000001]]'
+    for (const [raw, rpcId] of [
+      ['编排：仅编队', 'sat-command-id'],
+      ['编排：创建团队 ' + token, 'delegate'],
+    ] as const) {
+      const result = await enter(raw, rpcId)
+      assert.equal(result.length, 1)
+      assert.deepEqual(result[0]?.content, [{ type: 'text', text: '编排：创建团队' }])
+    }
+    assert.deepEqual((await api.snapshot()).planningSessions, [])
+    await stop('bridge')
+    assert.equal((await api.snapshot()).sessions.length, 2)
+    assert.deepEqual([...registrations], [teamRpc.bundleName])
+    await stop('team')
+    assert.equal(registrations.size, 0)
   })
 }
 
-test('wire descriptor names, namespaces and service keys cannot overlap', () => {
-  const ids = new Set<string>()
-  for (const api of [teamRpc, bridgeRpc]) {
-    for (const d of api.contribution.descriptors) {
-      assert.equal(d.service, api.serviceKey)
-      assert.equal(d.namespace, api.namespace)
-      assert.equal(d.id, api.bundleName + '#' + api.namespace + '/' + d.method)
-      assert.ok(!ids.has(d.id))
-      ids.add(d.id)
-    }
+test('without Bridge, native references stay read-only and explicit sends reach the named Bot once', async (t) => {
+  const { ctx, enter } = await fixture(t, ['team'])
+  const api = ctx.superAgentTeamRemote
+  const create = await api.command({ action: 'team', workspace: 'work', sid: 'lead', title: 'Review' })
+  assert.ok(create.ok)
+  // DSH encodes the session ID "lead" in the link, independently of its editable label.
+  const mention = '@[review](dsh-session:ImxlYWQi)'
+  await enter('@review 普通引用', 'citation', true)
+  await enter(mention + ' 核对')
+  assert.deepEqual((await api.snapshot()).data.jobs, [])
+  const prompt = mention + ' 发送消息：核对'
+  await enter(prompt, 'explicit')
+  await enter(prompt, 'explicit')
+  const { data } = await api.snapshot()
+  assert.equal(data.jobs.length, 1)
+  assert.equal(data.jobs[0]!.sid, 'lead')
+  assert.equal(data.jobs[0]!.body, '核对')
+})
+
+test('Team publishes only its own wire descriptors and service key', () => {
+  assert.equal(teamRpc.serviceKey, 'superAgentTeamRemote')
+  assert.equal(teamRpc.namespace, 'superAgentTeam')
+  assert.equal(teamRpc.bundleName, 'dsh-super-agent-team')
+  for (const d of teamRpc.contribution.descriptors) {
+    assert.equal(d.service, teamRpc.serviceKey)
+    assert.equal(d.namespace, teamRpc.namespace)
+    assert.equal(d.id, teamRpc.bundleName + '#' + teamRpc.namespace + '/' + d.method)
   }
-  const methods = (api: typeof teamRpc | typeof bridgeRpc) =>
-    api.contribution.descriptors.map((d) => d.method).sort()
-  assert.deepEqual(methods(bridgeRpc), [
-    'claudeUsage',
-    'commandPreview',
-    'history',
-    'hostVersion',
-    'live',
-    'scanAgents',
-    'session',
-    'setDefault',
-    'snapshot',
-    'threads',
-  ])
-  assert.deepEqual(methods(teamRpc), [
+  assert.deepEqual(teamRpc.contribution.descriptors.map((d) => d.method).sort(), [
     'bots',
     'command',
     'desk',

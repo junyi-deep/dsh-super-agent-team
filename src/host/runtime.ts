@@ -5,12 +5,11 @@ import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type {} from '@deepseek-ai/dsh-subagent'
-import type { SessionId, SessionEvent } from '@deepseek-ai/dsh-session'
+import type { SessionId, SessionEvent, SessionStore } from '@deepseek-ai/dsh-session'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { randomUUID } from 'node:crypto'
 import type { Catalog, Command, Child } from '../shared/schema.ts'
-import { cleanReport } from './delegations.ts'
-import { need, quotaUntil } from './session-utils.ts'
+import { cleanReport, need, quotaUntil } from './session-utils.ts'
 import type { AgentBridgeV1, TurnVerdict } from '../shared/bridge.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -200,25 +199,31 @@ export class NativeHost implements Host {
   constructor(
     private ctx: Context,
     private signal: AbortSignal,
-    private projections?: import('./projection.ts').NativeChildren,
   ) {}
-  private bridge(): AgentBridgeV1 | undefined {
+  private bridge(provider?: string): AgentBridgeV1 | undefined {
     const bridge = this.ctx.get('agentBridgeV1', false)
-    return bridge?.version === 1 ? bridge : undefined
+    if (bridge?.version !== 1 || (provider && !bridge.describe(provider))) return
+    return bridge
   }
   resolveSelection(provider: string, models: readonly string[], preference?: string) {
     if (route(provider) === 'dsh') return preference || models[0]
-    return this.bridge()?.resolveSelection(provider, models, preference)
+    return this.bridge(provider)?.resolveSelection(provider, models, preference)
   }
   async canDispatch(provider: string, sid: string) {
     if (route(provider) === 'dsh') return true
-    const bridge = this.bridge()
-    if (!bridge?.describe(provider)) return false
     try {
+      const bridge = this.bridge(provider)
+      if (!bridge) return false
       // Bring an idle, blank DSH session back into the host directory before
       // asking Bridge to distinguish "not yet bound" from a missing session.
-      if (!this.ctx.sessions.get(sid as SessionId)) await this.agent(sid)
-      return (await bridge.canDispatch(provider, sid)) && !!bridge.describe(provider)
+      // The web client declares the same Cordis key with a different type.
+      const sessions = this.ctx.sessions as unknown as SessionStore
+      if (!sessions.get(sid as SessionId)) {
+        await this.agent(sid)
+        if (this.bridge(provider) !== bridge) return false
+      }
+      // Only the instance that checked the binding can authorize this dispatch.
+      return (await bridge.canDispatch(provider, sid)) && this.bridge(provider) === bridge
     } catch {
       return false
     }
@@ -226,7 +231,7 @@ export class NativeHost implements Host {
   defaultModel() {
     return this.ctx.agentDefaultModel.currentSelection()
   }
-  async catalog(includePending = true): Promise<Catalog> {
+  async catalog(): Promise<Catalog> {
     const { workspaceRegistry: ws, sessionController: ctrl } = this.ctx
     const { items } = await ctrl.list({}, this.signal)
     const dirs = workspaceDirectories(ws)
@@ -269,15 +274,14 @@ export class NativeHost implements Host {
         child: r.origin === 'subagent',
       }
     })
-    if (includePending)
-      await Promise.all(
-        sessions
-          .filter((r) => r.running)
-          .map(async (r) => {
-            const st = await ctrl.state({ sessionId: r.id }, this.signal).catch(() => null)
-            r.pending = st?.pendingInput.length ?? 0
-          }),
-      )
+    await Promise.all(
+      sessions
+        .filter((r) => r.running)
+        .map(async (r) => {
+          const st = await ctrl.state({ sessionId: r.id }, this.signal).catch(() => null)
+          r.pending = st?.pendingInput.length ?? 0
+        }),
+    )
     return {
       sessions,
       workspaces: dirs.map((w) => ({ id: w.id, path: w.path, title: w.title || w.path })),
@@ -294,18 +298,25 @@ export class NativeHost implements Host {
       '工作区不存在',
     ).id
     const provider = q.provider
-    const external = provider && route(provider) !== 'dsh'
-    if (external) need(this.bridge()?.describe(provider), '请先连接对应的 Agent Bridge 内核')
-    const model = !provider
-      ? undefined
-      : external
-        ? this.resolveSelection(provider, await this.models(provider), q.model)
-        : q.model || (await this.models(provider))[0]
+    let model: string | undefined
     if (provider) {
-      need(model, '此内核没有可用模型，请检查 ACP 连接和登录状态')
-      await this.ctx.llm.resolveCallConfig({ provider, model: need(model) })
+      const bridge =
+        route(provider) === 'dsh'
+          ? undefined
+          : need(this.bridge(provider), '请先连接对应的 Agent Bridge 内核')
+      if (bridge) {
+        const models = await this.models(provider)
+        need(this.bridge(provider) === bridge, '外部内核已断开，请重新连接')
+        model = bridge.resolveSelection(provider, models, q.model)
+      } else {
+        model = q.model || (await this.models(provider))[0]
+      }
+      await this.ctx.llm.resolveCallConfig({
+        provider,
+        model: need(model, '此内核没有可用模型，请检查内核连接和登录状态'),
+      })
+      if (bridge) need(this.bridge(provider) === bridge, '外部内核已断开，请重新连接')
     }
-    if (external) need(this.bridge()?.describe(provider), '外部内核已断开，请重新连接')
     const { sessionId } = await ctrl.create({
       workspaceId,
       sessionId: ('session-' + randomUUID()) as SessionId,
@@ -328,8 +339,7 @@ export class NativeHost implements Host {
     if (result && typeof result === 'object' && 'error' in result) throw result.error
   }
   async children(id: string) {
-    if (this.projections) await this.projections.sync(id as SessionId)
-    else await this.bridge()?.syncChildren(id)
+    await this.bridge()?.syncChildren(id)
     const rows = await this.ctx.subagents.listDescendants(id as SessionId, this.signal)
     return rows.map((r) => ({
       id: r.id,
@@ -358,10 +368,16 @@ export class NativeHost implements Host {
     const out = readTurn(events, messageId)
     if (!provider?.startsWith('acp-')) return out
     if (out.status === 'unknown' || out.status === 'cancelled') return out
-    const verdict = await this.bridge()
-      ?.verifyTurn(id, messageId, provider)
-      .catch(() => 'unknown' as const)
-    return checkedOutput(out, verdict ?? 'unknown')
+    try {
+      const bridge = this.bridge(provider)
+      if (bridge) {
+        const verdict = await bridge.verifyTurn(id, messageId, provider)
+        if (this.bridge(provider) === bridge) return checkedOutput(out, verdict ?? 'unknown')
+      }
+    } catch {
+      // Unavailable permission evidence must never release external output.
+    }
+    return checkedOutput(out, 'unknown')
   }
   async receipt(id: string, run: string) {
     const agent = await this.agent(id)

@@ -370,7 +370,7 @@
   margin-inline: auto;
   overflow-wrap: anywhere;
 }
-.sat-home :is(.sat-home-actions, .sat-home-section, .sat-home-search, .sat-home-row, .sat-health-heading) {
+.sat-home :is(.sat-home-actions, .sat-home-section, .sat-home-search, .sat-home-row) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -407,8 +407,7 @@
 .sat-home svg {
   flex-shrink: 0;
 }
-.sat-home .sat-home-section,
-.sat-home .sat-health-heading {
+.sat-home .sat-home-section {
   justify-content: space-between;
   min-height: 34px;
   margin: 16px 0 5px;

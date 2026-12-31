@@ -1,6 +1,7 @@
 import { Disclosure } from './action.tsx'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
 import { modelDetail, providerOption } from './kernels.ts'
+import { seatProvider } from '../shared/seats.ts'
 import { sessionSuffixes } from './team-flow.ts'
 import { Choice } from './choice.tsx'
 import { participant, status, roleLabel } from './presentation.ts'
@@ -139,10 +140,7 @@ export function Editor({
   const [workspace, dir] = useState(initial)
   const [provider, choose] = useState(
     vacancy
-      ? (s.providers
-          .filter((p) => !p.unavailable && (p.engine ?? engine(p.id)) === vacancy.engine)
-          .sort((a, b) => Number(b.id === t?.memberProvider) - Number(a.id === t?.memberProvider))[0]?.id ??
-          '')
+      ? (seatProvider(vacancy.engine, s.providers, t) ?? '')
       : (type === 'spawn' && t?.memberProvider) ||
           s.sessions.find((r) => r.id === sid)?.provider ||
           s.providers[0]?.id ||
@@ -501,7 +499,7 @@ export function Editor({
             label="内核 / 提供商"
             value={provider}
             required
-            placeholder="内核不可用，请重新选择"
+            placeholder={provider ? '内核不可用，请重新选择' : '请选择内核和账号'}
             onChange={choose}
             items={s.providers.map((p) => providerOption(p, groups))}
           />

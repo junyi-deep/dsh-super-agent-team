@@ -396,13 +396,16 @@ export function applyCommand(
     }
     case 'memberProvider': {
       admin()
-      if (!q.provider) delete t.memberProvider
-      else {
-        need(
-          c.providers.some((p) => p.id === q.provider),
+      if (!q.provider) {
+        delete t.memberProvider
+        delete t.memberProviderEngine
+      } else {
+        const selected = need(
+          c.providers.find((p) => p.id === q.provider && !p.unavailable),
           '该内核已不可用，请重新选择',
         )
-        t.memberProvider = q.provider
+        t.memberProvider = selected.id
+        t.memberProviderEngine = selected.engine
       }
       break
     }

@@ -1,4 +1,3 @@
-import { ui } from './client-state.ts'
 import { groupedModels } from './kernels.ts'
 import { Action } from './action.tsx'
 import { BotAvatar } from './bot-avatar.tsx'
@@ -267,13 +266,13 @@ function MenuCaption({
     }
   }, [bounds])
   return (
-    <span ref={ref} className={ui + '-agent-choice'} data-expanded={expanded} aria-label={label}>
+    <span ref={ref} className="sat-agent-choice" data-expanded={expanded} aria-label={label}>
       {children}
       {bounds &&
         createPortal(
           <span
             role="tooltip"
-            className={ui + '-choice-hint'}
+            className="sat-choice-hint"
             style={{
               left: Math.max(8, Math.min(bounds.left, innerWidth - 308)),
               ...(bounds.top > innerHeight / 2

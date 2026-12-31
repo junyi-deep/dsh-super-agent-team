@@ -9,6 +9,7 @@ import {
   type Team,
 } from '../shared/schema.ts'
 import { need } from './board.ts'
+import { seatProvider } from '../shared/seats.ts'
 
 const formation =
   /^(?:只|仅|先|自动|仅需|只需|先只|只做|先自动)?(?:初始化)?(?:编队|组队|建队|组建(?:一个|一支)?团队|创建(?:一个|一支)?团队|初始化团队)/
@@ -312,11 +313,11 @@ export function allowedProviders(
   return enabled
     .filter((e) => !policy.forbidden.includes(e))
     .flatMap((e) => {
-      const candidates = providers.filter((p) => kind(p.id) === e && !p.unavailable)
-      // Never select a different account because the preferred one is missing.
-      const pinned = [preferred, lead.provider, fallback?.provider].find((id) => id && kind(id) === e)
-      const provider = pinned || (candidates.length === 1 ? candidates[0]?.id : undefined)
-      if (!provider || (e !== 'dsh' && !candidates.some((p) => p.id === provider))) return []
+      // A native provider may be the host default before the directory loads.
+      const native =
+        e === 'dsh' && [preferred, lead.provider, fallback?.provider].find((id) => id && nativeProvider(id))
+      const provider = native || seatProvider(e, providers, team, [lead.provider, fallback?.provider])
+      if (!provider) return []
       const model =
         provider === lead.provider ? lead.model : provider === fallback?.provider ? fallback.model : undefined
       return [{ engine: e, provider, model }]

@@ -1,8 +1,0 @@
-# Load the pinned adapter through our own entry. A standalone bundle owns its own configuration.
-- insert:
-    - id: sat-acp
-      name: dsh-agent-bridge/acp
-      disabled: !!js "ctx.get('profileContext')?.startedBundles?.includes('@zaimokuza/dsh-acp-adapter')"
-      config: {}
-    - id: agent-bridge
-      name: dsh-agent-bridge

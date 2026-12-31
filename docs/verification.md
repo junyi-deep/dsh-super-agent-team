@@ -1,5 +1,22 @@
 # 兼容性与验证
 
+## 独立仓库的 Team
+
+在 Node.js 24.24.0、pnpm 12.6.0 上运行 `pnpm install --frozen-lockfile`、`pnpm check` 和 `pnpm pack:plugins`。检查打包清单和输出文件，确认没有 ACP 适配器、CLI 桥或内核设置页。用 `node scripts/check-board-layout.mjs <Chromium可执行文件>` 验证编排和宿主会话的布局。
+
+使用临时 HOME、DSH_HOME 和独立 profile，在 macOS 启动 DSH 0.4.0-rc.1 Web 核心，使用 Tauri 自带的 Node 运行时。没有操作日常桌面配置、真实会话或模型账号。
+
+1. 单独安装本地构建的 Team。打开「Agent 团队」，切换设置和总览。确认没有「Agent 内核」侧栏入口。
+2. 从 [Bridge 新仓索引](https://github.com/junyi-deep/dsh-agent-bridge/blob/main/index.json) 安装 0.2.1 的[固定预编译包](https://github.com/junyi-deep/dsh-agent-bridge/tree/7c8103a8e0f39868d598f81e91ac63ef20c66ec4/agent-bridge)。重启后，从 Team 设置进入内核管理，检查 Claude Code、Codex 和历史会话入口。用 DSH 测试会话建立团队，暂不派发。
+3. 卸载 Bridge 并重启。确认 Team 仍显示原团队和同一主控，内核快捷入口已隐藏。
+4. 重新安装 Bridge，卸载 Team 并重启。确认「Agent 团队」消失，「Agent 内核」能单独打开。
+
+`pnpm test:market` 另外验证已发布 Team 固定版本的升级、卸载和重装。它不会把本地工作树当成已发布版本。Bridge 原生驱动和内核会话的独立验证由[新项目](https://github.com/junyi-deep/dsh-agent-bridge)维护。
+
+---
+
+**以下是拆仓前的历史记录。** 其中的双包脚本、模拟 ACP 服务和修复命令仅适用于当时的版本。复现时请使用对应的[历史标签](https://github.com/junyi-deep/dsh-super-agent-team/tags)，例如 [v0.13.0](https://github.com/junyi-deep/dsh-super-agent-team/tree/v0.13.0)。不要在当前安装中执行旧版修复命令。
+
 ## Agent Bridge 0.2.0 和 Super Agent Team 0.13.0
 
 在 macOS 上启动 DSH 0.4.0-rc.1 的隔离 Web profile。两个发布包分别单装和共同安装。未替换桌面配置或使用日常会话。

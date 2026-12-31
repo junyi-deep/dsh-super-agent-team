@@ -1,10 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { useSyncExternalStore } from 'react'
 
-// Each bundle has its own root controls, floating menus and motion names.
-declare const __BRIDGE_UI__: boolean
-export const ui = typeof __BRIDGE_UI__ !== 'undefined' && __BRIDGE_UI__ ? 'sab' : 'sat'
-
 export interface BridgeNavigation {
   open(page: 'settings' | 'history'): void
 }

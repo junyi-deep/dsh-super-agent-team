@@ -173,6 +173,7 @@ const team = z.object({
     )
     .optional(),
   memberProvider: id.optional(),
+  memberProviderEngine: engineKinds.optional(),
   openRoles: z.array(seat).optional(),
   chatAt: z.number().optional(),
   id,

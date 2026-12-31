@@ -1,4 +1,4 @@
-name: Windows CLI discovery
+name: Windows Team build and upgrade
 on:
   push:
     branches: [main]
@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 jobs:
-  cli:
+  team:
     runs-on: windows-latest
     timeout-minutes: 12
     steps:
@@ -17,7 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: node --test test/windows.test.ts
       - name: Test source install and prepack with DSH Tauri's pnpm
         shell: pwsh
         run: |
@@ -27,11 +26,10 @@ jobs:
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm run prepack
-      - name: Check Claude recovery, Git worktrees and team workflows
-        shell: pwsh
-        run: |
-          node --import tsx --test "test/*.test.ts"
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Upgrade a clean profile using the two newest pinned builds
+      - name: Check Team workflows and package boundaries
+        run: pnpm run check
+      - name: Pack the Team runtime
+        run: pnpm run pack:plugins team
+      - name: Upgrade Team in a clean profile using the two newest market pins
         if: github.event_name != 'pull_request'
         run: node scripts/check-market-upgrade.mjs

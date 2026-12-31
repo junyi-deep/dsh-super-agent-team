@@ -12,7 +12,6 @@ import { command, result, snapshot, type Command, type Result, type Snapshot } f
 export const bundleName = 'dsh-super-agent-team'
 export const namespace = 'superAgentTeam'
 export const serviceKey = 'superAgentTeamRemote'
-export type { LocalAgent, LocalCommand, ClaudeUsage, DefaultModel } from './bridge-remote.ts'
 export interface TeamRemote {
   bots(input: Record<string, never>, signal?: AbortSignal): Promise<RemoteResult<BotDirectory>>
   desk(input: DeskAction, signal?: AbortSignal): Promise<RemoteResult<Result>>

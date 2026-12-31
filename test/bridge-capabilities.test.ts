@@ -1,104 +1,35 @@
 import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { setImmediate as tick } from 'node:timers/promises'
-import { DatabaseSync } from 'node:sqlite'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { inject } from '../src/host/index.ts'
 import { NativeHost } from '../src/host/runtime.ts'
+import type { AgentBridgeV1 } from '../src/shared/bridge.ts'
 import { engine } from '../src/shared/schema.ts'
-import { checkBridgeMigration } from '../src/host/bridge-migration.ts'
-import { registerBridgeCapabilities } from '../src/host/bridge-capabilities.ts'
-import { profileEngine } from '../src/host/local-agents.ts'
 
-test('Bridge detects legacy patch selectors before applying config, without touching unrelated settings', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-bridge-'))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const patchPath = join(dir, 'cordis.patch.yml')
-  const profile = { patchPath }
-  writeFileSync(patchPath, '- id: dsh-acp-adapter\n  config: { agents: {} }\n')
-  checkBridgeMigration(profile, dir, false)
-  writeFileSync(patchPath, '- id: sat-acp\n  name: dsh-super-agent-team/acp\n  config: { agents: {} }\n')
-  assert.throws(() => checkBridgeMigration(profile, dir, false), /迁移/)
-  writeFileSync(patchPath, '- id: sat-acp\n  name: dsh-agent-bridge/acp\n  config: { agents: {} }\n')
-  checkBridgeMigration(profile, dir, true)
-  const db = new DatabaseSync(join(dir, 'sidecar.sqlite'))
-  try {
-    db.exec(
-      "CREATE TABLE profile_instances (profile_id TEXT, present INTEGER, incarnation TEXT); INSERT INTO profile_instances VALUES ('my-agent', 1, 'id-123')",
-    )
-    assert.throws(() => checkBridgeMigration(profile, dir, false), /恢复/)
-    checkBridgeMigration(profile, dir, true)
-    assert.deepEqual(
-      [...db.prepare('SELECT * FROM profile_instances').iterate()].map((r) => ({ ...r })),
-      [{ profile_id: 'my-agent', present: 1, incarnation: 'id-123' }],
-    )
-  } finally {
-    db.close()
-  }
-})
+const provider = 'acp-dev'
+const spawn = { action: 'spawn', workspace: 'w', provider } as const
+const events = [
+  { type: 'user/message', time: 15, data: { id: 'message' } },
+  { type: 'assistant/message', time: 19, data: { message: { content: [{ type: 'text', text: 'ok' }] } } },
+  { type: 'turn/end', time: 24, data: { reason: { kind: 'completed' } } },
+] as unknown as SessionEvent[]
 
-test('another profile may initialize only an unused sidecar with the four factory profiles', (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'dsh-bridge-'))
-  const db = new DatabaseSync(join(dir, 'sidecar.sqlite'))
-  t.after(() => {
-    db.close()
-    rmSync(dir, { recursive: true, force: true })
-  })
-  const check = () => checkBridgeMigration({ home: dir }, dir, false)
-  db.exec(`
-    CREATE TABLE profile_instances (profile_id TEXT PRIMARY KEY, present INTEGER, incarnation TEXT);
-    INSERT INTO profile_instances VALUES ('claude',1,NULL), ('codex',1,NULL), ('opencode',1,NULL), ('pi',1,NULL);
-    CREATE TABLE native_fork_scope (singleton INTEGER PRIMARY KEY, scope_id TEXT);
-    INSERT INTO native_fork_scope VALUES (1, 'scope');
-  `)
-  assert.throws(check, /恢复/)
-  db.exec(`
-    CREATE TABLE bindings (dsh_session_id TEXT);
-    CREATE TABLE dispatch_ledger (id TEXT);
-    CREATE TABLE recovery_states (id TEXT);
-    CREATE TABLE session_handoffs (id TEXT);
-  `)
-  assert.equal(check(), 'unused-defaults')
-  for (const table of ['bindings', 'dispatch_ledger', 'recovery_states', 'session_handoffs']) {
-    db.exec(`INSERT INTO ${table} VALUES ('in-use')`)
-    assert.throws(check, /恢复/)
-    db.exec(`DELETE FROM ${table}`)
-  }
-  db.exec("UPDATE profile_instances SET incarnation='retired' WHERE profile_id='pi'")
-  assert.throws(check, /恢复/)
-  db.exec("UPDATE profile_instances SET incarnation=NULL, present=0 WHERE profile_id='pi'")
-  assert.throws(check, /恢复/)
-  db.exec("UPDATE profile_instances SET present=1, profile_id='custom' WHERE profile_id='pi'")
-  assert.throws(check, /恢复/)
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM profile_instances').get()?.n, 4)
-})
-
-test('custom profiles never implicitly claim the DSH execution route', () => {
-  assert.equal(engine('acp-dsh'), 'external')
-  assert.equal(engine('acp-unknown'), 'external')
-  assert.equal(profileEngine('custom', { command: 'something' }), 'external')
-  assert.equal(profileEngine('custom', { command: 'something', runtime: 'codex' }), 'codex')
-  assert.equal(profileEngine('custom', { command: '/opt/opencode' }), 'opencode')
-  assert.equal(profileEngine('custom', { command: 'pi-acp' }), 'pi')
-})
-
-test('optional capability lifetime, dispatch guard and exact permission receipts on a live Cordis scope', async (t) => {
+// Exercise Team through Cordis and only the optional, versioned interface.
+// The fixture has no adapter, provider implementation or external processes.
+function fixture(t: TestContext, onResolve = async () => {}) {
   const ctx = new Context()
-  const provider = 'acp-dev'
-  const events = [
-    { type: 'user/message', time: 15, data: { id: 'message' } },
-    { type: 'assistant/message', time: 19, data: { message: { content: [{ type: 'text', text: 'ok' }] } } },
-    { type: 'turn/end', time: 24, data: { reason: { kind: 'completed' } } },
-  ] as unknown as SessionEvent[]
-  const session = { requestHeader: () => ({ config: { provider } }), snapshotEvents: () => events }
-  const host = new NativeHost(ctx, new AbortController().signal)
-  const services = {
-    llm: { listProviders: () => [{ id: provider }] },
-    sessions: { get: () => session },
-    satLocalAgents: { kind: () => 'codex' },
+  const selected: unknown[] = []
+  const created: string[] = []
+  const awake = new Set<string>()
+  const sync: string[] = []
+  const services: Record<string, unknown> = {
+    llm: {
+      listProviders: () => [{ id: provider }, { id: 'account' }],
+      listModels: async () => [{ id: 'a' }, { id: 'b' }],
+      resolveCallConfig: onResolve,
+    },
+    sessions: { get: (id: string) => (awake.has(id) ? {} : undefined) },
     sessionController: {
       list: async () => ({
         items: [
@@ -108,143 +39,184 @@ test('optional capability lifetime, dispatch guard and exact permission receipts
           },
         ],
       }),
+      create: async ({ sessionId }: { sessionId: string }) => {
+        created.push(sessionId)
+        return { sessionId }
+      },
+      resolveAgent: async (id: string) => {
+        awake.add(id)
+        return { agent: { model: { select: (value: unknown) => selected.push(value) } } }
+      },
     },
     workspaceRegistry: {
-      environments: {
-        mainDirectory: (id: string) => {
-          assert.equal(id, 'env')
-          return '/work'
-        },
-      },
+      environments: { mainDirectory: () => '/work' },
       list: () => [{ id: 'w', defaultEnvironmentId: 'env', sessionIds: ['sid'] }],
       archivedSessionIds: [],
     },
-  }
-  for (const [key, value] of Object.entries(services)) ctx.provide(key as never, value as never)
-  let allowed = true,
-    bound = provider,
-    healthy = true,
-    calls = 0
-  const adapter = {
-    name: 'fixture',
-    apply(c: Context) {
-      c.provide(
-        'dshAcp' as never,
-        {
-          backendOf: async () => ({ state: 'established', provider: bound, acpBinding: true }),
-          recoverySnapshot: async (dshSessionId: string) => ({
-            dshSessionId,
-            kind: healthy ? 'healthy' : 'outcome-unknown',
-            provider: bound,
-          }),
-          auditTimeline: async (sessionId: string) => ({
-            sessionId,
-            snapshotHead: 1,
-            entries: allowed ? [] : [{ kind: 'permission', status: 'deny', time: 20 }],
-            hasMore: false,
-          }),
-        } as never,
-      )
-    },
-  }
-  const bridge = ctx.plugin({
-    name: 'bridge-fixture',
-    apply(c: Context) {
-      registerBridgeCapabilities(c, {
-        sync: async () => {
-          calls++
-        },
-      })
-    },
-  })
-  await bridge
-  t.after(async () => {
-    await bridge.dispose()
-  })
-  assert.equal(await host.canDispatch(provider, 'sid'), false)
-  assert.equal(await host.canDispatch('account', 'sid'), true)
-  assert.match((await host.catalog()).sessions[0]!.unavailable!, /Agent Bridge/)
-  assert.equal((await host.result('sid', events, 'message', provider)).status, 'unknown')
-  const adapterScope = ctx.plugin(adapter)
-  await adapterScope
-  await tick()
-  const service = ctx.agentBridgeV1
-  assert.equal((await host.catalog()).sessions[0]!.engine, 'codex')
-  assert.equal(await host.canDispatch(provider, 'sid'), true)
-  assert.equal(host.resolveSelection(provider, ['a', 'b']), 'dsh-acp:current-config')
-  assert.equal(host.resolveSelection(provider, ['a', 'b'], 'missing'), undefined)
-  assert.equal((await host.result('sid', events, 'message', provider)).status, 'completed')
-  await service.syncChildren('sid')
-  assert.equal(calls, 1)
-  allowed = false
-  assert.equal((await host.result('sid', events, 'message', provider)).status, 'failed')
-  healthy = false
-  assert.equal(await host.canDispatch(provider, 'sid'), false)
-  assert.equal((await host.result('sid', events, 'message', provider)).status, 'unknown')
-  healthy = true
-  bound = 'acp-other'
-  assert.equal(await host.canDispatch(provider, 'sid'), false)
-  assert.equal((await host.result('sid', events, 'message', provider)).status, 'unknown')
-  await adapterScope.dispose()
-  await tick()
-  assert.equal(await host.canDispatch(provider, 'sid'), false)
-  assert.equal(service.describe(provider), undefined)
-  bound = provider
-  const restored = ctx.plugin(adapter)
-  await restored
-  await tick()
-  assert.equal(await host.canDispatch(provider, 'sid'), true)
-  await restored.dispose()
-})
-
-test('Team can wake a new ACP member through its own declared DSH services, then verify its first receipt', async () => {
-  const { inject } = await import('../src/host/index.ts')
-  const ctx = new Context()
-  let awake = false
-  let bound = false
-  const provider = 'acp-claude'
-  const events = [
-    { type: 'user/message', time: 8, data: { id: 'first' } },
-    { type: 'assistant/message', time: 9, data: { message: { content: [{ type: 'text', text: 'OK' }] } } },
-    { type: 'turn/end', time: 10, data: { reason: { kind: 'completed' } } },
-  ] as unknown as SessionEvent[]
-  const session = {
-    requestHeader: () => (bound ? { config: { provider } } : undefined),
-    snapshotEvents: () => events,
-  }
-  const services: Record<string, unknown> = {
-    llm: { listProviders: () => [{ id: provider }] },
-    sessions: { get: () => (awake ? session : undefined) },
-    workspaceRegistry: { archivedSessionIds: [] },
-    sessionController: {
-      resolveAgent: async () => {
-        awake = true
-        return { agent: { session } }
-      },
-    },
+    subagents: { listDescendants: async () => [] },
   }
   for (const key of inject) ctx.provide(key as never, (services[key] ?? {}) as never)
-  ctx.provide(
-    'dshAcp' as never,
-    {
-      backendOf: async () =>
-        bound ? { state: 'established', provider, acpBinding: true } : { state: 'blank' },
-      recoverySnapshot: async (dshSessionId: string) => ({ dshSessionId, kind: 'healthy', provider }),
-      auditTimeline: async (sessionId: string) => ({
-        sessionId,
-        entries: [],
-        snapshotHead: 1,
-        hasMore: false,
-        unreadableRecords: 0,
-      }),
-    } as never,
-  )
-  registerBridgeCapabilities(ctx, { sync: async () => {} })
-  await tick()
   const host = new NativeHost(ctx, new AbortController().signal)
+  async function attach(overrides: Partial<AgentBridgeV1> = {}) {
+    const api: AgentBridgeV1 = {
+      version: 1,
+      describe: (id) => (id === provider ? { engine: 'codex' } : undefined),
+      resolveSelection: (id, models, preference) =>
+        id === provider && (!preference || models.includes(preference)) ? (preference ?? 'b') : undefined,
+      canDispatch: async (id, sid) => id === provider && awake.has(sid),
+      verifyTurn: async (sid, mid, id) =>
+        sid === 'sid' && mid === 'message' && id === provider ? 'verified' : 'unknown',
+      syncChildren: async (id) => {
+        sync.push(id)
+      },
+      ...overrides,
+    }
+    const scope = ctx.plugin({
+      name: 'optional-bridge-fixture',
+      apply(child) {
+        child.provide('agentBridgeV1', api)
+      },
+    })
+    await scope
+    t.after(async () => {
+      await scope.dispose()
+    })
+    return () => scope.dispose()
+  }
+  return { host, awake, selected, created, sync, attach }
+}
+
+test('Team alone keeps native models available and never routes an external member through DSH', async (t) => {
+  const { host, selected, awake, sync } = fixture(t)
+  assert.equal(engine('acp-dsh'), 'external')
+  assert.equal(engine('acp-unknown'), 'external')
+  assert.equal(await host.canDispatch('account', 'sid'), true)
+  assert.equal(await host.canDispatch(provider, 'sid'), false)
+  assert.match((await host.catalog()).sessions[0]!.unavailable!, /Agent Bridge/)
+  assert.equal(host.resolveSelection(provider, ['a', 'b']), undefined)
+  assert.equal((await host.result('sid', events, 'message', provider)).status, 'unknown')
+  assert.equal((await host.result('sid', events, 'message', 'account')).status, 'completed')
+  await assert.rejects(host.create(spawn), /Agent Bridge/)
+  assert.equal(awake.size, 0)
+  await host.create({ ...spawn, provider: 'account' })
+  assert.deepEqual(selected, [{ provider: 'account', model: 'a' }])
+  assert.deepEqual(await host.children('sid'), [])
+  assert.deepEqual(sync, [])
+})
+
+test('a live V1 service supplies Team model choices, child sync and exact session receipts', async (t) => {
+  const { host, awake, selected, sync, attach } = fixture(t)
+  const detach = await attach()
+  assert.equal((await host.catalog()).sessions[0]!.engine, 'codex')
+  assert.equal(await host.canDispatch(provider, 'sid'), true)
+  assert.equal(awake.has('sid'), true)
+  assert.equal(host.resolveSelection(provider, ['a', 'b'], 'a'), 'a')
+  assert.equal(host.resolveSelection(provider, ['a', 'b'], 'missing'), undefined)
+  await host.create(spawn)
+  assert.deepEqual(selected, [{ provider, model: 'b' }])
+  assert.equal((await host.result('sid', events, 'message', provider)).status, 'completed')
+  assert.equal((await host.result('other', events, 'message', provider)).status, 'unknown')
+  await host.children('sid')
+  assert.deepEqual(sync, ['sid'])
+  await detach()
+  assert.equal(await host.canDispatch(provider, 'sid'), false)
+  assert.equal(host.resolveSelection(provider, ['a', 'b']), undefined)
+  assert.equal((await host.result('sid', events, 'message', provider)).status, 'unknown')
+  await host.children('sid')
+  assert.deepEqual(sync, ['sid'])
+  await attach()
+  assert.equal(await host.canDispatch(provider, 'sid'), true)
+})
+
+test('Team wakes a blank ACP session through its own DSH services before verifying its first receipt', async (t) => {
+  const { host, attach, awake } = fixture(t)
+  let bound = false
+  await attach({
+    verifyTurn: async (sid, mid, id) =>
+      bound && sid === 'new' && mid === 'message' && id === provider ? 'verified' : 'unknown',
+  })
   assert.equal(await host.canDispatch(provider, 'new'), true)
-  assert.equal(awake, true)
-  assert.equal((await host.result('new', events, 'first', provider)).status, 'unknown')
+  assert.equal(awake.has('new'), true)
+  assert.equal((await host.result('new', events, 'message', provider)).status, 'unknown')
   bound = true
-  assert.equal((await host.result('new', events, 'first', provider)).status, 'completed')
+  assert.equal((await host.result('new', events, 'message', provider)).status, 'completed')
+})
+
+test('revoking a provider or a turn permission cannot release a completed ACP answer', async (t) => {
+  const { host, attach } = fixture(t)
+  let active = true
+  await attach({
+    describe: () => (active ? { engine: 'codex' } : undefined),
+    canDispatch: async () => false,
+    verifyTurn: async () => 'failed',
+  })
+  assert.equal(await host.canDispatch(provider, 'sid'), false)
+  const denied = await host.result('sid', events, 'message', provider)
+  assert.equal(denied.status, 'failed')
+  assert.doesNotMatch(denied.text, /ok/)
+  active = false
+  assert.match((await host.catalog()).sessions[0]!.unavailable!, /Agent Bridge/)
+  assert.equal(host.resolveSelection(provider, ['a', 'b']), undefined)
+  assert.equal((await host.result('sid', events, 'message', provider)).status, 'unknown')
+  await assert.rejects(host.create(spawn), /Agent Bridge/)
+  assert.equal(await host.canDispatch('account', 'sid'), true)
+})
+
+test('failed and incompatible services cannot release ACP work or leak unverified results', async (t) => {
+  const { host, attach } = fixture(t)
+  const unavailable = async (): Promise<never> => {
+    throw Error('private failure')
+  }
+  for (const service of [{ canDispatch: unavailable, verifyTurn: unavailable }, { version: 2 as never }]) {
+    const detach = await attach(service)
+    assert.equal(await host.canDispatch(provider, 'sid'), false)
+    const result = await host.result('sid', events, 'message', provider)
+    assert.equal(result.status, 'unknown')
+    assert.doesNotMatch(result.text, /ok|private/)
+    assert.equal(await host.canDispatch('account', 'sid'), true)
+    await detach()
+  }
+})
+
+test('Team discards in-flight dispatch and receipt approvals after a V1 service is replaced', async (t) => {
+  const { host, attach } = fixture(t)
+  const check = Promise.withResolvers<boolean>()
+  const started = Promise.withResolvers<void>()
+  const receipt = Promise.withResolvers<'verified'>()
+  const detach = await attach({
+    canDispatch: async () => {
+      started.resolve()
+      return check.promise
+    },
+    verifyTurn: async () => receipt.promise,
+  })
+  const admitted = host.canDispatch(provider, 'sid')
+  await started.promise
+  const output = host.result('sid', events, 'message', provider)
+  await detach()
+  await attach()
+  check.resolve(true)
+  receipt.resolve('verified')
+  assert.equal(await admitted, false)
+  assert.equal((await output).status, 'unknown')
+  assert.equal(await host.canDispatch(provider, 'sid'), true)
+})
+
+test('replacing the service during model validation cannot create a stale ACP member', async (t) => {
+  const started = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const { host, attach, created } = fixture(t, async () => {
+    started.resolve()
+    await release.promise
+  })
+  const detach = await attach()
+  const pending = host.create(spawn)
+  await started.promise
+  await detach()
+  await attach()
+  release.resolve()
+  await assert.rejects(pending, /已断开/)
+  assert.deepEqual(created, [])
+  const fresh = await host.create(spawn)
+  assert.deepEqual(created, [fresh])
 })

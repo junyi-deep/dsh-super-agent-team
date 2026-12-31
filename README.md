@@ -1,50 +1,48 @@
-# DSH Super Agent Team 与 Agent Bridge
+# DSH Super Agent Team
 
-在 DSH 原生会话中使用外部内核，或把多个会话组织成协作团队。两个插件可以单独安装、升级和卸载。装在同一个 DSH profile 时，团队能直接使用 Agent Bridge 接入的会话。
+用一个 DSH 主会话协调多个工作区的成员。团队可复用已有会话，按任务依赖派发，在原生聊天里追问、验收和重试。
 
-**[从 DSH 插件市场安装](#从-github-安装和更新)** · [Agent Bridge 0.2.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.2.0) · [Super Agent Team 0.13.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.13.0)
+**[安装 Team](#从-github-安装和更新)** · [工作台指南](docs/desk.md) · [发布记录](https://github.com/junyi-deep/dsh-super-agent-team/releases)
 
-两个插件共用一份[市场索引](index.json)，支持 DSH 核心 `>=0.4.0-rc.1 <0.5.0-0`。DSH 0.3.x 仍由市场匹配 Team 0.12.1 与 Bridge 0.1.1。**从内置 ACP 的 Team 0.11.1 或更早版本升级时，请先看[迁移说明](docs/migration.md)。** 如需继续使用外部会话，请在同一次维护中先升级 Team，再安装 Bridge，核对原有配置后重启。
-
-| 想做什么 | 安装的插件 | DSH 侧栏入口 |
+| 使用场景 | 要安装的插件 | 入口 |
 | --- | --- | --- |
-| 在原生对话使用 Claude Code、Codex、OpenCode 或 Pi，导入历史或跨内核接续 | [Agent Bridge](plugins/agent-bridge/package.json) · `dsh-agent-bridge` 0.2.0 | **Agent 内核** → 内核设置 / 历史会话 |
-| 仅用 DSH 内核发起编队、管理需求、跨工作区协作 | [Super Agent Team](plugins/team/package.json) · `dsh-super-agent-team` 0.13.0 | **Agent 团队** → 总览 / 设置 |
-| 让外部内核担任主控或成员 | 同时安装两包 | 在 **Agent 内核** 检查连接，在 **Agent 团队** 选择主控和成员 |
+| 在原生聊天中使用 Claude Code、Codex、OpenCode 或 Pi | 只装 [Agent Bridge](https://github.com/junyi-deep/dsh-agent-bridge) | Agent 内核 |
+| 只用 DSH 内核编队和协作 | 只装 [Team](plugins/team/package.json) | Agent 团队 |
+| 由外部内核担任主控或成员 | 在同一 DSH profile 安装两个插件 | 在「Agent 内核」检查连接，在「Agent 团队」选择主控和成员 |
 
-Agent Bridge 随包提供 [ACP Adapter](https://github.com/zaimokuza-yoshiteru/dsh-acp-adapter) 和桥接程序。只需在运行 DSH 的电脑上准备并登录要用的 Agent CLI。单独使用 Agent Bridge 无需创建团队。Team 不依赖 ACP。外部内核不可用时，相关任务等待处理，原会话保留原有内核。
+首次使用可以在希望担任主控的会话中发送 `只编队：创建两名 DSH 内核成员，分别负责开发和复核`。检查编队回执，确认人选后再发 `编排：检查登录接口的错误处理，完成后独立复核`。编队本身会使用模型，派发后成员可能执行工具。
 
-要给已运行的 Claude Code 或 Codex 发消息，在 DSH 原生输入框开头键入 `@`，从「发消息给本机活跃会话」中选择目标。按 ID 核对原会话，在输入框上方查看回信。详见[支持范围](docs/live-sessions.md)。
+本仓库只开发和发布 Team。**Agent Bridge 已迁至[独立仓库](https://github.com/junyi-deep/dsh-agent-bridge)**，拥有自己的[市场索引](https://github.com/junyi-deep/dsh-agent-bridge/blob/main/index.json)。本仓库保留 Bridge 0.2.0 及更早版本的安装记录。升级旧版 Bridge 时请看[迁移说明](docs/migration.md)，避免原会话失去绑定。
 
-## 安装本地候选包
+## 从 GitHub 安装和更新
 
-已有内置 ACP 的旧版团队插件时，请先阅读[迁移说明](docs/migration.md)。同一 profile 中先升级 Team，再安装 Agent Bridge。保留原 `sat-acp` 配置 ID 和自定义内核，不要让旧合并版和新 Bridge 同时注册内核。
+将以下仓库地址添加为自定义插件索引源。已添加过此仓库的用户只需刷新。DSH 会读取默认分支根目录的 [index.json](index.json)，安装与宿主兼容的已编译 Git 提交。
 
-在源码根目录执行以下命令。使用 Node.js 24.22.3 和 pnpm 12.6.0。已有预编译包可以跳过构建。
+1. 打开「插件」，在「实验性插件」中启用「自定义插件索引」。
+2. 进入「发现 → 添加索引源」。已有其他源时用索引菜单中的「管理索引源」。粘贴下方地址，**索引文件路径和 Git 引用均留空**，点击「添加」。
+3. 选中该索引，在 Super Agent Team 卡片上点「安装」或「更新」。以后在**「发现」页的索引工具栏**点「刷新」，确认目标版本后更新。按宿主提示重启。
 
-```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm pack:plugins
+```text
+https://github.com/junyi-deep/dsh-super-agent-team
 ```
 
-等待运行中的会话和任务结束，退出宿主。使用对应版本的 DSH CLI 和相同的 `DSH_HOME`。Web 测试档案可以按需安装其中一包或两包，最后重启 DSH。
+「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。
+
+**Windows 版 DSH Tauri** 推荐用上面的「添加索引源」。在「从 GitHub 安装」中直接填仓库地址会下载开发源码。请选择「发现」中的对应卡片安装预编译包。若旧提交报 `ERR_PNPM_PREPARE_PACKAGE`，且日志显示 `pnpm-install` 无法启动 pnpm 12.6.0，可通过索引或下方固定提交安装预编译版，无需清理 pnpm 缓存。
+
+### 旧安装迁移或命令行安装
+
+已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
+
+以下示例安装 Team 0.13.0，适用于 DSH 0.4.0-rc.1 至 0.4.x。DSH 0.3.x 请在市场选择 Team 0.12.1。退出宿主，使用相同版本和 `DSH_HOME` 的 CLI，将 `web` 替换为实际配置名。
 
 ```sh
-dsh plugin --profile web add "$PWD/dist/dsh-super-agent-team-0.13.0.tgz"
-dsh plugin --profile web add "$PWD/dist/dsh-agent-bridge-0.2.0.tgz"
+dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#f1a126bf7479a17741d9ff0818a79b875be521d8' --save-exact
 ```
 
-本机 DSH Tauri 在冷启动时可能把通过 `file:` 安装的压缩包当作过期内置插件移除。本地验收可为构建产物创建独立的本机 Git 安装源。以下示例适用于 macOS 的 `tauri` 档案，已安装合并版的用户先按[迁移说明](docs/migration.md)备份并迁移配置。
+已有 `sat-acp` 旧配置时，按[离线迁移说明](docs/migration.md#使用离线迁移工具)核对模块名。重启后，在「发现」中刷新索引。若只看到「有新版本」，检查当前 profile 的 `package.json` 中的 Git 仓库、40 位提交号和插件路径。
 
-```sh
-mkdir -p "$HOME/.dsh/local-plugins"
-node scripts/local-source.mjs "$HOME/.dsh/local-plugins/sat-$(date +%Y%m%d-%H%M%S)"
-```
-
-将输出中需要的完整规格逐一作为参数传给 `dsh plugin --profile tauri add --save-exact`，也可以在一条命令中同时传入两行各自加引号的规格。只准备单包时，在脚本命令末尾加 `team` 或 `agent-bridge`。保留安装源目录供 pnpm 重新安装。脚本仅在新目录中创建本机预编译提交，不改变源码仓库和远程索引。使用市场正式版时不需要这一步。
-
-需要单独构建时，Team 使用 `pnpm build:team` 和 `pnpm pack:plugins team`，Bridge 使用 `pnpm build:bridge` 和 `pnpm pack:plugins agent-bridge`。预编译包仍需由 DSH 解析运行依赖。请使用 `dist/` 下的对应安装包，仓库根目录用于开发。
+卸载时，在任务结束后打开「插件 → 已安装」，选择对应插件。只卸载 Team 会保留 Bridge 及外部会话。只卸载 Bridge 时，Team 保留原有成员，依赖外部内核的任务需等原连接恢复。
 
 ## 团队工作台
 
@@ -52,62 +50,21 @@ node scripts/local-source.mjs "$HOME/.dsh/local-plugins/sat-$(date +%Y%m%d-%H%M%
 
 | 场景 | 在哪里操作 |
 | --- | --- |
-| P1 跟进进度 | [总览](docs/desk.md#总览与审批)查看当前活动、耗时、待处理事项和新成果。阅读具体交付后再标为已读。 |
-| P2 提交和补充 | 在会话右上角点[交给团队](docs/desk.md#从会话发起和补充需求)，新建或补充同一来源的需求。规划中的补充排入下一轮，详情可回到来源会话。 |
-| P3 交付验收 | 在[需求详情](docs/desk.md#查看成果和复验)按版本查看结果、证据与批注。退回修改只复验受影响的步骤，保留原记录。 |
-| P4 处理异常 | 在符合条件的自主模式下，[主控接手核对](docs/desk.md#主控接手与修复)，原执行者最多自动修复一次。权限被拒、状态未知或再次失败时交给用户确认。 |
-| P6 复用经验 | 到[项目](docs/projects.md)采纳记忆建议、从已验收的需求保存角色模板，核对规划、执行和返工用量。 |
-
-P5 暂缓。自定义 IM 只提供[同一 DSH 核心内的扩展接口](docs/team-extension.md)和文档。联系人、群组、会话映射和收发消息由未来的 IM 插件负责。Team 不监听外部消息，也没有恢复「接入管理」。
-
-## 历史版本
-
-### 0.11.1 新会话工具栏
-
-合并版使用 DSH 0.3.0-rc.2 接口构建，外部内核与编排都在「Agent 团队」中，默认内核和连接状态在其「设置」页。此版本修复 Claude 主题下「引用会话与查看时间线」图标偏右的问题。保留原有按钮尺寸和提示气泡。
-
-### 0.11.0 主控工作台
-
-在「Agent 团队 → 总览」选择主控，切换任务、聊天和成员图。聊天直接使用所选主控的 DSH 会话和输入框，右侧显示任务摘要和生效中的定时任务。成员图与会话「编排」共用画布，可跳回对应会话处理。
-
-在其他 DSH 会话输入框开头输入 `@`，从「发消息给主控」选择会话并发送文本。消息进入已有主控会话。普通会话引用只提供上下文。需要派工时，使用「新需求」或主控对话里的编队指令。「接入管理」和外部派工服务已停用，旧工单和记录保留。
-
-主控列表支持原位修改会话标题。看板每列独立滚动，需求支持归档、恢复和带范围确认的永久删除。修复 Claude 主控指定原生 DSH 成员时未自动创建、重试重复创建，以及内置 ACP 工具名称过长导致的请求失败。
-
-[工作台、跨会话消息与任务操作](docs/desk.md)
-
-### 0.9.x 兼容性修复
-
-**0.9.2 支持 CC Switch 切换后自动更新 Claude Code 模型。** 内置的本地 Claude ACP 会检查用户目录下的 `~/.claude/settings.json`（也支持绝对路径 `CLAUDE_CONFIG_DIR`）。模型映射、服务地址或认证配置改变时会重新获取模型列表，空闲会话尝试重连原会话，运行中的会话等当前轮结束后生效。原来选中的 Opus 等档位继续使用新映射。如果手动固定的具体模型已不可用，请在菜单中重新选择。插件不会重发消息或将密钥写入会话。
-
-**0.9.1 修复了 Windows 版 DSH Tauri 从 GitHub 安装源码时的 `ERR_PNPM_PREPARE_PACKAGE` 错误。** 构建时沿用宿主提供的 pnpm，避免切换到 pnpm 12.6.0 时启动失败。常规安装可直接使用[插件索引](#从-github-安装和更新)获取预编译版。
-
-## 本机会话操作
-
-以下功能从合并版 0.9.0 起提供。拆分后，内核、接续、委派和导入归 Agent Bridge，团队协作、并行方案和工作流归 Team。
-
-| 想做什么 | 从哪里开始 |
-| --- | --- |
-| 引用其他工作区的会话、只摘一条消息 | 输入 `@` 或点内核旁的链接图标，核对来源后[引用到草稿](docs/threads.md) |
-| 用 Claude Code 接着做、从中途派生 | 选择目标内核并确认接续，或在[会话时间线](docs/threads.md)选择消息派生。原会话保留 |
-| 临时指定其他模型 | 输入 `@` 搜索模型，从「委派模型」选择。可在原生子代理页跟进 |
-| 找回外部 CLI 对话 | Agent 内核 → [历史会话](docs/session-import.md)。已有绑定直接打开。Claude Code 和 Codex 可续接原生会话或复制预览摘录 |
-| 查看子代理、上下文、资源与原生分支 | 输入框旁的叠层图标 → [原生会话](plugins/agent-bridge/README.md) |
+| 跟进进度 | [总览](docs/desk.md#总览与审批)查看当前活动、耗时、待处理事项和新成果。阅读具体交付后再标为已读。 |
+| 提交和补充 | 在会话右上角点[交给团队](docs/desk.md#从会话发起和补充需求)，新建或补充同一来源的需求。规划中的补充排入下一轮，详情可回到来源会话。 |
+| 交付验收 | 在[需求详情](docs/desk.md#查看成果和复验)按版本查看结果、证据与批注。退回修改只复验受影响的步骤，保留原记录。 |
+| 处理异常 | 在符合条件的自主模式下，[主控接手核对](docs/desk.md#主控接手与修复)，原执行者最多自动修复一次。权限被拒、状态未知或再次失败时交给用户确认。 |
+| 复用经验 | 到[项目](docs/projects.md)采纳记忆建议、从已验收的需求保存角色模板，核对规划、执行和返工用量。 |
 | 让多个模型独立尝试一个需求 | 总览 → [并行方案](docs/parallel.md)。支持多仓工作树、并排差异、按文件采纳和撤回 |
 | 跨项目分组、暂缓派发、管理消息和定时任务 | 总览 → [工作流与队列](docs/workflows.md)。支持任务、留言、定时和已鉴权 API 触发 |
 
-## 选择内核
+在其他 DSH 会话输入框开头输入 `@`，从「发消息给主控」选择会话并发送文本。消息进入已有主控会话。普通会话引用只提供上下文。需要派工时，使用「新需求」或主控对话里的编队指令。「接入管理」和外部派工服务已停用，旧工单和记录保留。
 
-- 新会话选定工作区后，在模式右侧选择内核。普通会话可在输入框工具栏切换。选择框列出 DSH 模型目录中的原生提供商与 ACP 内核，可直接选择内核与模型。图标表示内核，模型说明、徽标和推理档位来自宿主目录，未声明的能力不做推断。
-- 空白会话通过 ACP Adapter 切换时只更改当前会话。已绑定的会话跨内核时，确认后在关联会话中接续。子代理不显示此入口。
-- 打开 **Agent 内核 → 内核设置**，选择新会话的默认内核和模型，点击「保存」。它与 DSH 原生模型选择器共用当前配置的默认值。切换原生模型也会更新该默认值。
-- 启动时后台检测本地 CLI 并通过 ACP 获取模型。未安装或连接失败的 Agent 不在输入框的模型和内核菜单中显示报错。到 **Agent 内核 → 内核设置** 点击 Agent 名称查看连接详情，单独重试或点击「重新扫描」。版本优先显示 ACP 握手结果，可能是桥接版本。
-
-[与 T3 Code 的会话管理能力对照](docs/t3-session-comparison.md)
+自定义 IM 只提供[同一 DSH 核心内的扩展接口](docs/team-extension.md)和文档。联系人、群组、会话映射和收发消息由未来的 IM 插件负责。Team 不监听外部消息，也没有恢复「接入管理」。
 
 ## 使用编排
 
-单独用 Claude Code 时，选好内核后直接在 DSH 对话即可。需要协作时，在希望担任主控的工作区会话里发送一句要求。Claude Code、OpenCode 等外部内核也可以担任主控。新会话可点击内核旁的编排图标，已有会话可打开「编排」。点双人图标「查看当前工作区小队」可以查看成员数、进度和缺员状态，点击对应行进入主控编排。自主模式默认开启「缺员自动补齐」，可按需开启「复用历史会话」，再选「只编队」或「编队并执行」。这些操作只准备草稿，保留已有输入和附件。补充具体目标并发送，按输入框上方的实际回执进入编排。
+在希望担任主控的工作区会话里发送一句要求。安装 Agent Bridge 后，Claude Code、OpenCode 等外部内核也可以担任主控。新会话可点击内核旁的编排图标，已有会话可打开「编排」。点双人图标「查看当前工作区小队」可以查看成员数、进度和缺员状态，点击对应行进入主控编排。自主模式默认开启「缺员自动补齐」，可按需开启「复用历史会话」，再选「只编队」或「编队并执行」。这些操作只准备草稿，保留已有输入和附件。补充具体目标并发送，按输入框上方的实际回执进入编排。
 
 | 目的 | 直接发送 |
 | --- | --- |
@@ -141,28 +98,14 @@ P5 暂缓。自定义 IM 只提供[同一 DSH 核心内的扩展接口](docs/tea
 
 - 开启后，新的计划按依赖和并发限制自动执行，可能产生模型费用。关闭后，新计划需确认才会执行。已在等待批准的旧计划不会被批量放行，运行中的步骤也不会中断。
 - 缺员、超出范围、人工验收、需要选择或填写的问答仍按原流程处理。工具调用由对应内核的原生权限策略决定，DSH 工具还受宿主权限约束。团队插件不代答工具弹窗。宿主或 ACP 记录本轮拒绝、取消后，插件会阻止自动交付和向队友转发该轮答复。无法核对 ACP 工具授权时，需回到原生会话确认。
-- 中文界面下，输入框下方的模式菜单会显示已知权限模式、快速模式和推理档位的中文名。Claude Code 的「自动判断」由内核决定是否需要批准，「手动确认」先询问，「自动接受编辑」自动接受文件编辑，「规划」先制定计划。「跳过内核确认」仅适用于 Claude 自身的工具。通过 DSH 调用 `pwsh` 等工具时，宿主仍按会话的沙箱和审批策略处理。OpenCode 的「执行」遵循配置使用工具，「规划」只做规划。自定义名称和发给内核的值保持原样。
-- 内置 ACP 的 Claude Code 会话支持在运行中预设「动态工作流」（Ultracode）。勾选项表示当前值，菜单标明下轮开启或关闭。重选当前值可取消预设。下轮发送前由 Claude 确认设置，同一轮的后续步骤不受影响。预设只保留在当前宿主会话中，重启或换绑后需要重新选择。空闲时修改立即生效。开启后由 Claude 按需调用子代理，编排图的子代理计数显示实际记录。团队成员是独立的工作区会话。
-
-### 在输入框执行内核命令和技能
-
-从 0.9.0 起，在主会话输入框开头键入 `/` 和关键词。方向键选中后按回车，或点选一项。内核命令会放进草稿，补充参数后再发送。带内核图标的命令与 DSH 的「指令」和「技能」分组显示。例如，选择 OpenCode 下的 `/model` 会交给 OpenCode，选择「指令」下的「模型」会打开 DSH 的模型选择器。
-
-未连接时，「本地预览」列出部分常用内置命令，以及从工作区和用户常规目录识别的命令与技能。Pi 项目资源的预览遵循已有的目录信任设置。首次连接会核对内核实际公布的目录。已连接时以该会话的实时目录为准。仅在终端界面生效或未通过 ACP 公布的命令无法从此处执行。切换内核后，请删除旧的命令标签再重新选择。
-
-**拆分版安装 Agent Bridge 即可使用内核命令，无需另装或手动修补 ACP。** 已有独立 ACP 时沿用原设置和会话，详见[适配器兼容性](#适配器兼容性)。
 
 ### 画布与会话
-
-ACP 断线后，如果界面提示可以重连，发送新消息或手动恢复目标均可尝试接回原会话。插件会核对目标、版本、轮次及原会话绑定，不会重发上次中断的请求。自动续跑和团队通知不会触发这项恢复。
-
-「Token 用量 · Claude Code」按当前绑定的本机 Claude Code 会话统计，从本机记录中按消息 ID 去重，展示未缓存输入、缓存读取、缓存写入和输出。上下文卡片显示当前上下文占用，两者统计范围不同。无法核实本机用量时会显示提示。
 
 画布上的实线连接主控与成员，带箭头的线表示步骤之间的依赖。节点右上角的对话气泡可直接打开对应的 DSH 会话，眼睛图标可展开最近消息。左下角消息图标控制全部节点的消息预览。节点盾牌提示待批准、验收或输入，点击可查看对应请求。
 
 主控用工具连续派单时，未指定主任务的步骤会归入当前会话的同一活动目标。没有活动目标时按同一轮次归组。相同 unit 的步骤在主任务下合为一项交付物。进度统计已完成的步骤数。所有交付物完成后，主任务才显示「主任务待终验」，由用户一次验收。单独指定人工评审的步骤仍按各自的评审设置执行。
 
-在「编排 → 设置 → 新成员默认内核」选择本团队创建成员时预选的提供商。自动补齐优先使用本轮指定的内核，否则沿用团队预设或主控内核。相同内核可沿用主控模型，其他 ACP 内核可使用自身当前配置。手动创建时可选择具体模型。引用已有会话和交接不受影响。
+在「编排 → 设置 → 新成员默认内核」选择本团队创建成员时预选的提供商。自动补齐优先使用本轮指定的内核，否则沿用团队预设或主控内核。相同内核可沿用主控模型，其他 ACP 内核可使用自身当前配置。手动创建时可选择具体模型。引用已有会话和交接不受影响。指定的外部账号断开时，自动补员保留空缺。请恢复原账号或在此处明确改选。
 
 当主控和全局默认都是外部内核时，明确要求 DSH 成员并授权自动补齐，插件会优先使用团队指定的原生提供商。有多个已注册的原生提供商时，只有全部目录查询成功且恰好一个目录有可用模型，才会自动选用该目录的首个模型。若有多个可用账号，请先在团队设置中指定。发送 `只编队：增加 1 名 DSH 内核测试` 可单独补一名原生成员，立即重试同一条单人编队请求时，插件会按上次绑定的会话 ID 复用成员，即使模型换了角色称呼也不会再创建一个。
 
@@ -176,98 +119,6 @@ ACP 断线后，如果界面提示可以重连，发送新消息或手动恢复�
 - 每次提出新的派发目标会创建一个主任务。每个可验收的交付物算一个子任务，修改和复核可以是不同 Agent 负责的连续步骤。超过 8 项交付物时需确认范围。主代理会话可通过任务列表的对话图标向指定主任务追加要求。
 - 在总览打开需求，或在任务列表打开主任务的更多操作，可单独归档、恢复或永久删除。待办也能归档。永久删除需要确认，保留原生会话和文件。旧步骤保留在「历史任务」中，可逐项归组。详见[任务管理与验收](docs/task-structure.md)。
 - 计划批准或拒绝决定是否执行。交付通过或退回决定是否验收。普通聊天使用当前会话内核的资源，同名斜杠命令可按来源选择。原生权限或问答由 DSH 和 ACP Adapter 呈现，具体可选项和自填能力取决于请求。拒绝工具授权不等于退回团队交付。
-
-## 已发布版本
-
-下表列出正式版和部分历史版本。已有兼容的独立 ACP Adapter 时，沿用其配置和设置页。由 v0.6.1 升级且此前依赖插件下载的 Claude 或 Codex 运行文件时，请先安装相应的本地 CLI。
-
-| DSH 核心 | Super Agent Team | ACP Adapter |
-| --- | --- | --- |
-| 0.4.0-rc.1 至 0.4.x | [v0.13.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.13.0) | 外部内核选装 [Agent Bridge 0.2.0](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.2.0) |
-| 0.3.0-rc.1 至 0.3.x | [v0.12.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.12.1) | 外部内核选装 [Agent Bridge 0.1.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/agent-bridge-v0.1.1) |
-| 0.3.0-rc.1 至 0.3.x | [v0.11.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.11.1) | 内置 0.3.0-rc.2.2 |
-| 0.3.0-rc.1 | [v0.6.2](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.6.2) | 自动安装 0.3.0-rc.1.5 |
-| 0.2.3-alpha.4 | [v0.2.1](https://github.com/junyi-deep/dsh-super-agent-team/releases/tag/v0.2.1) | 旧版单独安装 0.2.3-alpha.4.5 |
-
-旧版 Tauri 请固定使用 `github:junyi-deep/dsh-super-agent-team#f6dd4d963020796d126c87648d0e504ce9370124`，不要跟随 `dist` 分支。
-
-## 从 GitHub 安装和更新
-
-将以下仓库地址添加为自定义插件索引源。已添加过此仓库的用户只需刷新。DSH 会读取默认分支根目录的 [index.json](index.json)，安装与宿主兼容的已编译 Git 提交。
-
-1. 打开「插件」，在「实验性插件」中启用「自定义插件索引」。
-2. 进入「发现 → 添加索引源」。已有其他源时用索引菜单中的「管理索引源」。粘贴下方地址，**索引文件路径和 Git 引用均留空**，点击「添加」。
-3. 选中该索引，在 Agent Bridge 或 Super Agent Team 卡片上点「安装」或「更新」。以后在**「发现」页的索引工具栏**点「刷新」，确认目标版本后更新。按宿主提示重启。
-
-```text
-https://github.com/junyi-deep/dsh-super-agent-team
-```
-
-「已安装 → 刷新」只检查从注册表安装的包。GitHub Release、源码标签和分支移动都不会触发该检查。
-
-**Windows 版 DSH Tauri** 推荐用上面的「添加索引源」。在「从 GitHub 安装」中直接填仓库地址会下载开发源码。请选择「发现」中的对应卡片安装预编译包。若旧提交报 `ERR_PNPM_PREPARE_PACKAGE`，且日志显示 `pnpm-install` 无法启动 pnpm 12.6.0，可通过索引或下方固定提交安装预编译版，无需清理 pnpm 缓存。
-
-### 旧安装迁移或命令行安装
-
-已经通过本仓库的完整 Git 提交安装时，直接添加索引即可。若之前用 `#dist`、`.tgz` 或本地目录安装，先用以下命令将来源改为固定提交，再添加索引。仅在安装时给 `#dist` 加 `--save-exact` 仍会保留分支名。
-
-以下两条命令可分别执行。退出宿主，使用相同版本和 DSH_HOME 的 CLI。将 `--profile web` 中的 `web` 替换为实际配置名。保留完整引号，Bridge 的安装地址必须包含 `&path:/agent-bridge`。
-
-```sh
-dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#f1a126bf7479a17741d9ff0818a79b875be521d8' --save-exact
-dsh plugin --profile web add 'git+https://github.com/junyi-deep/dsh-super-agent-team.git#c34e7e2851f94a12cac95c36ef7a40512ae3c182&path:/agent-bridge' --save-exact
-```
-
-已有 `sat-acp` 旧配置时，按[离线迁移说明](docs/migration.md#使用离线迁移工具)核对模块名。重启后，在「发现」中刷新索引。若只看到「有新版本」，检查当前 profile 的 `package.json` 中的 Git 仓库、40 位提交号和插件路径。
-
-### 单独卸载
-
-停止相关任务和对话，在「插件 → 已安装」里只卸载目标插件，或在宿主退出后选择下面的一条命令。
-
-```sh
-dsh plugin --profile web remove dsh-super-agent-team
-dsh plugin --profile web remove dsh-agent-bridge
-```
-
-卸载 Team 后可以继续使用 Bridge 的原生会话。卸载 Bridge 后 Team 仍可使用 DSH 内核。外部会话需要重装 Bridge 后才能继续。详见[配置与数据保留](docs/migration.md#分别更新或卸载)。
-
-[维护者发布步骤与更新机制](docs/releases.md) · [验证记录](docs/verification.md)
-
-## 适配器兼容性
-
-以下适配能力由拆分后的 Agent Bridge 提供，历史合并版由 Team 提供。
-
-内置 ACP 在向模型公布团队工具时会为服务前缀预留空间。完整工具名超过 64 个字符时，适配器使用可检索的短别名。审批、执行和回执仍指向原工具，已有会话可以继续使用当前服务中的旧原名。由 Claude CLI 重放的历史工具调用和独立 ACP 自行发布的目录不经过此转换。
-
-使用内置适配器时，Claude Code 只会收到当前 DSH 会话已授权的工具。以知识库为例，授权后可在下一轮检索和读取，撤权后下一轮移除工具。若工具仍在执行时被撤权，Bridge 会拦下尚未交付的结果。已写入历史的内容不会被抹去，已执行的操作也不会回滚。
-
-如果上游返回 `Function name length over limit`，请核对完整工具名。Claude CLI 有时会把这类 413 和请求体过大都显示成图片或附件超限。内置 Claude 桥在只有这条通用错误时提示核对两项，保留上游明确给出的错误原因。
-
-- 全新安装使用插件内置的 ACP 和桥接程序。只需准备所用内核的 CLI 和账号。输入框、工具授权和会话列表继续由 DSH 提供。
-- 现有独立 ACP 0.4.0-rc.1.4 与宿主匹配时，插件在启动时核对版本与方法签名，在内存中启用命令转发、OpenCode 模型选项隔离和 Claude 子代理答复去重。沿用独立适配器已有的启动命令、账号配置和会话绑定，卸载时撤销兼容处理。无需运行安装脚本、修改锁文件或复制补丁。
-- 已有兼容实现时不重复加载。若独立 ACP 的实现无法识别，保留其会话与原有命令目录，停用未经验证的原生命令直发，并在宿主日志给出原因。不会把未识别的插件命令作为普通对话发给模型。
-
-## Agent 配置
-
-全新安装 Agent Bridge 后第一次启动会在当前 DSH 配置中加入以下四个内核。点击「插件 → dsh-agent-bridge」，在详情页的「Agent 配置」中检查、修改或移除。用户编辑过的列表优先，即使全部删除也不会重新添加。已有独立适配器时在它的详情页管理，插件不会补写默认列表。
-
-ACP 是 DSH 与 Agent 交换消息的协议。OpenCode 原生支持 ACP。其他三个内核通过插件提供的桥接程序调用本地 CLI。只安装桌面图形应用时，请确认它也提供以下命令。
-
-| 内核 | 插件启动方式 | 用户准备 | 自定义本机路径 |
-| --- | --- | --- | --- |
-| Claude Code | 内置 `claude-agent-acp` 调用 Claude Code | `claude` 2.1.328 或更高，Windows 使用 `claude.exe` | `CLAUDE_CODE_EXECUTABLE` |
-| Codex | 内置 `codex-acp` 调用 `codex app-server` | 支持 app-server 的 `codex` | `CODEX_PATH` |
-| OpenCode | 直接启动 `opencode acp` | `opencode` 并配置提供商 | 修改启动命令，保留参数 `acp` |
-| Pi | 随插件安装的 `pi-acp` 调用 Pi RPC | `pi` 并配置提供商 | `PI_ACP_PI_COMMAND` |
-
-1. 在 DSH 宿主上安装并登录所需的 CLI。Windows 下可在 PowerShell 运行 `where.exe codex` 确认路径。
-2. 启动后，内置适配器自动探测已发现的内核，最多并行检查两个。进入「Agent 内核 → 内核设置」，点击对应的 Agent 名称查看路径或失败原因。路径只通过宿主所有者接口返回。检查会启动本地进程并读取模型目录，不发送对话消息。
-3. 安装或登录 CLI 后点「重新扫描」，即可为已检测到的内核重新握手。已在检查、缺少命令、已停用或版本不兼容的内核会跳过。也可以逐个重试。第三方自定义启动命令保留单独验证入口。
-4. Windows 优先使用宿主继承的 PATH，再检查用户的 .local、npm、pnpm、Scoop、WinGet、Bun 和 Volta 等目录。若仍未找到，完全退出并重启 DSH，或填写上表对应的绝对路径。显式设置的 PATH 会覆盖自动搜索目录。只有 PowerShell 别名或单独的 .ps1 脚本时，请安装对应 CLI 的受支持启动程序。
-
-内置适配器在探测 Claude Code 和新连接首次发消息前，向支持 `auth/status` 的 Claude 桥接程序查询认证状态。使用自定义接口时，可在 `~/.claude/settings.json` 的 `env` 中配置 `ANTHROPIC_BASE_URL` 和服务商要求的 `ANTHROPIC_AUTH_TOKEN` 或 `ANTHROPIC_API_KEY`，无需额外登录官方账号。只有桥接程序明确报告未认证时才提示登录。配置好 API 或运行 `claude auth login` 后，点「登录后重试」。这项检查不发送模型请求，无法验证密钥有效性、额度或模型权限。
-
-自定义桥接程序请填写其绝对路径。独立 ACP Adapter 仍按自己的配置查找桥接程序。[示例](examples/cordis.patch.yml) 供手动管理当前配置时参考。DSH 同一条目的配置覆盖会替换整个配置，请保留已有字段。
 
 ## 让前端与后端一起工作
 
@@ -287,11 +138,38 @@ ACP 是 DSH 与 Agent 交换消息的协议。OpenCode 原生支持 ACP。其他
 - 同一目录直接协作。声明路径用于协调排队，无法约束外部 CLI 或检测所有未声明写入。实际文件权限仍由 DSH 与各内核控制。
 - 执行者交付、人工复核、指定成员评审、工具输出匹配均可用。自动检查仅匹配宿主已记录的成功命令输出。没有可信证据时交由人工复核。没有授权的工具调用不能通过正常结束回合变成成功。
 - 全局与团队限制取更严格的一项。用量为可观测回合的输入和输出 token，包含可能重复的上下文。零表示不限。缺报、未结束回合和外部 CLI 消耗不能据此精确计费。
-- 暂停保留队列。停止会取消本团队待执行工作，只有能确认归属的回合才尝试中断。重启后按派发标识核对日志，缺少证据时标为待核对。先查看会话和文件，再决定是否重试。宿主关闭期间没有额外后台进程。
-- 绑定由 ACP Adapter 管理。外部 CLI 如何续聊取决于其协议，ACP ID 不保证等于 CLI ID。避免两个客户端同时写同一条会话。
+
+外部内核绑定由 [Agent Bridge](https://github.com/junyi-deep/dsh-agent-bridge) 管理。不要用两个客户端同时写入同一条会话。
+
+## 安装本地候选包
+
+已有内置 ACP 的旧版团队插件时，请先阅读[迁移说明](docs/migration.md)。同一 profile 中先升级 Team，再安装 Agent Bridge。保留原 `sat-acp` 配置 ID 和自定义内核，不要让旧合并版和新 Bridge 同时注册内核。
+
+在源码根目录执行以下命令。使用 Node.js 24.22.3 和 pnpm 12.6.0。已有预编译包可以跳过构建。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm check
+pnpm pack:plugins
+```
+
+等待运行中的会话和任务结束，退出宿主。使用对应版本的 DSH CLI 和相同的 `DSH_HOME`。示例使用 Web 测试档案，安装后重启 DSH。
+
+```sh
+dsh plugin --profile web add "$PWD/dist/dsh-super-agent-team-0.13.0.tgz"
+```
+
+本机 DSH Tauri 在冷启动时可能把通过 `file:` 安装的压缩包当作过期内置插件移除。本地验收可为构建产物创建独立的本机 Git 安装源。以下示例适用于 macOS 的 `tauri` 档案，已安装合并版的用户先按[迁移说明](docs/migration.md)备份并迁移配置。
+
+```sh
+mkdir -p "$HOME/.dsh/local-plugins"
+node scripts/local-source.mjs "$HOME/.dsh/local-plugins/sat-$(date +%Y%m%d-%H%M%S)"
+```
+
+将脚本输出的完整规格作为一个参数传给 `dsh plugin --profile tauri add --save-exact`。保留安装源目录供 pnpm 重装。脚本只在新目录创建本地预编译提交。使用市场正式版时无需这一步。
 
 ## 开发与验证
 
-`pnpm check` 执行严格类型检查、两包构建、自动化测试、入口隔离和临时 Git 索引验证。独立发布步骤见[发布与更新](docs/releases.md)。构建后，`pnpm test:codex` 通过内置桥接调用 PATH 中的 `codex`，使用临时目录和回环地址的测试模型。详见 [测试记录与复现步骤](docs/verification.md) 和 [架构及工具协议](docs/architecture.md)。
+`pnpm check` 执行类型检查、Team 构建、自动化测试、入口隔离和临时 Git 索引演练。`pnpm test:market` 使用隔离目录安装、升级和卸载已发布的 Team。详见[架构及工具](docs/architecture.md)、[测试记录](docs/verification.md)和[发布流程](docs/releases.md)。
 
-项目使用 [MIT 许可](LICENSE)。图标与复用代码见 [NOTICE](NOTICE)。第三方内核及适配器由各自项目独立发布。
+[MIT 许可](LICENSE) · [第三方声明](NOTICE)

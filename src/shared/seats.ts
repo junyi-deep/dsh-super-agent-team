@@ -1,7 +1,39 @@
-import { engine, seat, type Team, type VacancyGroup, type Task, type Row } from './schema.ts'
+import {
+  engine,
+  seat,
+  type Team,
+  type VacancyGroup,
+  type Task,
+  type Row,
+  type Catalog,
+  type Engine,
+} from './schema.ts'
 
 type Seat = NonNullable<Task['vacancy']>
 export const seatKey = (s: Seat) => s.engine + ':' + s.role
+
+// Profile IDs belong to Bridge. A disconnected custom account cannot be
+// inferred from its ID. Older teams lack the kind, so require a selection
+// for external seats until that profile is available again.
+export function seatProvider(
+  target: Engine,
+  providers: Catalog['providers'],
+  team?: Pick<Team, 'memberProvider' | 'memberProviderEngine'>,
+  alternatives: (string | undefined)[] = [],
+) {
+  const kind = (id: string, reported?: Engine) => (id.startsWith('acp-') ? (reported ?? engine(id)) : 'dsh')
+  for (const id of [team?.memberProvider, ...alternatives]) {
+    if (!id) continue
+    const row = providers.find((p) => p.id === id)
+    const actual = kind(id, row?.engine)
+    const expected = id === team?.memberProvider ? (team.memberProviderEngine ?? actual) : actual
+    if (expected === target) return row && !row.unavailable && actual === expected ? id : undefined
+    if (target !== 'dsh' && expected === 'external' && (!row || row.unavailable)) return
+    if (actual === target && row && !row.unavailable) return
+  }
+  const candidates = providers.filter((p) => !p.unavailable && kind(p.id, p.engine) === target)
+  return candidates.length === 1 ? candidates[0]?.id : undefined
+}
 
 // Old setup-only runs saved their missing roles only in the owner's receipt.
 // Never parse transcripts, task messages, model output or arbitrary "待补齐" text.

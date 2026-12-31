@@ -1,4 +1,4 @@
-// Exercise the same immutable Git packages as Discover, outside the source
+// Exercise the same Team Git packages as Discover, outside the source
 // workspace and without a build or credentials from an existing DSH profile.
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -7,17 +7,17 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { marketInstallTarget } from '@deepseek-ai/dsh-plugin-market-index'
 import semver from 'semver'
+import { checkMarket } from './market.mjs'
+import { repository, teamArgs } from './team.mjs'
 
+teamArgs()
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'))
-const { plugins } = read('index.json')
-const team = plugins.find((p) => p.name === 'dsh-super-agent-team')
-const bridge = plugins.find((p) => p.name === 'dsh-agent-bridge')
-assert.ok(team?.versions[1] && bridge?.versions[0], 'Expected Team upgrade and Agent Bridge market pins')
-const targets = [team, bridge]
-const repo = 'junyi-deep/dsh-super-agent-team'
+const team = checkMarket(read('index.json'))
+const [latest, previous] = team.versions
+assert(previous && semver.gt(latest.version, previous.version), 'Expected two increasing Team market pins')
 
-// A .cmd shim would parse &path: again. Use the CLI installed by npm -g in
-// the Windows workflow and pass the complete Git spec as one argv element.
+// Use the CLI installed by npm -g in the Windows workflow and pass the
+// complete Git spec as one argv element.
 function windowsPnpm() {
   const active = process.env.npm_execpath
   if (active && /[\\/]pnpm\.[cm]?js$/i.test(active)) return [process.execPath, active]
@@ -34,66 +34,41 @@ function windowsPnpm() {
 const [command, ...prefix] = process.platform === 'win32' ? windowsPnpm() : ['pnpm']
 const cwd = mkdtempSync(join(tmpdir(), 'sat-market-'))
 const profile = join(cwd, 'package.json')
-const installed = (plugin) => join(cwd, 'node_modules', plugin.name)
+const installed = join(cwd, 'node_modules', team.name)
 const run = (file, args) => execFileSync(file, args, { cwd, stdio: 'inherit' })
-const expected = new Map()
 
-function checkProfile() {
-  const deps = read(profile).dependencies ?? {}
-  for (const plugin of targets) {
-    const pin = expected.get(plugin)
-    const dir = installed(plugin)
-    if (!pin) {
-      assert.equal(deps[plugin.name], undefined, plugin.name)
-      assert.ok(!existsSync(dir), plugin.name + ' still installed')
-      continue
-    }
-    const manifest = read(join(dir, 'package.json'))
-    assert.equal(manifest.name, plugin.name)
-    assert.equal(manifest.version, pin.version)
-    assert.equal(manifest.engines.dsh, pin.dsh)
-    assert.equal(manifest.scripts, undefined)
-    const saved = deps[plugin.name]
-    // pnpm may normalize the GitHub transport. DSH identifies a package by its
-    // repo and path, and only offers updates when the full commit is retained.
-    const [origin, ...parts] = saved.split('#')
-    assert.equal(
-      origin
-        .replace(/^(?:github:|(?:git\+)?(?:https|ssh):\/\/(?:git@)?github\.com\/|git@github\.com:)/, '')
-        .replace(/\.git$/, ''),
-      repo,
-    )
-    assert.deepEqual(parts, [pin.fragment])
-    pin.saved ??= saved
-    assert.equal(saved, pin.saved, plugin.name + ' source changed unexpectedly')
-    for (const file of [
-      manifest.dsh.bundle.patch,
-      ...Object.values(manifest.exports),
-      // 0.11.1 used {types, default} conditional imports for the built-in ACP.
-      ...Object.values(manifest.imports ?? {}).map((entry) => entry.default ?? entry),
-    ])
-      assert.ok(readFileSync(join(dir, file)).length, file)
-    if (plugin === team && semver.gte(pin.version, '0.12.0-0'))
-      assert.ok(!manifest.dependencies['pi-acp'] && !existsSync(join(dir, 'lib/acp')))
-  }
-}
-
-function add(plugin, version = plugin.versions[0]) {
+function install(version) {
   const { commit } = version.source
+  const { spec } = marketInstallTarget(team.name, version)
   assert.match(commit, /^[a-f0-9]{40}$/)
-  const fragment = commit + (plugin === bridge ? '&path:/agent-bridge' : '')
-  const { spec } = marketInstallTarget(plugin.name, version)
-  assert.equal(spec, 'git+https://github.com/' + repo + '.git#' + fragment)
-  console.log('Installing', plugin.name, version.version, spec)
+  console.log('Installing', team.name, version.version, spec)
   run(command, [...prefix, 'add', spec, '--save-exact', '--ignore-scripts'])
-  expected.set(plugin, { version: version.version, dsh: version.engines.dsh, fragment })
-  checkProfile()
+  const manifest = read(join(installed, 'package.json'))
+  assert.equal(manifest.name, team.name)
+  assert.equal(manifest.version, version.version)
+  assert.equal(manifest.engines.dsh, version.engines.dsh)
+  assert.equal(manifest.scripts, undefined)
+  // pnpm may normalize the GitHub transport. DSH identifies updates by
+  // repository, root path and the full commit.
+  const [origin, ...parts] = read(profile).dependencies[team.name].split('#')
+  assert.equal(
+    origin
+      .replace(/^(?:github:|(?:git\+)?(?:https|ssh):\/\/(?:git@)?github\.com\/|git@github\.com:)/, '')
+      .replace(/\.git$/, ''),
+    repository,
+  )
+  assert.deepEqual(parts, [commit])
+  for (const file of [manifest.dsh.bundle.patch, ...Object.values(manifest.exports)])
+    assert.ok(readFileSync(join(installed, file)).length, file)
+  assert(!manifest.dependencies['pi-acp'] && !manifest.dependencies['dsh-agent-bridge'])
+  assert(!existsSync(join(installed, 'lib/acp')))
+  assert(!existsSync(join(cwd, 'node_modules/dsh-agent-bridge')))
 }
 
-function remove(plugin) {
-  run(command, [...prefix, 'remove', plugin.name])
-  expected.delete(plugin)
-  checkProfile()
+function remove() {
+  run(command, [...prefix, 'remove', team.name])
+  assert.equal(read(profile).dependencies?.[team.name], undefined)
+  assert(!existsSync(installed))
 }
 
 try {
@@ -102,38 +77,17 @@ try {
     join(cwd, 'pnpm-workspace.yaml'),
     'packages:\n  - .\nnodeLinker: hoisted\nautoInstallPeers: false\nignoreScripts: true\n',
   )
-  // Upgrade the combined Team before introducing Bridge. Each plugin has
-  // its own release history, and Bridge has no predecessor on its first run.
-  for (const plugin of targets) {
-    const [latest, previous] = plugin.versions
-    if (previous) {
-      assert.ok(semver.gt(latest.version, previous.version))
-      add(plugin, previous)
-    }
-    add(plugin)
-  }
-  remove(team)
-  const acp = join(installed(bridge), 'lib/acp')
-  const host = join(acp, 'lib/host/composition')
-  // Git for Windows may check out CRLF. Compare shipped bytes with the source blob.
-  assert.deepEqual(
-    readFileSync(join(host, 'claude-settings.mjs')),
-    execFileSync('git', ['cat-file', 'blob', 'HEAD:scripts/claude-settings.mjs']),
-  )
-  assert.match(readFileSync(join(host, 'installed-profile-registry.js'), 'utf8'), /new ClaudeSettings\(/)
-  assert.match(readFileSync(join(host, 'profile-adapter.js'), 'utf8'), /satSettings\.beforeUse\(/)
-  run(process.execPath, [resolve('scripts/check-claude-handback.mjs'), acp])
-  add(team)
-  remove(bridge)
+  install(previous)
+  install(latest)
   run(process.execPath, [
     '--input-type=module',
     '-e',
     "import { intakeSource } from 'dsh-super-agent-team/intake'; if (!intakeSource.parse) process.exit(1)",
   ])
-  add(bridge)
-  remove(team)
-  remove(bridge)
-  console.log('Verified independent upgrades, reinstalls and removal of both market packages')
+  remove()
+  install(latest)
+  remove()
+  console.log('Verified standalone Team upgrade, removal and reinstall from market pins')
 } finally {
   rmSync(cwd, { recursive: true, force: true, maxRetries: 4 })
 }

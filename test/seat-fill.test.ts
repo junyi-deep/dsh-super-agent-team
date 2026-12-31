@@ -14,7 +14,7 @@ import {
   type Row,
   type Team,
 } from '../src/shared/schema.ts'
-import { vacancies } from '../src/shared/seats.ts'
+import { vacancies, seatProvider } from '../src/shared/seats.ts'
 
 function row(id: string, options: Partial<Row> = {}): Row {
   return {
@@ -369,4 +369,52 @@ test('a cancellation during creation does not attach a stale worker, assign work
   assert.equal(saved().members.length, 1)
   assert.equal(saved().tasks[0]!.phase, 'cancelled')
   await checkMissing(false)
+})
+
+test('a missing Bridge account never silently moves a seat to the remaining account', async () => {
+  const { act, fill, created, catalog, saved, e } = fixture(['codex:审核'])
+  const work = { id: 'acp-work', name: 'Work', engine: 'codex' as const }
+  const personal = { id: 'acp-personal', name: 'Personal', engine: 'codex' as const }
+  catalog.providers.push(personal, work)
+  assert.equal((await act({ action: 'memberProvider', provider: work.id })).ok, true)
+  catalog.providers.pop()
+  assert.equal(saved().memberProviderEngine, 'codex')
+  assert.equal(seatProvider('codex', catalog.providers, saved()), undefined)
+  assert.equal(seatProvider('claude', catalog.providers, saved()), 'acp-claude')
+  const request = '只编队：缺员自动补齐，Codex 审核'
+  assert.deepEqual((await e.prepare('lead', request)).routes, [])
+  assert.equal((await fill()).ok, false)
+  assert.equal(created.length, 0)
+  assert.equal(saved().memberProvider, work.id)
+  catalog.providers.push(work)
+  assert.equal(seatProvider('codex', catalog.providers, saved()), work.id)
+  assert.deepEqual(
+    (await e.prepare('lead', request)).routes.map((r) => r.provider),
+    [work.id],
+  )
+  assert.equal((await act({ action: 'memberProvider' })).ok, true)
+  assert.equal(saved().memberProviderEngine, undefined)
+  assert.equal(seatProvider('codex', catalog.providers, saved()), undefined)
+  assert.deepEqual((await e.prepare('lead', request)).routes, [])
+  catalog.providers.pop()
+  assert.deepEqual(
+    (await e.prepare('lead', request)).routes.map((r) => r.provider),
+    [personal.id],
+  )
+})
+
+test('account choice is explicit for ambiguous, relabeled or legacy disconnected profiles', () => {
+  const personal = { id: 'acp-personal', name: 'Personal', engine: 'codex' as const }
+  const work = { id: 'acp-work', name: 'Work', engine: 'codex' as const }
+  const old = { memberProvider: work.id }
+  const current = { ...old, memberProviderEngine: 'codex' as const }
+  const renamed = { ...work, engine: 'claude' as const }
+  const native = { id: 'native', name: 'Native' }
+  assert.equal(seatProvider('codex', [personal, work]), undefined)
+  assert.equal(seatProvider('codex', [personal], old), undefined)
+  assert.equal(seatProvider('dsh', [personal, native], old), native.id)
+  assert.equal(seatProvider('codex', [personal, { ...work, unavailable: 'offline' }], current), undefined)
+  assert.equal(seatProvider('codex', [personal, renamed], current), undefined)
+  assert.equal(seatProvider('claude', [personal, renamed], current), undefined)
+  assert.equal(seatProvider('codex', [personal, work], old), work.id)
 })

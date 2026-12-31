@@ -14,3 +14,13 @@ export function quotaUntil(
   if (ms === undefined || !Number.isFinite(ms) || ms < 0 || at + ms > 8640000000000000) return 0
   return Math.ceil(at + ms)
 }
+
+export function cleanReport(value: string) {
+  return value
+    .replace(/\b(?:sk-|ghp_|github_pat_|xox[baprs]-)[a-zA-Z0-9_-]{12,}/g, '[redacted]')
+    .replace(
+      /(\b(?:bearer|api[_-]?key|token|password|secret)["']?\s*[:=]?\s*["']?)[\w.+/=-]{10,}/gi,
+      '$1[redacted]',
+    )
+    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[redacted]')
+}

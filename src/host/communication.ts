@@ -1,5 +1,5 @@
 import { sessionPaused, type Catalog, type Job, type State, type Team } from '../shared/schema.ts'
-import { cleanReport } from './delegations.ts'
+import { cleanReport } from './session-utils.ts'
 
 // The directory is built from current grants and the live workspace catalog.
 // Never include transcripts, paths, member instructions or other teams' jobs.

@@ -4,7 +4,6 @@ import { chatGoal, continuationNotice, failedPlanNotice, prepareChat } from '../
 import { readTurn } from '../src/host/runtime.ts'
 import { applyCommand, findTeam, next } from '../src/host/board.ts'
 import { Engine } from '../src/host/engine.ts'
-import { managedSelection } from '../src/host/bridge-capabilities.ts'
 import { fresh, state, type Row, type Catalog, type Command } from '../src/shared/schema.ts'
 import { teamDraft } from '../src/client/team-flow.ts'
 
@@ -47,7 +46,10 @@ function setup(native?: { provider: string; model: string }) {
     {
       catalog: async () => c,
       ...(native ? { defaultModel: () => native } : {}),
-      resolveSelection: (_provider, models, preference) => managedSelection(models, preference),
+      resolveSelection: (_provider, models, preference) => {
+        if (preference) return models.includes(preference) ? preference : undefined
+        return models.length > 1 ? 'dsh-acp:current-config' : models[0]
+      },
       models: async (provider) => {
         const models = catalogs[provider]
         if (models instanceof Error) throw models
