@@ -125,3 +125,17 @@ test('long provider prefixes leave the distinct model names visible', () => {
   )
   assert.ok(rows.every((r) => r.detail.startsWith('Long Service · ')))
 })
+
+test('Team account menus keep profile aliases and display the selected protocol once', () => {
+  for (const [name, label] of [
+    ['Codex · ACP · Work · ACP', 'Codex · ACP · Work'],
+    ['Claude Code · 原生 · Work · ACP', 'Claude Code · 原生 · Work'],
+    ['Codex · 原生 · ACP', 'Codex · 原生'],
+    ['Example · ACP', 'Example · ACP'],
+  ] as const) {
+    const item = providerOption({ id: 'acp-profile', name })
+    assert.equal(item.label, label)
+    assert.equal(item.caption, label)
+    assert.equal(item.id, 'acp-profile')
+  }
+})

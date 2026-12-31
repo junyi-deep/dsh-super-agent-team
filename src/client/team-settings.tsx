@@ -3,8 +3,8 @@ import type { Snapshot } from '../shared/schema.ts'
 import type { TeamRemote } from '../shared/remote.ts'
 import type { BridgeNavigation } from './client-state.ts'
 import type { OpenTeam } from './desk.tsx'
-import { Action } from './action.tsx'
-import { LimitsForm, modeNames, type Run } from './forms.tsx'
+import { Action, Disclosure } from './action.tsx'
+import { LimitsForm, MemberProviderChoice, TeamModeChoice, modeNames, type Run } from './forms.tsx'
 import { Glyph, IconAction } from './glyph.tsx'
 
 type Props = {
@@ -47,7 +47,7 @@ export function TeamSettings({ remote, open, bridge }: Props) {
       const reply = await remote.command({ ...command, revision: snapshot.data.revision })
       if (!reply.ok) throw Error()
       if (reply.value.ok) {
-        inform('已保存全局限制')
+        inform(command.team ? '已保存团队设置' : '已保存全局限制')
         refresh((v) => v + 1)
       } else {
         fail(reply.value.note)
@@ -96,6 +96,34 @@ export function TeamSettings({ remote, open, bridge }: Props) {
               const target = [t.leader, ...t.members.map((m) => m.sid)].find(
                 (id) => sessions.get(id)?.wid === t.wid,
               )
+              // DSH hides conversation views before the first turn. Use the
+              // same controls here without creating a turn or changing sessions.
+              if (target && sessions.get(target)?.blank) {
+                return (
+                  <details key={t.id} className="sat-fold">
+                    <Disclosure title={'团队设置 · ' + t.name}>
+                      <span className="sat-home-copy">
+                        <strong>{t.name}</strong>
+                        <small>
+                          {[sessions.get(target)?.title, modeNames[t.mode], t.members.length + ' 人'].join(
+                            ' · ',
+                          )}
+                        </small>
+                      </span>
+                    </Disclosure>
+                    <div className="sat-grid">
+                      <TeamModeChoice t={t} busy={busy} run={save} />
+                      <MemberProviderChoice t={t} busy={busy} run={save} providers={snapshot.providers} />
+                    </div>
+                    <details className="sat-fold">
+                      <Disclosure title="团队限制">团队限制</Disclosure>
+                      <fieldset disabled={busy}>
+                        <LimitsForm limits={t.limits} team={t.id} run={save} />
+                      </fieldset>
+                    </details>
+                  </details>
+                )
+              }
               return (
                 <div key={t.id} className="sat-home-row">
                   <Action

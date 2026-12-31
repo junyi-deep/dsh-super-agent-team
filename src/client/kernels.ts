@@ -5,7 +5,11 @@ import { names, engine, type Engine } from '../shared/schema.ts'
 export function kernelName(id: string, name?: string) {
   if (!id.startsWith('acp-')) return name ? 'DSH · ' + name : 'DSH'
   const key = engine(id)
-  return key === 'external' ? name || id.slice(4) : names[key]
+  if (key !== 'external') return names[key]
+  // The host adds a transport suffix to every ACP provider. Keep the
+  // account and selected protocol when a managed profile already names both.
+  const label = name || id.slice(4)
+  return label.replace(/^((?:Claude Code|Codex) · (?:ACP|原生)(?: · .+)?) · ACP$/, '$1')
 }
 
 // ACP routing identities delegate selection to the agent. They need not
@@ -30,7 +34,11 @@ export function providerOption(
     label,
     detail:
       provider.unavailable || (models?.length ? models.length + ' 个模型 · ' + models[0]!.name : undefined),
-    caption: provider.id.startsWith('acp-') && engine(provider.id) !== 'external' ? '' : provider.name,
+    caption: provider.id.startsWith('acp-')
+      ? engine(provider.id) === 'external'
+        ? label
+        : ''
+      : provider.name,
   }
 }
 

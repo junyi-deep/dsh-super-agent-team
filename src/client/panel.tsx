@@ -10,7 +10,6 @@ import { Post } from './post.tsx'
 import { roundTasks } from './layout.ts'
 import { Canvas } from './canvas.tsx'
 import type { ModelProviderGroup } from '@deepseek-ai/dsh-api-settings-controller/types'
-import { providerOption } from './kernels.ts'
 import { Choice } from './choice.tsx'
 import type { TeamRemote } from '../shared/remote.ts'
 import { useEffect, useLayoutEffect, useState, useRef, useSyncExternalStore } from 'react'
@@ -20,15 +19,23 @@ import {
   type Snapshot,
   type Task,
   type Row,
-  type Team,
   engine,
   names,
-  modes,
 } from '../shared/schema.ts'
 import { Glyph, IconAction } from './glyph.tsx'
 import { needsPlan, participant, taskState } from './presentation.ts'
 import { AgentIcon } from './icons.tsx'
-import { Editor, LimitsForm, roleNames, modeNames, reviewNames, type Modal, type Run } from './forms.tsx'
+import {
+  Editor,
+  LimitsForm,
+  TeamModeChoice,
+  MemberProviderChoice,
+  roleNames,
+  modeNames,
+  reviewNames,
+  type Modal,
+  type Run,
+} from './forms.tsx'
 import { activeTeam, teamDraft, type Formation } from './team-flow.ts'
 import { FormationActions, TeamStart } from './team-start.tsx'
 import { SessionDirectory } from './session-directory.tsx'
@@ -1542,25 +1549,7 @@ export function Panel({
                       </div>
                       <p>{t.goal || '暂未设置团队目标'}</p>
                       <div className="sat-config">
-                        <label>
-                          执行模式
-                          <Choice
-                            label="执行模式"
-                            value={t.mode}
-                            disabled={busy}
-                            onChange={(mode) => cmd({ action: 'mode', mode: mode as Team['mode'] })}
-                            items={modes.map((id) => ({
-                              id,
-                              label: modeNames[id],
-                              detail:
-                                id === 'auto'
-                                  ? '自动放行新计划，编队时默认补齐缺员'
-                                  : id === 'plan'
-                                    ? '默认先确认计划，可开启自动审批'
-                                    : '由你派发和批准',
-                            }))}
-                          />
-                        </label>
+                        <TeamModeChoice t={t} busy={busy} run={run} />
                         <label>
                           主代理
                           <Choice
@@ -1582,22 +1571,13 @@ export function Panel({
                         </label>
                       </div>
                       {planApproval}
-                      <label>
-                        新成员默认内核
-                        <Choice
-                          label="新成员默认内核"
-                          disabled={busy}
-                          value={t.memberProvider ?? ''}
-                          placeholder="当前内核不可用，请重新选择"
-                          items={[
-                            { id: '', label: '自动 · 按建议或当前会话' },
-                            ...s.providers.map((p) => providerOption(p, groups)),
-                          ]}
-                          onChange={(provider) =>
-                            cmd({ action: 'memberProvider', provider: provider || undefined })
-                          }
-                        />
-                      </label>
+                      <MemberProviderChoice
+                        t={t}
+                        busy={busy}
+                        run={run}
+                        providers={s.providers}
+                        groups={groups}
+                      />
                       <p>自主模式允许管理成员直接派发。变更主代理会授予管理权限，原成员保留已有授权。</p>
                       {data.templates.map((x) => (
                         <div key={x.id} className="sat-line">

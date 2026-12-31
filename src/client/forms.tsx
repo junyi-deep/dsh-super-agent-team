@@ -46,6 +46,62 @@ export type Modal = {
   reference?: string
 }
 export type Run = (q: Command) => Promise<Result | undefined>
+export function TeamModeChoice({ t, busy, run }: { t: Team; busy: boolean; run: Run }) {
+  return (
+    <label>
+      执行模式
+      <Choice
+        label="执行模式"
+        value={t.mode}
+        disabled={busy}
+        onChange={(mode) => run({ team: t.id, action: 'mode', mode: mode as Team['mode'] })}
+        items={modes.map((id) => ({
+          id,
+          label: modeNames[id],
+          detail:
+            id === 'auto'
+              ? '自动放行新计划，编队时默认补齐缺员'
+              : id === 'plan'
+                ? '默认先确认计划，可开启自动审批'
+                : '由你派发和批准',
+        }))}
+      />
+    </label>
+  )
+}
+export function MemberProviderChoice({
+  t,
+  busy,
+  run,
+  providers,
+  groups,
+}: {
+  t: Team
+  busy: boolean
+  run: Run
+  providers: Snapshot['providers']
+  groups?: readonly ModelProviderGroup[]
+}) {
+  return (
+    <label>
+      新成员默认内核
+      <Choice
+        label="新成员默认内核"
+        disabled={busy}
+        value={t.memberProvider ?? ''}
+        placeholder="当前内核不可用，请重新选择"
+        items={[
+          { id: '', label: '自动 · 按建议或当前会话' },
+          ...providers.map((p) => providerOption(p, groups)),
+        ]}
+        onChange={(provider) =>
+          run({ team: t.id, action: 'memberProvider', provider: provider || undefined })
+        }
+      />
+    </label>
+  )
+}
+
 export function LimitsForm({ limits, run, team }: { limits: Limits; run: Run; team?: string }) {
   const text = {
     parallel: '并行数',
