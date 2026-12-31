@@ -16,6 +16,18 @@
       },
       "versions": [
         {
+          "version": "0.14.0",
+          "publishTimestamp": 1798719479,
+          "source": {
+            "type": "git",
+            "url": "https://github.com/junyi-deep/dsh-super-agent-team",
+            "commit": "0c0eff8fcdb40a5d5b6b328dc19ba4b485f212e8"
+          },
+          "engines": {
+            "dsh": ">=0.4.0-rc.1 <0.5.0-0"
+          }
+        },
+        {
           "version": "0.13.0",
           "publishTimestamp": 1798607008,
           "source": {
