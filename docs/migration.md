@@ -1,4 +1,12 @@
-# 从内置 ACP 的团队插件迁移
+# 安装来源和数据迁移
+
+## 已安装独立的 Agent Bridge
+
+本仓库继续更新 Team。旧索引中 Bridge 0.2.0 及更早版本保留原 Git 提交，后续版本使用 [Agent Bridge 独立索引](https://github.com/junyi-deep/dsh-agent-bridge/blob/main/index.json)。在 DSH「插件 → 发现」添加 `https://github.com/junyi-deep/dsh-agent-bridge`，同时使用 Team 时保留两个索引。
+
+如果 DSH 仍按旧 Git 来源匹配，等所有会话空闲后退出，备份当前 profile 和 dsh-acp 目录，再按[新仓说明](https://github.com/junyi-deep/dsh-agent-bridge/blob/main/docs/migration.md)把同一个包切换到新仓的完整固定提交。保留 `&path:/agent-bridge` 和原有 `sat-acp` 配置。无需先卸载、删除历史或再建会话。重启后检查原生会话续接和团队成员绑定。
+
+## 仍在使用内置 ACP 的合并版
 
 Team 继续使用 dsh-super-agent-team 和原存储域。Agent Bridge 单独安装，沿用 sat-acp 配置、自定义配置 ID、原生会话选择、接续记录和 dsh-acp 目录。已有会话的内核不能自动改成其他内核。
 
@@ -11,13 +19,13 @@ Team 继续使用 dsh-super-agent-team 和原存储域。Agent Bridge 单独安�
 
 ## 使用离线迁移工具
 
-先对目标 profile 做预检。源码目录可运行 `node scripts/migrate-bridge.mjs <profile目录>`，已安装包可运行 `node <profile目录>/node_modules/dsh-agent-bridge/lib/migrate-bridge.mjs <profile目录>`。只有输出 `migration-needed` 时才需要在相同命令末尾加 `--apply`。工具在配置旁写入仅当前用户可读的备份，随后只替换旧模块名。输出 `unchanged` 代表未改动文件，不代表已经验证账号或历史会话。配置冲突时请先处理冲突，不要删掉配置重建。
+先对目标 profile 做预检。在 [Bridge 源码仓库](https://github.com/junyi-deep/dsh-agent-bridge) 可运行 `node scripts/migrate-bridge.mjs <profile目录>`，已安装包可运行 `node <profile目录>/node_modules/dsh-agent-bridge/lib/migrate-bridge.mjs <profile目录>`。只有输出 `migration-needed` 时才需要在相同命令末尾加 `--apply`。工具在配置旁写入仅当前用户可读的备份，随后只替换旧模块名。输出 `unchanged` 代表未改动文件，不代表已经验证账号或历史会话。配置冲突时请先处理冲突，不要删掉配置重建。
 
 新包不会代替用户确认挂起的工具申请。请在升级前处理完需要应答的请求，升级后遇到绑定不一致、结果未知或授权变更时，从原会话核对。不要仅凭会话同名重新绑定或补发。
 
 ## 分别更新或卸载
 
-两包独立记录版本。在 DSH「插件 → 发现」刷新同一索引，只更新需要升级的卡片。请先结束当前对话、工具请求和编排任务。按宿主提示重启，检查另一包的版本和入口。
+两包独立记录版本。在 DSH「插件 → 发现」分别刷新两个索引，只更新需要升级的卡片。请先结束当前对话、工具请求和编排任务。按宿主提示重启，检查另一包的版本和入口。
 
 - 只保留 Agent Bridge 时，在「已安装」中卸载 Super Agent Team。原生会话仍可使用外部内核，团队派发、审批与任务面板停止工作。
 - 只保留 Team 时，先让依赖外部内核的团队停止派发，再卸载 Agent Bridge。DSH 内核仍可用。原有外部会话需要重新安装 Bridge 并恢复相应的内核与配置后才能继续。

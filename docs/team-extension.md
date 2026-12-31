@@ -10,7 +10,7 @@
 
 ## 在 host 中调用
 
-使用 Cordis 可选注入，避免 Team 缺席时影响普通聊天。插件属于宿主信任边界，必须在自己的扩展内验证登录账号、会话和发送人权限。禁止将该服务或其目录原样转发给客户端或模型。类型见 [team-extension.d.ts](../lib/shared/team-extension.d.ts)。
+使用 Cordis 可选注入，避免 Team 缺席时影响普通聊天。插件属于宿主信任边界，必须在自己的扩展内验证登录账号、会话和发送人权限。禁止将该服务或其目录原样转发给客户端或模型。安装包从 `dsh-super-agent-team/extension` 导出类型，详见 [team-extension.ts](https://github.com/junyi-deep/dsh-super-agent-team/blob/main/src/shared/team-extension.ts)。
 
 ```ts
 ctx.inject(['superAgentTeamTasksV1'], scope => {
